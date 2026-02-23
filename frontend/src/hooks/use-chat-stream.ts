@@ -6,12 +6,29 @@ import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
 import type { Citation, StreamEvent } from "@/types";
 
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+type SendMessageArgs = {
+  message: string;
+  tenantId: number;
+  projectId?: number | null;
+  sessionId?: number | null;
+};
+
 type StreamState = {
   answer: string;
   citations: Citation[];
   loading: boolean;
   error: string;
-  sendMessage: (args: { message: string; tenantId: number; projectId?: number | null }) => Promise<void>;
+  chatHistory: ChatMessage[];
+  sessionId: number | null;
+  sendMessage: (args: SendMessageArgs) => Promise<void>;
+  clearHistory: () => void;
+  setSessionId: (id: number | null) => void;
+  loadHistory: (messages: ChatMessage[]) => void;
 };
 
 export function useChatStream(): StreamState {
@@ -19,12 +36,29 @@ export function useChatStream(): StreamState {
   const [citations, setCitations] = useState<Citation[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [sessionId, setSessionId] = useState<number | null>(null);
 
-  async function sendMessage(args: { message: string; tenantId: number; projectId?: number | null }) {
+  function clearHistory() {
+    setChatHistory([]);
+    setAnswer("");
+    setCitations([]);
+  }
+
+  function loadHistory(messages: ChatMessage[]) {
+    setChatHistory(messages);
+    setAnswer("");
+    setCitations([]);
+  }
+
+  async function sendMessage(args: SendMessageArgs) {
     setLoading(true);
     setError("");
     setAnswer("");
     setCitations([]);
+
+    const userMessage: ChatMessage = { role: "user", content: args.message };
+    const activeSessionId = args.sessionId ?? sessionId;
 
     try {
       const token = getToken();
@@ -38,6 +72,8 @@ export function useChatStream(): StreamState {
           message: args.message,
           tenant_id: args.tenantId,
           project_id: args.projectId ?? null,
+          session_id: activeSessionId,
+          chat_history: activeSessionId ? [] : chatHistory, // Let backend load from session if session_id provided
         }),
       });
 
@@ -50,6 +86,8 @@ export function useChatStream(): StreamState {
       const decoder = new TextDecoder();
       let buffer = "";
 
+      let fullAnswer = "";
+      
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -66,6 +104,7 @@ export function useChatStream(): StreamState {
           try {
             const event = JSON.parse(payload) as StreamEvent;
             if (event.type === "token") {
+              fullAnswer += event.payload.text;
               setAnswer((prev) => prev + event.payload.text);
             } else if (event.type === "citation") {
               setCitations((prev) => [...prev, event.payload]);
@@ -74,6 +113,14 @@ export function useChatStream(): StreamState {
           }
         }
       }
+      
+      // After streaming completes, add both user and assistant messages to history
+      if (fullAnswer) {
+        const assistantMessage: ChatMessage = { role: "assistant", content: fullAnswer.trim() };
+        setChatHistory((prev) => [...prev, userMessage, assistantMessage]);
+      } else {
+        setChatHistory((prev) => [...prev, userMessage]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
@@ -81,5 +128,16 @@ export function useChatStream(): StreamState {
     }
   }
 
-  return { answer, citations, loading, error, sendMessage };
+  return { 
+    answer, 
+    citations, 
+    loading, 
+    error, 
+    chatHistory, 
+    sessionId,
+    sendMessage, 
+    clearHistory,
+    setSessionId,
+    loadHistory,
+  };
 }

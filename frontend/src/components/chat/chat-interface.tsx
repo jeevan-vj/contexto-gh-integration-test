@@ -1,39 +1,71 @@
 "use client";
 
 import { FormEvent, useState, useRef, useEffect } from "react";
-import { MessageSquare, FileText, Image as ImageIcon } from "lucide-react";
+import { MessageSquare, FileText } from "lucide-react";
 
 import { CitationCard } from "@/components/chat/citation-card";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { ChatInput } from "@/components/chat/chat-input";
-import { useChatStream } from "@/hooks/use-chat-stream";
+import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
+import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 
 export function ChatInterface() {
   const { tenantId, projectId } = useTenantContext();
   const [message, setMessage] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
-  const { answer, citations, loading, error, sendMessage } = useChatStream();
+  const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
+  const { answer, citations, loading, error, chatHistory, sendMessage, clearHistory, loadHistory } = useChatStream();
+  const { currentSession, createSession, refreshCurrentSession } = useChatSessionStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Load messages from current session when it changes
+  useEffect(() => {
+    if (currentSession) {
+      const messages: ChatMessage[] = currentSession.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      loadHistory(messages);
+    } else {
+      clearHistory();
+    }
+  }, [currentSession?.id]);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [history, answer, citations]);
+  }, [chatHistory, answer, citations]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!message.trim() || !tenantId) return;
 
     const userMessage = message;
-    setHistory((prev) => [...prev, userMessage]);
+    setPendingUserMessage(userMessage);
     setMessage("");
 
-    await sendMessage({ message: userMessage, tenantId, projectId });
+    // Auto-create session if none exists
+    let sessionId = currentSession?.id ?? null;
+    if (!sessionId && tenantId) {
+      try {
+        const newSession = await createSession(tenantId, projectId);
+        sessionId = newSession.id;
+      } catch {
+        // Continue without session if creation fails
+      }
+    }
+
+    await sendMessage({ message: userMessage, tenantId, projectId, sessionId });
+    setPendingUserMessage(null);
+
+    // Refresh session to get updated messages and title
+    if (sessionId) {
+      await refreshCurrentSession();
+    }
   }
 
-  const isEmpty = history.length === 0;
+  const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
 
   return (
     <div className="flex h-full flex-col relative">
@@ -65,9 +97,28 @@ export function ChatInterface() {
             </div>
           ) : (
             <>
-              {history.map((item, i) => (
-                <MessageBubble key={`${item}-${i}`} role="user" text={item} />
+              {/* Render conversation history */}
+              {chatHistory.map((msg, i) => (
+                <div key={`msg-${i}`}>
+                  {msg.role === "user" ? (
+                    <MessageBubble role="user" text={msg.content} />
+                  ) : (
+                    <div className="flex w-full gap-4 mb-2">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
+                        <span className="text-xs font-bold text-sidebar-text">C</span>
+                      </div>
+                      <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
+                        <StreamingText text={msg.content} />
+                      </div>
+                    </div>
+                  )}
+                </div>
               ))}
+
+              {/* Show pending user message and streaming response */}
+              {pendingUserMessage && (
+                <MessageBubble role="user" text={pendingUserMessage} />
+              )}
 
               {(answer || loading) && (
                 <div className="flex w-full gap-4 mb-2">

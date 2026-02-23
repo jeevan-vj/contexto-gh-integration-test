@@ -2,11 +2,23 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { MessageSquare, Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText } from "lucide-react";
+import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
+import { ChatHistory } from "@/components/layout/chat-history";
+import { useChatSessionStore } from "@/hooks/use-chat-session-store";
+import { useTenantContext } from "@/hooks/use-tenant-context";
 
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { tenantId, projectId } = useTenantContext();
+  const { createSession, clearCurrentSession } = useChatSessionStore();
+
+  const handleNewChat = async () => {
+    clearCurrentSession();
+    if (tenantId) {
+      await createSession(tenantId, projectId);
+    }
+  };
 
   return (
     <aside
@@ -41,16 +53,16 @@ export function Sidebar() {
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {/* Navigation Actions */}
         <div className="p-2 space-y-1">
-          <Link
-            href="/dashboard"
-            className={`flex items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
+          <button
+            onClick={handleNewChat}
+            className={`flex w-full items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
               isCollapsed ? "justify-center" : "gap-3"
             }`}
             title="New Chat"
           >
             <Plus size={18} />
             {!isCollapsed && <span>New chat</span>}
-          </Link>
+          </button>
 
           <Link
             href="/dashboard/ingest"
@@ -92,22 +104,10 @@ export function Sidebar() {
           </div>
         )}
 
-        {/* Recent Chats (Placeholder for now) */}
+        {/* Chat History */}
         {!isCollapsed && (
-          <div className="mt-6 p-2">
-            <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
-              Your chats
-            </div>
-            <div className="space-y-1">
-              <button className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover hover:text-sidebar-text">
-                <MessageSquare size={16} />
-                <span className="truncate">Sample chat history</span>
-              </button>
-              <button className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover hover:text-sidebar-text">
-                <MessageSquare size={16} />
-                <span className="truncate">Another conversation</span>
-              </button>
-            </div>
+          <div className="mt-6">
+            <ChatHistory />
           </div>
         )}
       </div>

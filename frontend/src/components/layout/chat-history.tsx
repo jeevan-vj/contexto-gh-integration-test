@@ -1,0 +1,155 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { MessageSquare, Trash2, Pencil, Check, X } from "lucide-react";
+
+import { useChatSessionStore } from "@/hooks/use-chat-session-store";
+import { useTenantContext } from "@/hooks/use-tenant-context";
+
+export function ChatHistory() {
+  const { tenantId, projectId } = useTenantContext();
+  const {
+    sessions,
+    currentSession,
+    loading,
+    fetchSessions,
+    selectSession,
+    renameSession,
+    removeSession,
+  } = useChatSessionStore();
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+
+  useEffect(() => {
+    if (tenantId) {
+      fetchSessions(tenantId, projectId);
+    }
+  }, [tenantId, projectId, fetchSessions]);
+
+  const handleRename = async (sessionId: number) => {
+    if (editTitle.trim()) {
+      await renameSession(sessionId, editTitle.trim());
+    }
+    setEditingId(null);
+    setEditTitle("");
+  };
+
+  const startEditing = (sessionId: number, currentTitle: string) => {
+    setEditingId(sessionId);
+    setEditTitle(currentTitle);
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditTitle("");
+  };
+
+  if (!tenantId) {
+    return (
+      <div className="p-2">
+        <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+          Your chats
+        </div>
+        <p className="px-2 text-xs text-sidebar-text-muted">Select a tenant to see chats</p>
+      </div>
+    );
+  }
+
+  if (loading && sessions.length === 0) {
+    return (
+      <div className="p-2">
+        <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+          Your chats
+        </div>
+        <div className="px-2 text-xs text-sidebar-text-muted">Loading...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-2">
+      <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+        Your chats
+      </div>
+      {sessions.length === 0 ? (
+        <p className="px-2 text-xs text-sidebar-text-muted">No chat history yet</p>
+      ) : (
+        <div className="space-y-1">
+          {sessions.map((session) => (
+            <div
+              key={session.id}
+              className={`group flex items-center gap-1 rounded-md px-2 py-2 text-sm transition-colors ${
+                currentSession?.id === session.id
+                  ? "bg-sidebar-hover text-sidebar-text"
+                  : "text-sidebar-text-muted hover:bg-sidebar-hover hover:text-sidebar-text"
+              }`}
+            >
+              {editingId === session.id ? (
+                <div className="flex flex-1 items-center gap-1">
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleRename(session.id);
+                      if (e.key === "Escape") cancelEditing();
+                    }}
+                    className="flex-1 bg-transparent text-sm outline-none border-b border-sidebar-text-muted"
+                    autoFocus
+                  />
+                  <button
+                    onClick={() => handleRename(session.id)}
+                    className="p-1 hover:text-green-400"
+                  >
+                    <Check size={14} />
+                  </button>
+                  <button
+                    onClick={cancelEditing}
+                    className="p-1 hover:text-red-400"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => selectSession(session.id)}
+                    className="flex flex-1 items-center gap-2 overflow-hidden"
+                  >
+                    <MessageSquare size={16} className="shrink-0" />
+                    <span className="truncate">{session.title}</span>
+                  </button>
+                  <div className="hidden group-hover:flex items-center gap-1">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startEditing(session.id, session.title);
+                      }}
+                      className="p-1 hover:text-blue-400"
+                      title="Rename"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm("Delete this chat?")) {
+                          removeSession(session.id);
+                        }
+                      }}
+                      className="p-1 hover:text-red-400"
+                      title="Delete"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

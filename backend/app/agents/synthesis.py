@@ -31,12 +31,26 @@ def _extract_json(text: str) -> dict:
     return json.loads(text)
 
 
+def _format_chat_history(chat_history: list[dict]) -> str:
+    """Format chat history for inclusion in the prompt."""
+    if not chat_history:
+        return ""
+    
+    formatted = []
+    for msg in chat_history[-6:]:  # Last 6 messages (3 exchanges) for context
+        role = "User" if msg.get("role") == "user" else "Assistant"
+        formatted.append(f"{role}: {msg.get('content', '')[:500]}")
+    
+    return "\n".join(formatted)
+
+
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
     llm = get_chat_llm(settings, temperature=0.1)
 
     chunks = state.get("retrieved_chunks", [])
-    logger.info("synthesis_started", retrieved_chunk_count=len(chunks))
+    chat_history = state.get("chat_history", [])
+    logger.info("synthesis_started", retrieved_chunk_count=len(chunks), history_length=len(chat_history))
     evidence = []
     for item in chunks:
         payload = item.get("payload", {})
@@ -52,12 +66,25 @@ def synthesis_node(state: AgentState) -> AgentState:
             }
         )
 
-    prompt = f"""You are a technical support assistant. Answer the user's question using the knowledge base evidence.
+    history_section = ""
+    if chat_history:
+        formatted_history = _format_chat_history(chat_history)
+        history_section = f"""
+CONVERSATION HISTORY (for context - the user may be asking a follow-up question):
+{formatted_history}
 
-QUESTION: {state['message']}
+"""
+
+    prompt = f"""You are a technical support assistant. Answer the user's question using the knowledge base evidence.
+{history_section}CURRENT QUESTION: {state['message']}
 
 EVIDENCE FROM KNOWLEDGE BASE:
 {json.dumps(evidence, indent=2)}
+
+INSTRUCTIONS:
+- If this appears to be a follow-up question, use the conversation history to understand what the user is referring to
+- Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
+- If the user asks to "list" or "show more" about something discussed earlier, provide that information
 
 ANSWER FORMATTING:
 - Use bullet points (•) when listing multiple items

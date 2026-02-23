@@ -8,9 +8,14 @@ logger = get_logger(__name__)
 def gatekeeper_node(state: AgentState) -> AgentState:
     message = state["message"].strip()
     lower_msg = message.lower()
-    logger.info("gatekeeper_check", message_length=len(message))
+    chat_history = state.get("chat_history", [])
+    logger.info("gatekeeper_check", message_length=len(message), has_history=len(chat_history) > 0)
 
-    needs_clarification = len(message.split()) < 3 or "help" == lower_msg
+    # Short messages are OK if there's conversation history (likely follow-up)
+    is_short = len(message.split()) < 3
+    has_context = len(chat_history) > 0
+    
+    needs_clarification = (is_short and not has_context) or "help" == lower_msg
     state["needs_clarification"] = needs_clarification
 
     if "other tenant" in lower_msg or "all customers" in lower_msg:

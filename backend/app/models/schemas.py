@@ -45,10 +45,17 @@ class MeResponse(BaseModel):
     tenants: list[TenantOut]
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     tenant_id: int
     project_id: int | None = None
+    session_id: int | None = None  # If provided, auto-saves messages to this session
+    chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
 
 
 class Citation(BaseModel):
@@ -92,3 +99,38 @@ class IngestionJobOut(BaseModel):
 class StreamEvent(BaseModel):
     type: Literal["token", "citation", "done", "error"]
     payload: dict[str, Any]
+
+
+# Chat Session schemas
+class ChatMessageOut(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ChatSessionOut(BaseModel):
+    id: int
+    tenant_id: int
+    project_id: int | None
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ChatSessionDetailOut(ChatSessionOut):
+    messages: list[ChatMessageOut]
+
+
+class CreateChatSessionRequest(BaseModel):
+    tenant_id: int
+    project_id: int | None = None
+    title: str = Field(default="New Chat", max_length=255)
+
+
+class UpdateChatSessionRequest(BaseModel):
+    title: str = Field(max_length=255)

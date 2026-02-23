@@ -76,6 +76,9 @@ data/*
 *.log
 logs/
 
+# Media files
+*.mp4
+
 # Misc
 *.bak
 *.tmp
