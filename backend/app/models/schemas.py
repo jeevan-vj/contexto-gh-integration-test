@@ -31,6 +31,14 @@ class ProjectOut(BaseModel):
     name: str
 
 
+class CreateTenantRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class CreateProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
 class MeResponse(BaseModel):
     id: int
     email: EmailStr
@@ -57,6 +65,7 @@ class SolutionCard(BaseModel):
     answer: str
     confidence: float
     citations: list[Citation]
+    used_general_knowledge: bool = False
 
 
 class IngestionStatusOut(BaseModel):

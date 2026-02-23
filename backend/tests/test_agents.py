@@ -137,6 +137,47 @@ class TestSynthesisNode:
 
         assert result["final_answer"]["answer"] == "This is a plain text answer without JSON."
         assert result["final_answer"]["confidence"] == 0.5
+        assert result["final_answer"]["used_general_knowledge"] is True
+
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_returns_used_general_knowledge_from_llm(self, mock_get_chat):
+        mock_llm = MagicMock()
+        mock_get_chat.return_value = mock_llm
+        mock_response = MagicMock()
+        mock_response.content = '{"answer": "[KB] Auth uses OAuth2. [LLM] OAuth2 is an industry standard.", "confidence": 0.7, "citations": [{"source_name": "guide.pdf"}], "used_general_knowledge": true}'
+        mock_llm.invoke.return_value = mock_response
+
+        state: AgentState = {
+            "message": "How does auth work?",
+            "tenant_id": 1,
+            "retrieved_chunks": [
+                {"id": "1", "score": 0.9, "payload": {"chunk_text": "OAuth2 setup", "source_name": "guide.pdf", "source_type": "document"}},
+            ],
+        }
+        result = synthesis_node(state)
+
+        assert result["final_answer"]["used_general_knowledge"] is True
+        assert result["final_answer"]["confidence"] == 0.7
+
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_kb_only_response_no_general_knowledge(self, mock_get_chat):
+        mock_llm = MagicMock()
+        mock_get_chat.return_value = mock_llm
+        mock_response = MagicMock()
+        mock_response.content = '{"answer": "[KB] Configure OAuth2 in settings.", "confidence": 0.95, "citations": [{"source_name": "auth.pdf"}], "used_general_knowledge": false}'
+        mock_llm.invoke.return_value = mock_response
+
+        state: AgentState = {
+            "message": "How to configure auth?",
+            "tenant_id": 1,
+            "retrieved_chunks": [
+                {"id": "1", "score": 0.95, "payload": {"chunk_text": "OAuth2 config guide", "source_name": "auth.pdf", "source_type": "document"}},
+            ],
+        }
+        result = synthesis_node(state)
+
+        assert result["final_answer"]["used_general_knowledge"] is False
+        assert result["final_answer"]["confidence"] == 0.95
 
     @patch("app.agents.synthesis.get_chat_llm")
     def test_handles_empty_chunks(self, mock_get_chat):

@@ -11,14 +11,22 @@ logger = get_logger(__name__)
 
 
 def _extract_json(text: str) -> dict:
-    """Extract JSON from LLM response, handling markdown code blocks."""
+    """Extract JSON from LLM response, handling markdown code blocks and preamble text."""
     json_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
     if json_match:
         text = json_match.group(1).strip()
     
-    brace_match = re.search(r"\{[\s\S]*\}", text)
-    if brace_match:
-        text = brace_match.group(0)
+    first_brace = text.find("{")
+    if first_brace != -1:
+        depth = 0
+        for i, char in enumerate(text[first_brace:], start=first_brace):
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    text = text[first_brace : i + 1]
+                    break
     
     return json.loads(text)
 
@@ -44,16 +52,23 @@ def synthesis_node(state: AgentState) -> AgentState:
             }
         )
 
-    prompt = (
-        "You are a support knowledge synthesis agent.\n"
-        "Based on the evidence provided, answer the user's question.\n"
-        "Respond with ONLY valid JSON (no markdown, no explanation), with these keys:\n"
-        '- "answer": string with your helpful response\n'
-        '- "confidence": number 0-1 indicating confidence\n'
-        '- "citations": array of objects with source_name, source_url, snippet from the evidence used\n\n'
-        f"Question: {state['message']}\n\n"
-        f"Evidence: {json.dumps(evidence)}"
-    )
+    prompt = f"""You are a technical support assistant. Answer the user's question using the knowledge base evidence.
+
+QUESTION: {state['message']}
+
+EVIDENCE FROM KNOWLEDGE BASE:
+{json.dumps(evidence, indent=2)}
+
+ANSWER FORMATTING:
+- Use bullet points (•) when listing multiple items
+- Put each issue/point on its own line using \\n
+- Include issue codes (e.g., PG-001, OMS-002) at the start when available
+- Use **bold** for section headings
+- Prefix KB-sourced content with [KB]
+- If adding general knowledge, prefix with [LLM] at the end
+
+OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
+{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citations": [{{"source_name": "file.md", "source_url": "url", "snippet": "text"}}], "used_general_knowledge": false}}"""
     response = llm.invoke(prompt)
     content = response.content if isinstance(response.content, str) else str(response.content)
 
@@ -64,9 +79,25 @@ def synthesis_node(state: AgentState) -> AgentState:
             citation_count=len(parsed.get("citations", [])) if isinstance(parsed, dict) else 0,
             confidence=parsed.get("confidence") if isinstance(parsed, dict) else None,
         )
-    except (json.JSONDecodeError, AttributeError):
-        parsed = {"answer": content, "confidence": 0.5, "citations": evidence[:3]}
-        logger.warning("synthesis_fallback_non_json", fallback_citation_count=len(parsed["citations"]))
+    except (json.JSONDecodeError, AttributeError) as e:
+        logger.warning("synthesis_json_parse_failed", error=str(e), content_preview=content[:200])
+        answer_match = re.search(r'"answer"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)', content, re.DOTALL)
+        if answer_match:
+            answer_text = answer_match.group(1)
+            answer_text = answer_text.replace('\\"', '"').replace("\\n", "\n")
+        else:
+            answer_text = re.sub(r'^[^{]*', '', content)
+            answer_text = re.sub(r'"confidence".*$', '', answer_text, flags=re.DOTALL)
+            answer_text = re.sub(r'^.*?"answer"\s*:\s*"?', '', answer_text)
+            answer_text = answer_text.strip().rstrip('",')
+        
+        parsed = {
+            "answer": answer_text or "I found relevant information but had trouble formatting the response. Please try again.",
+            "confidence": 0.5,
+            "citations": evidence[:3],
+            "used_general_knowledge": True,
+        }
+        logger.warning("synthesis_fallback_extracted", fallback_citation_count=len(parsed["citations"]))
 
     state["final_answer"] = parsed
     return state
