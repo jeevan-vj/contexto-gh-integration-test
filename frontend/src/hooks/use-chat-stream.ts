@@ -115,9 +115,12 @@ export function useChatStream(): StreamState {
       }
       
       // After streaming completes, add both user and assistant messages to history
+      // and clear the streaming answer to prevent duplicate display
       if (fullAnswer) {
         const assistantMessage: ChatMessage = { role: "assistant", content: fullAnswer.trim() };
         setChatHistory((prev) => [...prev, userMessage, assistantMessage]);
+        setAnswer("");
+        setCitations([]);
       } else {
         setChatHistory((prev) => [...prev, userMessage]);
       }

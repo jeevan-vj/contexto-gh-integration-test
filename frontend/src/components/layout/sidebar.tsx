@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 import { ChatHistory } from "@/components/layout/chat-history";
@@ -10,6 +11,7 @@ import { useTenantContext } from "@/hooks/use-tenant-context";
 
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const router = useRouter();
   const { tenantId, projectId } = useTenantContext();
   const { createSession, clearCurrentSession } = useChatSessionStore();
 
@@ -18,6 +20,7 @@ export function Sidebar() {
     if (tenantId) {
       await createSession(tenantId, projectId);
     }
+    router.push("/dashboard");
   };
 
   return (

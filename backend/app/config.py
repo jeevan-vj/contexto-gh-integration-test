@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     backend_cors_origins_str: str = "http://localhost:3000"
 
+    # Feature flags
+    auth_disabled: bool = False  # Set to True to disable auth for local dev
+
     @computed_field
     @property
     def backend_cors_origins(self) -> list[str]:

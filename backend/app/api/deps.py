@@ -4,7 +4,8 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.db import SessionLocal, User
+from app.config import get_settings
+from app.models.db import SessionLocal, Tenant, User
 from app.security.auth import decode_access_token
 from app.security.tenant import enforce_tenant_access
 
@@ -17,7 +18,17 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _get_dev_user(db: Session) -> dict:
+    """Return a dev user with access to all tenants when auth is disabled."""
+    all_tenant_ids = [t.id for t in db.scalars(select(Tenant)).all()]
+    return {"id": 0, "email": "dev@localhost", "tenant_ids": all_tenant_ids}
+
+
 def get_current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> dict:
+    settings = get_settings()
+    if settings.auth_disabled:
+        return _get_dev_user(db)
+
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
 
