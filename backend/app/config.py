@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: str = "json"
 
+    storage_type: str = "local"
+    local_storage_dir: str = "./uploads"
+
     backend_cors_origins_str: str = "http://localhost:3000"
 
     @computed_field

@@ -5,7 +5,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, chat, ingest, tenants
+from app.api import auth, chat, documents, ingest, tenants
 from app.config import get_settings
 from app.logging import configure_logging, get_logger
 from app.models.db import init_db
@@ -69,3 +69,4 @@ app.include_router(auth.router)
 app.include_router(tenants.router)
 app.include_router(chat.router)
 app.include_router(ingest.router)
+app.include_router(documents.router)

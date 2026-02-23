@@ -26,12 +26,14 @@ Contexto is a multi-tenant RAG (Retrieval-Augmented Generation) support knowledg
 Contexto/
 ├── backend/                 # FastAPI backend
 │   ├── app/
-│   │   ├── api/            # API routes (auth, chat, ingest, tenants)
+│   │   ├── api/            # API routes (auth, chat, ingest, tenants, documents)
 │   │   ├── agents/         # LangGraph agent nodes
 │   │   ├── ingestion/      # Document/video/email processing
 │   │   ├── models/         # SQLAlchemy models & Pydantic schemas
-│   │   └── security/       # Auth, guardrails, tenant isolation
+│   │   ├── security/       # Auth, guardrails, tenant isolation
+│   │   └── storage/        # Document storage providers (local, S3, Azure, etc.)
 │   ├── tests/              # Pytest test suite
+│   ├── uploads/            # Local document storage (when storage_type=local)
 │   └── alembic/            # Database migrations
 ├── frontend/               # Next.js frontend
 │   └── src/
@@ -99,6 +101,9 @@ docker-compose up -d  # Starts Qdrant + PostgreSQL
 ### Chat
 - `POST /api/chat` - Send message, returns SSE stream
 
+### Documents
+- `GET /api/documents/{tenant_id}/{project_id}/{filename}` - Serve stored document file (requires auth)
+
 ## Agent Graph (LangGraph)
 
 ```
@@ -145,6 +150,10 @@ JWT_SECRET_KEY=your-secret-key
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 
+# Document Storage
+STORAGE_TYPE=local           # "local" (future: "s3", "azure", "sharepoint")
+LOCAL_STORAGE_DIR=./uploads  # Directory for local file storage
+
 # Frontend
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
@@ -187,10 +196,52 @@ python scripts/e2e_test.py
 2. Create API endpoint in `backend/app/api/ingest.py`
 3. Update chunking logic in `backend/app/ingestion/common.py`
 
+### Adding a New Storage Provider
+1. Create provider class in `backend/app/storage/` implementing `DocumentStorage` base class
+2. Implement `save()`, `delete()`, and `get_path()` methods
+3. Add provider case in `backend/app/storage/__init__.py` `get_storage_provider()` factory
+4. Add any new config settings to `backend/app/config.py`
+
+Example storage provider structure:
+```python
+from app.storage.base import DocumentStorage
+
+class S3Storage(DocumentStorage):
+    def save(self, tenant_id, project_id, filename, file_path) -> str:
+        # Upload to S3, return public URL
+        pass
+    
+    def delete(self, tenant_id, project_id, filename) -> bool:
+        # Delete from S3
+        pass
+    
+    def get_path(self, tenant_id, project_id, filename) -> Path | None:
+        # Return None for remote storage (or download to temp)
+        pass
+```
+
+## Document Storage
+
+Original uploaded documents are stored for later viewing via citations in chat responses.
+
+### Storage Providers
+- **Local** (`storage_type=local`): Files stored at `./uploads/{tenant_id}/{project_id}/{filename}`
+- **S3** (future): AWS S3 or S3-compatible storage
+- **Azure** (future): Azure Blob Storage
+- **SharePoint** (future): Microsoft SharePoint
+
+### How It Works
+1. During ingestion, files are saved via `get_storage_provider().save()`
+2. The returned URL is stored in vector DB metadata as `source_url`
+3. Chat synthesis includes `source_url` in citations
+4. Frontend citation cards link to the document URL
+5. Documents are served via `GET /api/documents/{tenant_id}/{project_id}/{filename}` with tenant access validation
+
 ## Security Considerations
 
 - All API endpoints require JWT authentication (except login/register)
 - Tenant isolation enforced at API and database level
+- Document access validated via `enforce_tenant_access()` before serving files
 - PII redaction applied to chat responses
 - Guardrails prevent tenant data leakage
 

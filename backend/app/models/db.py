@@ -64,6 +64,8 @@ class IngestionJob(Base):
     project_id: Mapped[int] = mapped_column(Integer, index=True)
     source_type: Mapped[str] = mapped_column(String(32))
     source_name: Mapped[str] = mapped_column(String(255))
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    storage_provider: Mapped[str | None] = mapped_column(String(32), nullable=True, default="local")
     status: Mapped[str] = mapped_column(String(32), default="queued")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

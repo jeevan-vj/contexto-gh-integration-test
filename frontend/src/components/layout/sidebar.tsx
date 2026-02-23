@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { MessageSquare, Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User } from "lucide-react";
+import { MessageSquare, Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 
 export function Sidebar() {
@@ -61,6 +61,17 @@ export function Sidebar() {
           >
             <Database size={18} />
             {!isCollapsed && <span>Ingestion</span>}
+          </Link>
+
+          <Link
+            href="/dashboard/documents"
+            className={`flex items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
+              isCollapsed ? "justify-center" : "gap-3"
+            }`}
+            title="Documents"
+          >
+            <FileText size={18} />
+            {!isCollapsed && <span>Documents</span>}
           </Link>
 
           <button

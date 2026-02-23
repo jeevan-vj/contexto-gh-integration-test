@@ -37,6 +37,7 @@ def synthesis_node(state: AgentState) -> AgentState:
                 "source_name": payload.get("source_name", "unknown"),
                 "source_type": payload.get("source_type", "document"),
                 "snippet": (payload.get("chunk_text", "") or "")[:280],
+                "source_url": payload.get("source_url"),
                 "page": payload.get("page"),
                 "start_time": payload.get("video_start_time"),
                 "end_time": payload.get("video_end_time"),
@@ -49,7 +50,7 @@ def synthesis_node(state: AgentState) -> AgentState:
         "Respond with ONLY valid JSON (no markdown, no explanation), with these keys:\n"
         '- "answer": string with your helpful response\n'
         '- "confidence": number 0-1 indicating confidence\n'
-        '- "citations": array of objects with source_name, snippet from the evidence used\n\n'
+        '- "citations": array of objects with source_name, source_url, snippet from the evidence used\n\n'
         f"Question: {state['message']}\n\n"
         f"Evidence: {json.dumps(evidence)}"
     )

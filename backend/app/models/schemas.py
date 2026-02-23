@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class RegisterRequest(BaseModel):
@@ -46,6 +47,7 @@ class Citation(BaseModel):
     source_name: str
     source_type: Literal["document", "video", "email"]
     snippet: str
+    source_url: str | None = None
     page: int | None = None
     start_time: float | None = None
     end_time: float | None = None
@@ -62,6 +64,20 @@ class IngestionStatusOut(BaseModel):
     status: str
     source_name: str
     source_type: str
+
+
+class IngestionJobOut(BaseModel):
+    id: int
+    tenant_id: int
+    project_id: int
+    source_type: str
+    source_name: str
+    source_url: str | None = None
+    storage_provider: str | None = "local"
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StreamEvent(BaseModel):
