@@ -61,7 +61,7 @@ class ChatRequest(BaseModel):
 
 class Citation(BaseModel):
     source_name: str
-    source_type: Literal["document", "video", "email"]
+    source_type: Literal["document", "video", "email", "resolved_chat"]
     snippet: str
     source_url: str | None = None
     page: int | None = None
@@ -130,6 +130,8 @@ class ChatSessionOut(BaseModel):
     tenant_id: int
     project_id: int | None
     title: str
+    is_resolved: bool
+    in_memory: bool
     created_at: datetime
     updated_at: datetime
 
@@ -147,4 +149,5 @@ class CreateChatSessionRequest(BaseModel):
 
 
 class UpdateChatSessionRequest(BaseModel):
-    title: str = Field(max_length=255)
+    title: str | None = Field(default=None, max_length=255)
+    is_resolved: bool | None = None

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageSquare, Trash2, Pencil, Check, X } from "lucide-react";
+import { MessageSquare, Trash2, Pencil, Check, X, CheckCircle2, Brain } from "lucide-react";
 
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useTenantContext } from "@/hooks/use-tenant-context";
@@ -96,17 +96,23 @@ export function ChatHistory() {
                       if (e.key === "Escape") cancelEditing();
                     }}
                     className="flex-1 bg-transparent text-sm outline-none border-b border-sidebar-text-muted"
+                    placeholder="Chat title"
+                    aria-label="Chat title"
                     autoFocus
                   />
                   <button
                     onClick={() => handleRename(session.id)}
                     className="p-1 hover:text-green-400"
+                    title="Save"
+                    aria-label="Save"
                   >
                     <Check size={14} />
                   </button>
                   <button
                     onClick={cancelEditing}
                     className="p-1 hover:text-red-400"
+                    title="Cancel"
+                    aria-label="Cancel"
                   >
                     <X size={14} />
                   </button>
@@ -118,6 +124,11 @@ export function ChatHistory() {
                     className="flex flex-1 items-center gap-2 overflow-hidden"
                   >
                     <MessageSquare size={16} className="shrink-0" />
+                    {session.in_memory ? (
+                      <Brain size={14} className="shrink-0 text-blue-400" />
+                    ) : session.is_resolved ? (
+                      <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
+                    ) : null}
                     <span className="truncate">{session.title}</span>
                   </button>
                   <div className="hidden group-hover:flex items-center gap-1">

@@ -3,7 +3,7 @@ export type Project = { id: number; tenant_id: number; name: string };
 
 export type Citation = {
   source_name: string;
-  source_type: "document" | "video" | "email";
+  source_type: "document" | "video" | "email" | "resolved_chat";
   snippet: string;
   source_url?: string | null;
   page?: number | null;

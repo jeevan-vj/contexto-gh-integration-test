@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Table, Column, create_engine
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Table, Column, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from app.config import get_settings
@@ -78,6 +78,8 @@ class ChatSession(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), default="New Chat")
+    is_resolved: Mapped[bool] = mapped_column(default=False)
+    in_memory: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -116,3 +118,27 @@ class ChatMessageDB(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_chat_session_columns()
+
+
+def _ensure_chat_session_columns() -> None:
+    """Backfill newly introduced ChatSession columns for existing databases."""
+    inspector = inspect(engine)
+    try:
+        columns = {column["name"] for column in inspector.get_columns("chat_sessions")}
+    except Exception:
+        # chat_sessions might not exist yet in some startup sequences.
+        return
+
+    statements: list[str] = []
+    if "is_resolved" not in columns:
+        statements.append("ALTER TABLE chat_sessions ADD COLUMN is_resolved BOOLEAN NOT NULL DEFAULT FALSE")
+    if "in_memory" not in columns:
+        statements.append("ALTER TABLE chat_sessions ADD COLUMN in_memory BOOLEAN NOT NULL DEFAULT FALSE")
+
+    if not statements:
+        return
+
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState, useRef, useEffect } from "react";
-import { MessageSquare, FileText } from "lucide-react";
+import { MessageSquare, FileText, CheckCircle2, Brain } from "lucide-react";
 
 import { CitationCard } from "@/components/chat/citation-card";
 import { MessageBubble } from "@/components/chat/message-bubble";
@@ -18,8 +18,9 @@ export function ChatInterface() {
   const { tenantId, projectId } = useTenantContext();
   const [message, setMessage] = useState("");
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
   const { answer, citations, loading, error, chatHistory, sendMessage, clearHistory, loadHistory } = useChatStream();
-  const { currentSession, createSession, refreshCurrentSession } = useChatSessionStore();
+  const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -84,6 +85,17 @@ export function ChatInterface() {
 
   const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
 
+  async function handleResolveSession() {
+    if (!currentSession?.id || currentSession.is_resolved) return;
+    setResolving(true);
+    try {
+      await resolveSession(currentSession.id);
+      await refreshCurrentSession();
+    } finally {
+      setResolving(false);
+    }
+  }
+
   return (
     <div className="flex h-full relative overflow-hidden">
       {/* Mobile Backdrop */}
@@ -96,6 +108,34 @@ export function ChatInterface() {
       
       {/* Main Chat Area */}
       <div className={`flex flex-col relative transition-[width] duration-300 ease-out motion-reduce:transition-none ${isThreadOpen ? 'w-full md:w-[60%]' : 'w-full'}`}>
+        {currentSession && (
+          <div className="mx-auto mt-4 flex w-full max-w-3xl items-center justify-end gap-2 px-4">
+            {!currentSession.is_resolved ? (
+              <button
+                onClick={handleResolveSession}
+                disabled={resolving || loading}
+                className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                title="Mark this chat as resolved and save it to memory"
+              >
+                <CheckCircle2 size={14} />
+                {resolving ? "Saving..." : "Resolve & Save to Memory"}
+              </button>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300">
+                  <CheckCircle2 size={14} />
+                  Resolved
+                </span>
+                {currentSession.in_memory && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300">
+                    <Brain size={14} />
+                    In Memory
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto px-4 pb-32 pt-8 scroll-smooth">
           <div className="mx-auto flex max-w-3xl flex-col gap-6">
             {isEmpty ? (

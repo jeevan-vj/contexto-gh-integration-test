@@ -1,11 +1,12 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, get_db
 from app.logging import get_logger
+from app.ingestion.chat_ingest import vectorize_resolved_chat
 from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import (
     ChatSessionDetailOut,
@@ -119,6 +120,7 @@ def get_session(
 def update_session(
     session_id: int,
     payload: UpdateChatSessionRequest,
+    background_tasks: BackgroundTasks,
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ChatSessionOut:
@@ -130,7 +132,18 @@ def update_session(
 
     enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
 
-    session.title = payload.title
+    if payload.title is not None:
+        session.title = payload.title
+
+    if payload.is_resolved is not None:
+        was_resolved = session.is_resolved
+        session.is_resolved = payload.is_resolved
+        if payload.is_resolved and not was_resolved:
+            background_tasks.add_task(vectorize_resolved_chat, session.id, session.tenant_id)
+
+    if payload.title is None and payload.is_resolved is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided to update")
+
     session.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(session)

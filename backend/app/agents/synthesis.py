@@ -54,10 +54,12 @@ def synthesis_node(state: AgentState) -> AgentState:
     evidence = []
     for item in chunks:
         payload = item.get("payload", {})
+        source_type = payload.get("source_type", "document")
         evidence.append(
             {
                 "source_name": payload.get("source_name", "unknown"),
-                "source_type": payload.get("source_type", "document"),
+                "source_type": source_type,
+                "evidence_label": "previous_resolution" if source_type == "resolved_chat" else "knowledge_base",
                 "snippet": (payload.get("chunk_text", "") or "")[:280],
                 "source_url": payload.get("source_url"),
                 "page": payload.get("page"),
@@ -92,6 +94,8 @@ ANSWER FORMATTING:
 - Include issue codes (e.g., PG-001, OMS-002) at the start when available
 - Use **bold** for section headings
 - Prefix KB-sourced content with [KB]
+- Prefix past resolved-ticket memory with [Previous Resolution]
+- If a past resolved ticket is used, clearly note it came from previous support history
 - If adding general knowledge, prefix with [LLM] at the end
 
 OUTPUT FORMAT - Return ONLY this JSON object, nothing else:

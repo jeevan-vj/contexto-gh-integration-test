@@ -72,12 +72,12 @@ export function useChatSessions(): UseChatSessionsReturn {
   const renameSession = useCallback(async (sessionId: number, title: string) => {
     setError("");
     try {
-      const updated = await updateChatSession(sessionId, title);
+      const updated = await updateChatSession(sessionId, { title });
       setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? { ...s, title: updated.title } : s))
+        prev.map((s) => (s.id === sessionId ? { ...s, ...updated } : s))
       );
       if (currentSession?.id === sessionId) {
-        setCurrentSession((prev) => (prev ? { ...prev, title: updated.title } : prev));
+        setCurrentSession((prev) => (prev ? { ...prev, ...updated } : prev));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to rename session");

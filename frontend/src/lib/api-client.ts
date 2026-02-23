@@ -55,6 +55,8 @@ export interface ChatSession {
   tenant_id: number;
   project_id: number | null;
   title: string;
+  is_resolved: boolean;
+  in_memory: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -64,6 +66,8 @@ export interface ChatMessageDB {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  parent_message_id?: number | null;
+  reply_count?: number;
 }
 
 export interface ChatSessionDetail extends ChatSession {
@@ -102,12 +106,16 @@ export async function getChatSession(sessionId: number): Promise<ChatSessionDeta
 
 export async function updateChatSession(
   sessionId: number,
-  title: string
+  payload: { title?: string; is_resolved?: boolean }
 ): Promise<ChatSession> {
   return apiFetch<ChatSession>(`/api/sessions/${sessionId}`, {
     method: "PATCH",
-    body: JSON.stringify({ title }),
+    body: JSON.stringify(payload),
   });
+}
+
+export async function resolveSession(sessionId: number): Promise<ChatSession> {
+  return updateChatSession(sessionId, { is_resolved: true });
 }
 
 export async function deleteChatSession(sessionId: number): Promise<void> {

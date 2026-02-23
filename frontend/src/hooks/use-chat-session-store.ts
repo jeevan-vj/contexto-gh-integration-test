@@ -8,6 +8,7 @@ import {
   deleteChatSession,
   getChatSession,
   listChatSessions,
+  resolveSession as resolveChatSessionApi,
   updateChatSession,
 } from "@/lib/api-client";
 
@@ -26,6 +27,7 @@ type ChatSessionState = {
   createSession: (tenantId: number, projectId?: number | null) => Promise<ChatSession>;
   selectSession: (sessionId: number) => Promise<void>;
   renameSession: (sessionId: number, title: string) => Promise<void>;
+  resolveSession: (sessionId: number) => Promise<void>;
   removeSession: (sessionId: number) => Promise<void>;
   clearCurrentSession: () => void;
   addMessageToCurrentSession: (message: ChatMessage) => void;
@@ -76,18 +78,37 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   renameSession: async (sessionId, title) => {
     set({ error: "" });
     try {
-      const updated = await updateChatSession(sessionId, title);
+      const updated = await updateChatSession(sessionId, { title });
       set((state) => ({
         sessions: state.sessions.map((s) =>
-          s.id === sessionId ? { ...s, title: updated.title } : s
+          s.id === sessionId ? { ...s, ...updated } : s
         ),
         currentSession:
           state.currentSession?.id === sessionId
-            ? { ...state.currentSession, title: updated.title }
+            ? { ...state.currentSession, ...updated }
             : state.currentSession,
       }));
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to rename session" });
+    }
+  },
+
+  resolveSession: async (sessionId) => {
+    set({ error: "" });
+    try {
+      const updated = await resolveChatSessionApi(sessionId);
+      set((state) => ({
+        sessions: state.sessions.map((s) =>
+          s.id === sessionId ? { ...s, ...updated } : s
+        ),
+        currentSession:
+          state.currentSession?.id === sessionId
+            ? { ...state.currentSession, ...updated }
+            : state.currentSession,
+      }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : "Failed to resolve session" });
+      throw err;
     }
   },
 
@@ -134,7 +155,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       // Also update the session in the list (for updated_at and title)
       set((state) => ({
         sessions: state.sessions.map((s) =>
-          s.id === detail.id ? { ...s, title: detail.title, updated_at: detail.updated_at } : s
+          s.id === detail.id ? { ...s, ...detail } : s
         ),
       }));
     } catch (err) {
