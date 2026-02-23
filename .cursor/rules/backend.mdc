@@ -1,0 +1,57 @@
+---
+description: Rules for Python backend development
+globs: backend/**/*.py
+---
+
+# Backend Development Rules
+
+## Code Style
+- Use Python 3.11+ features
+- Follow PEP 8 with 120 character line limit
+- Use type hints for all function parameters and returns
+- Prefer `async def` for I/O-bound operations
+
+## FastAPI Patterns
+- Use dependency injection via `Depends()`
+- Define Pydantic models for all request/response bodies
+- Use `HTTPException` for error responses
+- Add OpenAPI tags to routers
+
+## Database
+- Use SQLAlchemy 2.0 style (select, scalars)
+- Always filter by `tenant_id` for multi-tenant queries
+- Use Alembic for migrations
+- Prefer `db.scalar()` over `db.execute().scalar()`
+
+## Testing
+- Write pytest tests for all new endpoints
+- Use fixtures from `conftest.py`
+- Mock external services (LLM, Qdrant)
+- Aim for >80% coverage
+
+## Security
+- Never expose tenant data across boundaries
+- Use `enforce_tenant_access()` for all tenant operations
+- Redact PII in responses
+- Validate JWT tokens on all protected routes
+
+## Logging
+- Use structlog for structured logging
+- Include `tenant_id`, `user_id`, `request_id` in context
+- Log at appropriate levels (info for success, warning for issues, error for failures)
+
+## Example Endpoint
+```python
+@router.post("/items", response_model=ItemOut)
+async def create_item(
+    payload: ItemCreate,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ItemOut:
+    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+    item = Item(**payload.model_dump())
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return ItemOut.model_validate(item)
+```

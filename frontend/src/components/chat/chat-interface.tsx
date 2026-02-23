@@ -1,10 +1,12 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useRef, useEffect } from "react";
+import { MessageSquare, FileText, Image as ImageIcon } from "lucide-react";
 
 import { CitationCard } from "@/components/chat/citation-card";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
+import { ChatInput } from "@/components/chat/chat-input";
 import { useChatStream } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 
@@ -13,6 +15,12 @@ export function ChatInterface() {
   const [message, setMessage] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const { answer, citations, loading, error, sendMessage } = useChatStream();
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [history, answer, citations]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -25,41 +33,98 @@ export function ChatInterface() {
     await sendMessage({ message: userMessage, tenantId, projectId });
   }
 
+  const isEmpty = history.length === 0;
+
   return (
-    <div className="flex h-full flex-col gap-4">
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-3">
-        {history.map((item, i) => (
-          <MessageBubble key={`${item}-${i}`} role="user" text={item} />
-        ))}
+    <div className="flex h-full flex-col relative">
+      <div className="flex-1 overflow-y-auto px-4 pb-32 pt-8 scroll-smooth">
+        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+          {isEmpty ? (
+            <div className="flex h-full flex-col items-center justify-center pt-24 text-center">
+              <h2 className="mb-8 text-3xl font-semibold text-sidebar-text">What can I help with?</h2>
+              
+              {/* Optional suggestion pills */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl w-full px-4">
+                <button 
+                  onClick={() => setMessage("How do I ingest a new document?")}
+                  className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
+                >
+                  <FileText className="text-amber-400 mb-1" size={18} />
+                  <span className="font-medium">Ingestion guide</span>
+                  <span className="text-sidebar-text-muted text-xs">Learn how to upload files</span>
+                </button>
+                <button 
+                  onClick={() => setMessage("Summarize the latest project updates")}
+                  className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
+                >
+                  <MessageSquare className="text-blue-400 mb-1" size={18} />
+                  <span className="font-medium">Summarize updates</span>
+                  <span className="text-sidebar-text-muted text-xs">Get a quick overview</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {history.map((item, i) => (
+                <MessageBubble key={`${item}-${i}`} role="user" text={item} />
+              ))}
 
-        {answer ? (
-          <div className="self-start max-w-4xl rounded border border-slate-200 bg-white p-3">
-            <StreamingText text={answer} />
-          </div>
-        ) : null}
+              {(answer || loading) && (
+                <div className="flex w-full gap-4 mb-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
+                    <span className="text-xs font-bold text-sidebar-text">C</span>
+                  </div>
+                  <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
+                    {answer ? (
+                      <StreamingText text={answer} />
+                    ) : (
+                      <div className="flex h-6 items-center gap-1">
+                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce" />
+                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-150" />
+                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-300" />
+                      </div>
+                    )}
 
-        {citations.length > 0 ? (
-          <div className="grid gap-2 md:grid-cols-2">
-            {citations.map((citation, idx) => (
-              <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
-            ))}
-          </div>
-        ) : null}
+                    {citations.length > 0 && (
+                      <div className="mt-4">
+                        <div className="mb-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+                          Sources
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                          {citations.map((citation, idx) => (
+                            <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
       </div>
 
-      <form onSubmit={onSubmit} className="flex gap-2">
-        <input
-          className="flex-1 rounded border border-slate-300 bg-white px-3 py-2 text-sm"
-          placeholder="Ask a troubleshooting question..."
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
+      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-main-bg via-main-bg to-transparent px-4 pb-6 pt-10">
+        <ChatInput 
+          message={message}
+          setMessage={setMessage}
+          onSubmit={onSubmit}
+          loading={loading}
+          disabled={!tenantId}
         />
-        <button className="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={loading || !tenantId}>
-          {loading ? "Thinking..." : "Send"}
-        </button>
-      </form>
-
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {error && (
+          <div className="mx-auto max-w-3xl text-center mt-2">
+            <p className="text-xs text-red-500">{error}</p>
+          </div>
+        )}
+        <div className="mx-auto max-w-3xl text-center mt-2">
+          <p className="text-[11px] text-sidebar-text-muted">
+            Contexto can make mistakes. Consider verifying important information.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

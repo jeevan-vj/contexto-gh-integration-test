@@ -44,18 +44,43 @@ export default function IngestPage() {
   }
 
   return (
-    <div className="max-w-xl rounded border border-slate-200 bg-white p-4">
-      <h2 className="mb-4 text-lg font-semibold">Ingest Data</h2>
-      <form onSubmit={onSubmit} className="space-y-3">
-        <select className="w-full rounded border border-slate-300 px-3 py-2 text-sm" value={sourceType} onChange={(e) => setSourceType(e.target.value as SourceType)}>
-          <option value="documents">Documents</option>
-          <option value="videos">Videos</option>
-          <option value="emails">Emails</option>
-        </select>
-        <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        <button className="rounded bg-slate-900 px-4 py-2 text-sm text-white" type="submit">Upload</button>
-      </form>
-      {status ? <p className="mt-3 text-sm text-slate-700">{status}</p> : null}
+    <div className="flex h-full flex-col p-4 pt-10">
+      <div className="mx-auto w-full max-w-xl rounded-2xl border border-input-border bg-input-bg p-6 shadow-sm">
+        <h2 className="mb-6 text-xl font-semibold text-sidebar-text">Ingest Data</h2>
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-sidebar-text-muted">Source Type</label>
+            <select 
+              className="w-full rounded-xl border border-input-border bg-main-bg px-4 py-2.5 text-sm text-sidebar-text outline-none focus:border-sidebar-border focus:ring-1 focus:ring-sidebar-border transition-colors" 
+              value={sourceType} 
+              onChange={(e) => setSourceType(e.target.value as SourceType)}
+            >
+              <option value="documents">Documents (PDF, TXT, MD)</option>
+              <option value="videos">Videos</option>
+              <option value="emails">Emails</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-sidebar-text-muted">Upload File</label>
+            <input 
+              className="w-full rounded-xl border border-input-border bg-main-bg px-4 py-2 text-sm text-sidebar-text file:mr-4 file:rounded-md file:border-0 file:bg-sidebar-hover file:px-4 file:py-2 file:text-sm file:font-semibold file:text-sidebar-text hover:file:bg-sidebar-border transition-colors outline-none focus:border-sidebar-border focus:ring-1 focus:ring-sidebar-border" 
+              type="file" 
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)} 
+            />
+          </div>
+          <button 
+            className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-medium text-white hover:bg-accent-hover transition-colors mt-2 disabled:opacity-50 disabled:cursor-not-allowed" 
+            type="submit"
+          >
+            Upload to Knowledge Base
+          </button>
+        </form>
+        {status ? (
+          <div className="mt-6 rounded-lg bg-sidebar-hover p-4 border border-input-border">
+            <p className="text-sm text-sidebar-text">{status}</p>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

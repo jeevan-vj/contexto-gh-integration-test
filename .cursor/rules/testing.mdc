@@ -1,0 +1,71 @@
+---
+description: Rules for writing tests
+globs: backend/tests/**/*.py
+---
+
+# Testing Rules
+
+## Test Structure
+```python
+import pytest
+from fastapi.testclient import TestClient
+
+class TestFeatureName:
+    """Tests for feature description."""
+    
+    def test_success_case(self, client: TestClient, auth_headers: dict):
+        """Test successful operation."""
+        response = client.post("/api/endpoint", json={...}, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["field"] == expected_value
+    
+    def test_error_case(self, client: TestClient):
+        """Test error handling."""
+        response = client.post("/api/endpoint", json={})
+        assert response.status_code == 422
+```
+
+## Fixtures
+Use fixtures from `conftest.py`:
+- `client` - TestClient instance
+- `db` - Database session
+- `auth_headers` - JWT auth headers
+- `test_user` - Created test user
+- `test_tenant` - Created test tenant
+
+## Naming Conventions
+- Test files: `test_<module>.py`
+- Test classes: `TestFeatureName`
+- Test methods: `test_<scenario>_<expected_outcome>`
+
+## Assertions
+- Use specific assertions (`assert x == y` not `assert x`)
+- Check status codes first
+- Verify response structure
+- Test edge cases and error conditions
+
+## Mocking
+```python
+from unittest.mock import patch, MagicMock
+
+def test_with_mock(self, client):
+    with patch("app.module.external_service") as mock:
+        mock.return_value = {"data": "mocked"}
+        response = client.get("/api/endpoint")
+        assert response.status_code == 200
+        mock.assert_called_once()
+```
+
+## Database Tests
+- Use transaction rollback for isolation
+- Create test data in fixtures
+- Clean up after tests
+- Don't rely on production data
+
+## API Test Checklist
+- [ ] Success case with valid data
+- [ ] Validation errors (422)
+- [ ] Authentication required (401)
+- [ ] Authorization denied (403)
+- [ ] Resource not found (404)
+- [ ] Tenant isolation enforced

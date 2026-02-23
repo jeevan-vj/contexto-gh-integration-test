@@ -1,0 +1,83 @@
+---
+description: Rules for LangGraph agent development
+globs: backend/app/agents/**/*.py
+---
+
+# Agent Development Rules
+
+## LangGraph Patterns
+- Define state as TypedDict in `state.py`
+- Each node is a function that takes and returns state
+- Use conditional edges for branching logic
+- Keep nodes focused on single responsibility
+
+## State Management
+```python
+class AgentState(TypedDict):
+    message: str
+    tenant_id: int
+    project_id: int | None
+    retrieved_chunks: list[dict]
+    final_answer: dict
+    needs_clarification: bool
+    clarification: str
+```
+
+## Node Pattern
+```python
+def my_node(state: AgentState) -> AgentState:
+    # 1. Extract needed data from state
+    message = state["message"]
+    
+    # 2. Perform operation
+    result = do_something(message)
+    
+    # 3. Update and return state
+    state["some_field"] = result
+    return state
+```
+
+## Graph Construction
+```python
+def compile_graph():
+    graph = StateGraph(AgentState)
+    
+    # Add nodes
+    graph.add_node("node_name", node_function)
+    
+    # Add edges
+    graph.add_edge(START, "first_node")
+    graph.add_conditional_edges("node", router_func, {"a": "node_a", "b": "node_b"})
+    graph.add_edge("final_node", END)
+    
+    return graph.compile()
+```
+
+## LLM Calls
+- Use `get_chat_llm()` from `app.llm`
+- Set appropriate temperature (0.1 for factual, 0.7 for creative)
+- Parse JSON responses with error handling
+- Handle markdown code blocks in LLM output
+
+## Retrieval
+- Filter by tenant_id and optionally project_id
+- Use semantic search with embedding model
+- Return top-k relevant chunks (default k=5)
+- Include source metadata in results
+
+## Response Format
+```python
+final_answer = {
+    "answer": "The response text",
+    "confidence": 0.85,
+    "citations": [
+        {"source_name": "doc.pdf", "snippet": "relevant text"}
+    ]
+}
+```
+
+## Error Handling
+- Catch LLM parsing errors gracefully
+- Provide fallback responses
+- Log errors with context
+- Never expose internal errors to users

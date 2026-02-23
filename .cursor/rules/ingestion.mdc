@@ -1,0 +1,76 @@
+---
+description: Rules for document ingestion
+globs: backend/app/ingestion/**/*.py
+---
+
+# Ingestion Development Rules
+
+## Document Processing Pipeline
+1. Receive file upload
+2. Extract text content
+3. Chunk text into segments
+4. Generate embeddings
+5. Store in Qdrant with metadata
+
+## Supported Formats
+- **Documents**: PDF, Markdown, TXT
+- **Videos**: Transcripts (VTT, SRT)
+- **Emails**: EML, MSG formats
+
+## Chunking Strategy
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1000,
+    chunk_overlap=200,
+    separators=["\n\n", "\n", ". ", " ", ""]
+)
+chunks = splitter.split_text(text)
+```
+
+## Metadata Structure
+```python
+{
+    "tenant_id": 1,
+    "project_id": 2,
+    "source_name": "document.pdf",
+    "source_type": "document",
+    "source_url": "path/to/file",
+    "chunk_text": "The actual text content...",
+    "page": 5,  # For PDFs
+    "video_start_time": 120.5,  # For videos
+    "video_end_time": 135.0,
+}
+```
+
+## Qdrant Operations
+```python
+from qdrant_client import QdrantClient
+from qdrant_client.models import PointStruct
+
+client = QdrantClient(url=settings.QDRANT_URL)
+
+# Upsert chunks
+points = [
+    PointStruct(
+        id=str(uuid4()),
+        vector=embedding,
+        payload=metadata
+    )
+    for embedding, metadata in zip(embeddings, metadatas)
+]
+client.upsert(collection_name="knowledge_chunks", points=points)
+```
+
+## Error Handling
+- Validate file type before processing
+- Handle encoding issues gracefully
+- Log chunk counts for monitoring
+- Clean up temp files after processing
+
+## Performance
+- Process large files in batches
+- Use async for I/O operations
+- Limit concurrent embeddings calls
+- Monitor Qdrant collection size

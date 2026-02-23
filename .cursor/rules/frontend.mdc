@@ -1,0 +1,77 @@
+---
+description: Rules for Next.js frontend development
+globs: frontend/**/*.{ts,tsx}
+---
+
+# Frontend Development Rules
+
+## Code Style
+- Use TypeScript strict mode
+- Prefer functional components with hooks
+- Use `"use client"` directive for client components
+- Keep components small and focused
+
+## State Management
+- Use Zustand for global state
+- Use React hooks for local state
+- Avoid prop drilling - use context or Zustand
+
+## API Calls
+- Use `apiFetch` from `@/lib/api-client` for authenticated requests
+- Handle loading and error states
+- Use SSE for streaming responses
+
+## Styling
+- Use Tailwind CSS utilities
+- Follow mobile-first responsive design
+- Use consistent spacing (gap-2, gap-4, p-3, etc.)
+- Prefer `rounded`, `border`, `shadow` for card-like elements
+
+## File Organization
+```
+src/
+├── app/           # Next.js App Router pages
+├── components/    # Reusable components
+│   ├── chat/      # Chat-specific components
+│   └── layout/    # Layout components
+├── hooks/         # Custom React hooks
+├── lib/           # Utilities and helpers
+└── types/         # TypeScript type definitions
+```
+
+## Component Pattern
+```typescript
+"use client";
+
+import { useState } from "react";
+import { useSomeHook } from "@/hooks/use-some-hook";
+import type { SomeType } from "@/types";
+
+type Props = {
+  initialValue: string;
+};
+
+export function MyComponent({ initialValue }: Props) {
+  const [value, setValue] = useState(initialValue);
+  const { data, loading } = useSomeHook();
+
+  if (loading) return <div>Loading...</div>;
+
+  return (
+    <div className="rounded border p-4">
+      {/* Component content */}
+    </div>
+  );
+}
+```
+
+## Forms
+- Use controlled inputs
+- Disable submit button while loading
+- Show error messages below form
+- Clear form on successful submission
+
+## Authentication
+- Store JWT in localStorage via `@/lib/auth`
+- Redirect to `/login` if unauthenticated
+- Include token in all API requests

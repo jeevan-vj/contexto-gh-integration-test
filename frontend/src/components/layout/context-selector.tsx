@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api-client";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import type { Project, Tenant } from "@/types";
 
-export function ContextSelector() {
+export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean }) {
   const { tenantId, projectId, setTenant, setProject } = useTenantContext();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -38,10 +38,13 @@ export function ContextSelector() {
       .catch(() => setProjects([]));
   }, [tenantId, projectId, setProject]);
 
+  if (isCollapsed) return null;
+
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-col gap-2 p-2">
+      <div className="text-xs font-semibold text-sidebar-text-muted px-2 uppercase">Workspace</div>
       <select
-        className="rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+        className="w-full rounded-md bg-sidebar-hover border-transparent px-2 py-1.5 text-sm text-sidebar-text outline-none focus:ring-1 focus:ring-sidebar-border"
         value={tenantId ?? ""}
         onChange={(e) => setTenant(Number(e.target.value) || null)}
       >
@@ -53,7 +56,7 @@ export function ContextSelector() {
       </select>
 
       <select
-        className="rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+        className="w-full rounded-md bg-sidebar-hover border-transparent px-2 py-1.5 text-sm text-sidebar-text outline-none focus:ring-1 focus:ring-sidebar-border"
         value={projectId ?? ""}
         onChange={(e) => setProject(Number(e.target.value) || null)}
       >
