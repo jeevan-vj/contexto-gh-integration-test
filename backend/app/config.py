@@ -7,10 +7,20 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # LLM provider selection: "openai" or "ollama"
+    llm_provider: str = "openai"
+    embedding_provider: str = "openai"
+
+    # OpenAI settings
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_whisper_model: str = "whisper-1"
+
+    # Ollama settings (local LLM)
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_chat_model: str = "llama3"
+    ollama_embedding_model: str = "nomic-embed-text"
 
     jwt_secret_key: str = "change_me"
     jwt_algorithm: str = "HS256"

@@ -1,7 +1,6 @@
-from langchain_openai import OpenAIEmbeddings
-
 from app.agents.state import AgentState
 from app.config import get_settings
+from app.llm import get_embeddings
 from app.logging import get_logger
 from app.vectordb.search import search_chunks
 
@@ -12,7 +11,7 @@ logger = get_logger(__name__)
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     logger.info("retrieval_started", tenant_id=state["tenant_id"], project_id=state.get("project_id"))
-    embeddings = OpenAIEmbeddings(model=settings.openai_embedding_model, api_key=settings.openai_api_key)
+    embeddings = get_embeddings(settings)
     query_vector = embeddings.embed_query(state["message"])
 
     chunks = search_chunks(query_vector=query_vector, tenant_id=state["tenant_id"], project_id=state.get("project_id"), limit=8)

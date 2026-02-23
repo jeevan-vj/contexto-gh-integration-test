@@ -1,6 +1,18 @@
 version: "3.9"
 
 services:
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
   qdrant:
     image: qdrant/qdrant:latest
     ports:
@@ -47,5 +59,6 @@ services:
       - /app/node_modules
 
 volumes:
+  ollama_data:
   qdrant_data:
   postgres_data:

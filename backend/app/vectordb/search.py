@@ -19,16 +19,16 @@ def search_chunks(*, query_vector: list[float], tenant_id: int, project_id: int 
         must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
 
     started_at = time.perf_counter()
-    result = client.search(
+    result = client.query_points(
         collection_name=settings.qdrant_collection,
-        query_vector=query_vector,
+        query=query_vector,
         query_filter=qm.Filter(must=must_conditions),
         limit=limit,
         with_payload=True,
     )
     elapsed_ms = int((time.perf_counter() - started_at) * 1000)
 
-    items = [{"score": point.score, "id": str(point.id), "payload": point.payload or {}} for point in result]
+    items = [{"score": point.score, "id": str(point.id), "payload": point.payload or {}} for point in result.points]
     logger.info(
         "vector_search",
         tenant_id=tenant_id,

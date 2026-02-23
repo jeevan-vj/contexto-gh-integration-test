@@ -127,7 +127,7 @@ def mock_qdrant_client():
 
 @pytest.fixture
 def mock_openai_embeddings():
-    with patch("app.agents.retrieval.OpenAIEmbeddings") as mock:
+    with patch("app.llm.factory.get_embeddings") as mock:
         mock_instance = MagicMock()
         mock.return_value = mock_instance
         mock_instance.embed_query.return_value = [0.1] * 1536
@@ -136,7 +136,7 @@ def mock_openai_embeddings():
 
 @pytest.fixture
 def mock_openai_chat():
-    with patch("app.agents.synthesis.ChatOpenAI") as mock:
+    with patch("app.llm.factory.get_chat_llm") as mock:
         mock_instance = MagicMock()
         mock.return_value = mock_instance
         mock_response = MagicMock()

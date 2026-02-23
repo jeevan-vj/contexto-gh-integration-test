@@ -1,9 +1,8 @@
 import json
 
-from langchain_openai import ChatOpenAI
-
 from app.agents.state import AgentState
 from app.config import get_settings
+from app.llm import get_chat_llm
 from app.logging import get_logger
 
 
@@ -12,7 +11,7 @@ logger = get_logger(__name__)
 
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
-    llm = ChatOpenAI(model=settings.openai_chat_model, api_key=settings.openai_api_key, temperature=0.1)
+    llm = get_chat_llm(settings, temperature=0.1)
 
     chunks = state.get("retrieved_chunks", [])
     logger.info("synthesis_started", retrieved_chunk_count=len(chunks))

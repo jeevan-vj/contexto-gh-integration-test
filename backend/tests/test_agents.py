@@ -50,10 +50,10 @@ class TestGatekeeperNode:
 
 class TestRetrievalNode:
     @patch("app.agents.retrieval.search_chunks")
-    @patch("app.agents.retrieval.OpenAIEmbeddings")
-    def test_retrieves_chunks_with_tenant_filter(self, mock_embeddings, mock_search):
+    @patch("app.agents.retrieval.get_embeddings")
+    def test_retrieves_chunks_with_tenant_filter(self, mock_get_embeddings, mock_search):
         mock_embeddings_instance = MagicMock()
-        mock_embeddings.return_value = mock_embeddings_instance
+        mock_get_embeddings.return_value = mock_embeddings_instance
         mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
 
         mock_search.return_value = [
@@ -71,10 +71,10 @@ class TestRetrievalNode:
         assert len(result["retrieved_chunks"]) == 1
 
     @patch("app.agents.retrieval.search_chunks")
-    @patch("app.agents.retrieval.OpenAIEmbeddings")
-    def test_handles_no_results(self, mock_embeddings, mock_search):
+    @patch("app.agents.retrieval.get_embeddings")
+    def test_handles_no_results(self, mock_get_embeddings, mock_search):
         mock_embeddings_instance = MagicMock()
-        mock_embeddings.return_value = mock_embeddings_instance
+        mock_get_embeddings.return_value = mock_embeddings_instance
         mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
         mock_search.return_value = []
 
@@ -84,10 +84,10 @@ class TestRetrievalNode:
         assert result["retrieved_chunks"] == []
 
     @patch("app.agents.retrieval.search_chunks")
-    @patch("app.agents.retrieval.OpenAIEmbeddings")
-    def test_respects_limit(self, mock_embeddings, mock_search):
+    @patch("app.agents.retrieval.get_embeddings")
+    def test_respects_limit(self, mock_get_embeddings, mock_search):
         mock_embeddings_instance = MagicMock()
-        mock_embeddings.return_value = mock_embeddings_instance
+        mock_get_embeddings.return_value = mock_embeddings_instance
         mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
         mock_search.return_value = []
 
@@ -99,10 +99,10 @@ class TestRetrievalNode:
 
 
 class TestSynthesisNode:
-    @patch("app.agents.synthesis.ChatOpenAI")
-    def test_synthesizes_answer_from_chunks(self, mock_chat):
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_synthesizes_answer_from_chunks(self, mock_get_chat):
         mock_llm = MagicMock()
-        mock_chat.return_value = mock_llm
+        mock_get_chat.return_value = mock_llm
         mock_response = MagicMock()
         mock_response.content = '{"answer": "Auth is configured via OAuth2.", "confidence": 0.85, "citations": [{"source_name": "guide.pdf"}]}'
         mock_llm.invoke.return_value = mock_response
@@ -120,10 +120,10 @@ class TestSynthesisNode:
         assert result["final_answer"]["answer"] == "Auth is configured via OAuth2."
         assert result["final_answer"]["confidence"] == 0.85
 
-    @patch("app.agents.synthesis.ChatOpenAI")
-    def test_handles_non_json_response(self, mock_chat):
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_handles_non_json_response(self, mock_get_chat):
         mock_llm = MagicMock()
-        mock_chat.return_value = mock_llm
+        mock_get_chat.return_value = mock_llm
         mock_response = MagicMock()
         mock_response.content = "This is a plain text answer without JSON."
         mock_llm.invoke.return_value = mock_response
@@ -138,10 +138,10 @@ class TestSynthesisNode:
         assert result["final_answer"]["answer"] == "This is a plain text answer without JSON."
         assert result["final_answer"]["confidence"] == 0.5
 
-    @patch("app.agents.synthesis.ChatOpenAI")
-    def test_handles_empty_chunks(self, mock_chat):
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_handles_empty_chunks(self, mock_get_chat):
         mock_llm = MagicMock()
-        mock_chat.return_value = mock_llm
+        mock_get_chat.return_value = mock_llm
         mock_response = MagicMock()
         mock_response.content = '{"answer": "No relevant information found.", "confidence": 0.3, "citations": []}'
         mock_llm.invoke.return_value = mock_response
@@ -151,10 +151,10 @@ class TestSynthesisNode:
 
         assert result["final_answer"]["citations"] == []
 
-    @patch("app.agents.synthesis.ChatOpenAI")
-    def test_extracts_video_timestamps(self, mock_chat):
+    @patch("app.agents.synthesis.get_chat_llm")
+    def test_extracts_video_timestamps(self, mock_get_chat):
         mock_llm = MagicMock()
-        mock_chat.return_value = mock_llm
+        mock_get_chat.return_value = mock_llm
         mock_response = MagicMock()
         mock_response.content = '{"answer": "See video.", "confidence": 0.9, "citations": []}'
         mock_llm.invoke.return_value = mock_response
@@ -216,12 +216,12 @@ class TestCompiledGraph:
         graph = compile_graph()
         assert graph is not None
 
-    @patch("app.agents.synthesis.ChatOpenAI")
+    @patch("app.agents.synthesis.get_chat_llm")
     @patch("app.agents.retrieval.search_chunks")
-    @patch("app.agents.retrieval.OpenAIEmbeddings")
-    def test_full_flow_valid_query(self, mock_embeddings, mock_search, mock_chat):
+    @patch("app.agents.retrieval.get_embeddings")
+    def test_full_flow_valid_query(self, mock_get_embeddings, mock_search, mock_get_chat):
         mock_embeddings_instance = MagicMock()
-        mock_embeddings.return_value = mock_embeddings_instance
+        mock_get_embeddings.return_value = mock_embeddings_instance
         mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
 
         mock_search.return_value = [
@@ -229,7 +229,7 @@ class TestCompiledGraph:
         ]
 
         mock_llm = MagicMock()
-        mock_chat.return_value = mock_llm
+        mock_get_chat.return_value = mock_llm
         mock_response = MagicMock()
         mock_response.content = '{"answer": "Configure OAuth2.", "confidence": 0.9, "citations": []}'
         mock_llm.invoke.return_value = mock_response
