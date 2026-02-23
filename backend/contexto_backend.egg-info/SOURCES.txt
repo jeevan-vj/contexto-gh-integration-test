@@ -13,5 +13,6 @@ tests/test_api_auth.py
 tests/test_api_chat.py
 tests/test_api_ingest.py
 tests/test_api_tenants.py
+tests/test_ollama_integration.py
 tests/test_schemas.py
 tests/test_security.py

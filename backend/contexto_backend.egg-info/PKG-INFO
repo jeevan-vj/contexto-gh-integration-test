@@ -15,6 +15,7 @@ Requires-Dist: passlib[bcrypt]>=1.7.4
 Requires-Dist: qdrant-client>=1.15.0
 Requires-Dist: langchain>=0.3.27
 Requires-Dist: langchain-openai>=0.3.28
+Requires-Dist: langchain-ollama>=0.3.0
 Requires-Dist: langgraph>=0.6.0
 Requires-Dist: structlog>=24.4.0
 Requires-Dist: pymupdf>=1.26.3
