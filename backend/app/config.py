@@ -1,0 +1,39 @@
+from functools import lru_cache
+from typing import List
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    openai_api_key: str = ""
+    openai_chat_model: str = "gpt-4o-mini"
+    openai_embedding_model: str = "text-embedding-3-small"
+    openai_whisper_model: str = "whisper-1"
+
+    jwt_secret_key: str = "change_me"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_minutes: int = 480
+
+    database_url: str = "sqlite+pysqlite:///./contexto.db"
+
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "knowledge_chunks"
+    log_level: str = "INFO"
+    log_format: str = "json"
+
+    backend_cors_origins: List[str] = ["http://localhost:3000"]
+
+    @field_validator("backend_cors_origins", mode="before")
+    @classmethod
+    def parse_cors(cls, value: str | list[str]) -> list[str]:
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

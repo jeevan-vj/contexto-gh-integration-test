@@ -1,0 +1,150 @@
+import json
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.models.db import Project, Tenant, User
+
+
+class TestChatEndpoint:
+    @patch("app.api.chat.compile_graph")
+    def test_chat_success(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "How to configure auth?",
+            "tenant_id": test_tenant.id,
+            "project_id": test_project.id,
+            "needs_clarification": False,
+            "final_answer": {
+                "answer": "Configure OAuth2 in settings.",
+                "confidence": 0.9,
+                "citations": [{"source_name": "guide.pdf", "source_type": "document", "snippet": "OAuth2 setup..."}],
+            },
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "How to configure auth?", "tenant_id": test_tenant.id, "project_id": test_project.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "text/event-stream; charset=utf-8"
+
+        content = response.content.decode("utf-8")
+        assert "data:" in content
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_streams_tokens(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Test",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "final_answer": {"answer": "Word1 Word2 Word3", "confidence": 0.8, "citations": []},
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question here", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+
+        events = [line for line in response.content.decode("utf-8").split("\n") if line.startswith("data:")]
+        token_events = [e for e in events if '"type": "token"' in e or '"type":"token"' in e]
+        assert len(token_events) >= 3
+
+    def test_chat_unauthorized_tenant(self, client: TestClient, auth_headers: dict, other_tenant: Tenant):
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question", "tenant_id": other_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 403
+
+    def test_chat_no_auth(self, client: TestClient, test_tenant: Tenant):
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question", "tenant_id": test_tenant.id},
+        )
+        assert response.status_code == 401
+
+    def test_chat_empty_message(self, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        response = client.post(
+            "/api/chat",
+            json={"message": "", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    def test_chat_missing_tenant_id(self, client: TestClient, auth_headers: dict):
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question"},
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_redacts_pii(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Test",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "final_answer": {"answer": "Contact john@example.com for help.", "confidence": 0.8, "citations": []},
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "How to get help?", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+
+        content = response.content.decode("utf-8")
+        assert "john@example.com" not in content
+        assert "[REDACTED]" in content
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_clarification_response(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "hi",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": True,
+            "final_answer": {"answer": "Can you clarify your question?", "confidence": 1.0, "citations": []},
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "hi there friend", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        content = response.content.decode("utf-8")
+        assert "clarify" in content.lower()
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_done_event(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Test",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "final_answer": {"answer": "Answer", "confidence": 0.9, "citations": []},
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question here", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+
+        content = response.content.decode("utf-8")
+        assert '"type":"done"' in content or '"type": "done"' in content

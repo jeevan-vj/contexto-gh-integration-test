@@ -1,0 +1,47 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { setToken } from "@/lib/auth";
+
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+
+    const response = await fetch(`${apiBase}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+
+    if (!response.ok) {
+      setError("Invalid credentials");
+      return;
+    }
+
+    const data = (await response.json()) as { access_token: string };
+    setToken(data.access_token);
+    router.push("/dashboard");
+  }
+
+  return (
+    <main className="mx-auto mt-24 w-full max-w-md rounded border border-slate-200 bg-white p-6">
+      <h1 className="mb-4 text-xl font-semibold">Login</h1>
+      <form className="space-y-3" onSubmit={onSubmit}>
+        <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <button className="w-full rounded bg-slate-900 px-4 py-2 text-sm text-white" type="submit">Sign in</button>
+      </form>
+      {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+    </main>
+  );
+}

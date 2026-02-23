@@ -1,0 +1,41 @@
+import time
+
+from qdrant_client.http import models as qm
+
+from app.config import get_settings
+from app.logging import get_logger
+from app.vectordb.client import get_qdrant_client
+
+
+logger = get_logger(__name__)
+
+
+def search_chunks(*, query_vector: list[float], tenant_id: int, project_id: int | None = None, limit: int = 8) -> list[dict]:
+    settings = get_settings()
+    client = get_qdrant_client()
+
+    must_conditions = [qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id)))]
+    if project_id is not None:
+        must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
+
+    started_at = time.perf_counter()
+    result = client.search(
+        collection_name=settings.qdrant_collection,
+        query_vector=query_vector,
+        query_filter=qm.Filter(must=must_conditions),
+        limit=limit,
+        with_payload=True,
+    )
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+
+    items = [{"score": point.score, "id": str(point.id), "payload": point.payload or {}} for point in result]
+    logger.info(
+        "vector_search",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        limit=limit,
+        result_count=len(items),
+        top_score=items[0]["score"] if items else None,
+        latency_ms=elapsed_ms,
+    )
+    return items
