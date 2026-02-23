@@ -7,9 +7,10 @@ interface ChatInputProps {
   onSubmit: (e: FormEvent) => void;
   loading: boolean;
   disabled: boolean;
+  autoFocus?: boolean;
 }
 
-export function ChatInput({ message, setMessage, onSubmit, loading, disabled }: ChatInputProps) {
+export function ChatInput({ message, setMessage, onSubmit, loading, disabled, autoFocus }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize textarea
@@ -48,6 +49,7 @@ export function ChatInput({ message, setMessage, onSubmit, loading, disabled }: 
         onChange={(e) => setMessage(e.target.value)}
         onKeyDown={handleKeyDown}
         disabled={disabled}
+        autoFocus={autoFocus}
         rows={1}
       />
 

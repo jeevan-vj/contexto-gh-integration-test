@@ -16,6 +16,7 @@ type SendMessageArgs = {
   tenantId: number;
   projectId?: number | null;
   sessionId?: number | null;
+  parentMessageId?: number | null;
 };
 
 type StreamState = {
@@ -26,6 +27,7 @@ type StreamState = {
   chatHistory: ChatMessage[];
   sessionId: number | null;
   sendMessage: (args: SendMessageArgs) => Promise<void>;
+  sendThreadReply: (args: SendMessageArgs) => Promise<void>;
   clearHistory: () => void;
   setSessionId: (id: number | null) => void;
   loadHistory: (messages: ChatMessage[]) => void;
@@ -73,6 +75,7 @@ export function useChatStream(): StreamState {
           tenant_id: args.tenantId,
           project_id: args.projectId ?? null,
           session_id: activeSessionId,
+          parent_message_id: args.parentMessageId ?? null,
           chat_history: activeSessionId ? [] : chatHistory, // Let backend load from session if session_id provided
         }),
       });
@@ -131,6 +134,10 @@ export function useChatStream(): StreamState {
     }
   }
 
+  async function sendThreadReply(args: SendMessageArgs) {
+    return sendMessage(args);
+  }
+
   return { 
     answer, 
     citations, 
@@ -139,6 +146,7 @@ export function useChatStream(): StreamState {
     chatHistory, 
     sessionId,
     sendMessage, 
+    sendThreadReply,
     clearHistory,
     setSessionId,
     loadHistory,

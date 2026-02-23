@@ -92,11 +92,26 @@ class ChatMessageDB(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
+    parent_message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"), 
+        nullable=True, 
+        index=True
+    )  # NULL = main thread, set = thread reply
     role: Mapped[str] = mapped_column(String(16))  # "user" or "assistant"
     content: Mapped[str] = mapped_column(String(65535))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
+    
+    # Self-referential relationship for threads
+    replies: Mapped[list["ChatMessageDB"]] = relationship(
+        back_populates="parent",
+        cascade="all,delete-orphan"
+    )
+    parent: Mapped["ChatMessageDB | None"] = relationship(
+        back_populates="replies",
+        remote_side=[id]
+    )
 
 
 def init_db() -> None:

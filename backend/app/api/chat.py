@@ -27,6 +27,7 @@ def _save_messages_to_session(
     user_id: int,
     user_message: str,
     assistant_message: str,
+    parent_message_id: int | None = None,
 ) -> None:
     """Save user and assistant messages to a chat session."""
     session = db.scalar(
@@ -36,8 +37,8 @@ def _save_messages_to_session(
         logger.warning("chat_session_not_found", session_id=session_id)
         return
 
-    user_msg = ChatMessageDB(session_id=session_id, role="user", content=user_message)
-    assistant_msg = ChatMessageDB(session_id=session_id, role="assistant", content=assistant_message)
+    user_msg = ChatMessageDB(session_id=session_id, role="user", content=user_message, parent_message_id=parent_message_id)
+    assistant_msg = ChatMessageDB(session_id=session_id, role="assistant", content=assistant_message, parent_message_id=parent_message_id)
     db.add(user_msg)
     db.add(assistant_msg)
 
@@ -99,12 +100,37 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
         
         # Load existing messages from session if chat_history is empty
         if not chat_history:
-            existing_msgs = db.scalars(
-                select(ChatMessageDB)
-                .where(ChatMessageDB.session_id == payload.session_id)
-                .order_by(ChatMessageDB.created_at)
-            ).all()
-            chat_history = [{"role": m.role, "content": m.content} for m in existing_msgs]
+            if payload.parent_message_id:
+                # For threads, only load the parent message and thread replies
+                parent_msg = db.scalar(
+                    select(ChatMessageDB).where(
+                        ChatMessageDB.id == payload.parent_message_id,
+                        ChatMessageDB.session_id == payload.session_id
+                    )
+                )
+                if parent_msg:
+                    thread_msgs = db.scalars(
+                        select(ChatMessageDB)
+                        .where(
+                            ChatMessageDB.session_id == payload.session_id,
+                            ChatMessageDB.parent_message_id == payload.parent_message_id
+                        )
+                        .order_by(ChatMessageDB.created_at)
+                    ).all()
+                    
+                    chat_history = [{"role": parent_msg.role, "content": parent_msg.content}] + \
+                                 [{"role": m.role, "content": m.content} for m in thread_msgs]
+            else:
+                # For main chat, only load main thread messages
+                existing_msgs = db.scalars(
+                    select(ChatMessageDB)
+                    .where(
+                        ChatMessageDB.session_id == payload.session_id,
+                        ChatMessageDB.parent_message_id.is_(None)
+                    )
+                    .order_by(ChatMessageDB.created_at)
+                ).all()
+                chat_history = [{"role": m.role, "content": m.content} for m in existing_msgs]
 
     agent = compile_graph()
     result = agent.invoke({
@@ -127,6 +153,7 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
             user_id=current_user["id"],
             user_message=payload.message,
             assistant_message=safe_answer,
+            parent_message_id=payload.parent_message_id,
         )
 
     logger.info(

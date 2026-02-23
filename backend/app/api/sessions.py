@@ -12,7 +12,10 @@ from app.models.schemas import (
     ChatSessionOut,
     CreateChatSessionRequest,
     UpdateChatSessionRequest,
+    ThreadOut,
+    ChatMessageOut
 )
+from sqlalchemy import func, orm
 from app.security.tenant import enforce_tenant_access
 
 
@@ -72,14 +75,44 @@ def get_session(
 ) -> ChatSessionDetailOut:
     session = db.scalar(
         select(ChatSession)
-        .options(selectinload(ChatSession.messages))
         .where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
     )
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
     enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
-    return ChatSessionDetailOut.model_validate(session)
+    
+    # Use a scalar subquery to count replies per message (avoids self-join issue)
+    reply_alias = orm.aliased(ChatMessageDB)
+    reply_count_subq = (
+        select(func.count(reply_alias.id))
+        .where(reply_alias.parent_message_id == ChatMessageDB.id)
+        .correlate(ChatMessageDB)
+        .scalar_subquery()
+        .label("reply_count")
+    )
+
+    messages_query = (
+        select(ChatMessageDB, reply_count_subq)
+        .where(
+            ChatMessageDB.session_id == session_id,
+            ChatMessageDB.parent_message_id.is_(None)
+        )
+        .order_by(ChatMessageDB.created_at)
+    )
+    
+    messages_with_counts = db.execute(messages_query).all()
+    
+    message_outs = []
+    for msg, count in messages_with_counts:
+        msg_out = ChatMessageOut.model_validate(msg)
+        msg_out.reply_count = count
+        message_outs.append(msg_out)
+        
+    session_out = ChatSessionDetailOut.model_validate(session)
+    session_out.messages = message_outs
+    
+    return session_out
 
 
 @router.patch("/{session_id}", response_model=ChatSessionOut)
@@ -123,3 +156,42 @@ def delete_session(
     db.delete(session)
     db.commit()
     logger.info("chat_session_deleted", session_id=session_id)
+
+
+@router.get("/{session_id}/messages/{message_id}/thread", response_model=ThreadOut)
+def get_thread(
+    session_id: int,
+    message_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ThreadOut:
+    session = db.scalar(
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
+    )
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+
+    parent_message = db.scalar(
+        select(ChatMessageDB).where(
+            ChatMessageDB.id == message_id,
+            ChatMessageDB.session_id == session_id
+        )
+    )
+    if not parent_message:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    replies = db.scalars(
+        select(ChatMessageDB)
+        .where(
+            ChatMessageDB.session_id == session_id,
+            ChatMessageDB.parent_message_id == message_id
+        )
+        .order_by(ChatMessageDB.created_at)
+    ).all()
+
+    return ThreadOut(
+        parent_message=ChatMessageOut.model_validate(parent_message),
+        replies=[ChatMessageOut.model_validate(reply) for reply in replies]
+    )

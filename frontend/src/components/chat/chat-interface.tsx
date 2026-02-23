@@ -7,9 +7,12 @@ import { CitationCard } from "@/components/chat/citation-card";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { ChatInput } from "@/components/chat/chat-input";
-import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
+import { ThreadPanel } from "@/components/chat/thread-panel";
+import { useChatStream } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
+import { useThreadStore } from "@/hooks/use-thread-store";
+import type { ChatMessageWithThread } from "@/types";
 
 export function ChatInterface() {
   const { tenantId, projectId } = useTenantContext();
@@ -17,19 +20,27 @@ export function ChatInterface() {
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   const { answer, citations, loading, error, chatHistory, sendMessage, clearHistory, loadHistory } = useChatStream();
   const { currentSession, createSession, refreshCurrentSession } = useChatSessionStore();
+  const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Load messages from current session when it changes
   useEffect(() => {
     if (currentSession) {
-      const messages: ChatMessage[] = currentSession.messages.map((m) => ({
+      const messages: ChatMessageWithThread[] = currentSession.messages.map((m) => ({
+        id: m.id,
         role: m.role,
         content: m.content,
+        created_at: m.created_at,
+        parent_message_id: m.parent_message_id,
+        reply_count: m.reply_count,
       }));
       loadHistory(messages);
     } else {
       clearHistory();
     }
+    
+    // Close thread when switching to a different session or creating a new one
+    closeThread();
   }, [currentSession?.id]);
 
   // Auto-scroll to bottom when new messages arrive
@@ -65,117 +76,135 @@ export function ChatInterface() {
     }
   }
 
+  const handleReplyClick = (msg: ChatMessageWithThread, selectedText?: string) => {
+    if (currentSession?.id && msg.id) {
+      openThread(msg, currentSession.id, selectedText);
+    }
+  };
+
   const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
 
   return (
-    <div className="flex h-full flex-col relative">
-      <div className="flex-1 overflow-y-auto px-4 pb-32 pt-8 scroll-smooth">
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
-          {isEmpty ? (
-            <div className="flex h-full flex-col items-center justify-center pt-24 text-center">
-              <h2 className="mb-8 text-3xl font-semibold text-sidebar-text">What can I help with?</h2>
-              
-              {/* Optional suggestion pills */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl w-full px-4">
-                <button 
-                  onClick={() => setMessage("How do I ingest a new document?")}
-                  className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
-                >
-                  <FileText className="text-amber-400 mb-1" size={18} />
-                  <span className="font-medium">Ingestion guide</span>
-                  <span className="text-sidebar-text-muted text-xs">Learn how to upload files</span>
-                </button>
-                <button 
-                  onClick={() => setMessage("Summarize the latest project updates")}
-                  className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
-                >
-                  <MessageSquare className="text-blue-400 mb-1" size={18} />
-                  <span className="font-medium">Summarize updates</span>
-                  <span className="text-sidebar-text-muted text-xs">Get a quick overview</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Render conversation history */}
-              {chatHistory.map((msg, i) => (
-                <div key={`msg-${i}`}>
-                  {msg.role === "user" ? (
-                    <MessageBubble role="user" text={msg.content} />
-                  ) : (
-                    <div className="flex w-full gap-4 mb-2">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
-                        <span className="text-xs font-bold text-sidebar-text">C</span>
-                      </div>
-                      <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
-                        <StreamingText text={msg.content} />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-
-              {/* Show pending user message and streaming response */}
-              {pendingUserMessage && (
-                <MessageBubble role="user" text={pendingUserMessage} />
-              )}
-
-              {(answer || loading) && (
-                <div className="flex w-full gap-4 mb-2">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
-                    <span className="text-xs font-bold text-sidebar-text">C</span>
-                  </div>
-                  <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
-                    {answer ? (
-                      <StreamingText text={answer} />
-                    ) : (
-                      <div className="flex h-6 items-center gap-1">
-                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce" />
-                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-150" />
-                        <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-300" />
-                      </div>
-                    )}
-
-                    {citations.length > 0 && (
-                      <div className="mt-4">
-                        <div className="mb-2 text-xs font-semibold uppercase text-sidebar-text-muted">
-                          Sources
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                          {citations.map((citation, idx) => (
-                            <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-          <div ref={messagesEndRef} />
-        </div>
-      </div>
-
-      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-main-bg via-main-bg to-transparent px-4 pb-6 pt-10">
-        <ChatInput 
-          message={message}
-          setMessage={setMessage}
-          onSubmit={onSubmit}
-          loading={loading}
-          disabled={!tenantId}
+    <div className="flex h-full relative overflow-hidden">
+      {/* Mobile Backdrop */}
+      {isThreadOpen && (
+        <div 
+          className="md:hidden fixed inset-0 z-30 bg-black/50 animate-in fade-in duration-200"
+          onClick={() => useThreadStore.getState().closeThread()}
         />
-        {error && (
-          <div className="mx-auto max-w-3xl text-center mt-2">
-            <p className="text-xs text-red-500">{error}</p>
+      )}
+      
+      {/* Main Chat Area */}
+      <div className={`flex flex-col relative transition-[width] duration-300 ease-out motion-reduce:transition-none ${isThreadOpen ? 'w-full md:w-[60%]' : 'w-full'}`}>
+        <div className="flex-1 overflow-y-auto px-4 pb-32 pt-8 scroll-smooth">
+          <div className="mx-auto flex max-w-3xl flex-col gap-6">
+            {isEmpty ? (
+              <div className="flex h-full flex-col items-center justify-center pt-24 text-center">
+                <h2 className="mb-8 text-3xl font-semibold text-sidebar-text">What can I help with?</h2>
+                
+                {/* Optional suggestion pills */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl w-full px-4">
+                  <button 
+                    onClick={() => setMessage("How do I ingest a new document?")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
+                  >
+                    <FileText className="text-amber-400 mb-1" size={18} />
+                    <span className="font-medium">Ingestion guide</span>
+                    <span className="text-sidebar-text-muted text-xs">Learn how to upload files</span>
+                  </button>
+                  <button 
+                    onClick={() => setMessage("Summarize the latest project updates")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-input-border p-3 text-sm hover:bg-sidebar-hover transition-colors text-left text-sidebar-text"
+                  >
+                    <MessageSquare className="text-blue-400 mb-1" size={18} />
+                    <span className="font-medium">Summarize updates</span>
+                    <span className="text-sidebar-text-muted text-xs">Get a quick overview</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Render conversation history */}
+                {chatHistory.map((msg, i) => (
+                  <div key={msg.id || `msg-${i}`}>
+                    <MessageBubble 
+                      message={msg as ChatMessageWithThread} 
+                      onReplyClick={handleReplyClick} 
+                    />
+                  </div>
+                ))}
+
+                {/* Show pending user message and streaming response */}
+                {pendingUserMessage && (
+                  <MessageBubble 
+                    message={{ id: -1, role: "user", content: pendingUserMessage, created_at: "", parent_message_id: null, reply_count: 0 }} 
+                  />
+                )}
+
+                {(answer || loading) && (
+                  <div className="flex w-full gap-4 mb-2">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
+                      <span className="text-xs font-bold text-sidebar-text">C</span>
+                    </div>
+                    <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
+                      {answer ? (
+                        <StreamingText text={answer} />
+                      ) : (
+                        <div className="flex h-6 items-center gap-1">
+                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce" />
+                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-150" />
+                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-300" />
+                        </div>
+                      )}
+
+                      {citations.length > 0 && (
+                        <div className="mt-4">
+                          <div className="mb-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+                            Sources
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                            {citations.map((citation, idx) => (
+                              <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            <div ref={messagesEndRef} />
           </div>
-        )}
-        <div className="mx-auto max-w-3xl text-center mt-2">
-          <p className="text-[11px] text-sidebar-text-muted">
-            Contexto can make mistakes. Consider verifying important information.
-          </p>
+        </div>
+
+        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-main-bg via-main-bg to-transparent px-4 pb-6 pt-10">
+          <ChatInput 
+            message={message}
+            setMessage={setMessage}
+            onSubmit={onSubmit}
+            loading={loading}
+            disabled={!tenantId}
+          />
+          {error && (
+            <div className="mx-auto max-w-3xl text-center mt-2">
+              <p className="text-xs text-red-500">{error}</p>
+            </div>
+          )}
+          <div className="mx-auto max-w-3xl text-center mt-2">
+            <p className="text-[11px] text-sidebar-text-muted">
+              Contexto can make mistakes. Consider verifying important information.
+            </p>
+          </div>
         </div>
       </div>
+
+      {/* Thread Panel Area */}
+      {isThreadOpen && (
+        <div className="absolute right-0 z-40 w-full max-w-md h-full md:relative md:w-[40%] md:max-w-none shrink-0 border-l border-sidebar-border shadow-2xl md:shadow-none bg-main-bg animate-in slide-in-from-right-8 md:slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none">
+          <ThreadPanel />
+        </div>
+      )}
     </div>
   );
 }

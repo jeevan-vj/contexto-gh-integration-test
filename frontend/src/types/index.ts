@@ -28,3 +28,19 @@ export type IngestionJob = {
   status: string;
   created_at: string;
 };
+
+export interface ChatMessageWithThread {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+  parent_message_id: number | null;
+  reply_count: number;
+}
+
+export interface ThreadState {
+  parentMessage: ChatMessageWithThread | null;
+  replies: ChatMessageWithThread[];
+  isOpen: boolean;
+}
+

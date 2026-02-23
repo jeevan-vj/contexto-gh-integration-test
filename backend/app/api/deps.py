@@ -21,7 +21,9 @@ def get_db() -> Generator[Session, None, None]:
 def _get_dev_user(db: Session) -> dict:
     """Return a dev user with access to all tenants when auth is disabled."""
     all_tenant_ids = [t.id for t in db.scalars(select(Tenant)).all()]
-    return {"id": 0, "email": "dev@localhost", "tenant_ids": all_tenant_ids}
+    user = db.scalar(select(User).order_by(User.id))
+    user_id = user.id if user else 1
+    return {"id": user_id, "email": user.email if user else "dev@localhost", "tenant_ids": all_tenant_ids}
 
 
 def get_current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> dict:

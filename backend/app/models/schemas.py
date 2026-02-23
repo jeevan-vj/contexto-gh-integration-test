@@ -55,6 +55,7 @@ class ChatRequest(BaseModel):
     tenant_id: int
     project_id: int | None = None
     session_id: int | None = None  # If provided, auto-saves messages to this session
+    parent_message_id: int | None = None  # If provided, auto-saves as a thread reply
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
 
 
@@ -107,8 +108,21 @@ class ChatMessageOut(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     created_at: datetime
+    parent_message_id: int | None = None
+    reply_count: int = 0  # Computed field for main chat display
 
     model_config = ConfigDict(from_attributes=True)
+
+class ThreadRequest(BaseModel):
+    session_id: int
+    parent_message_id: int
+    message: str
+    tenant_id: int
+    project_id: int | None = None
+
+class ThreadOut(BaseModel):
+    parent_message: ChatMessageOut
+    replies: list[ChatMessageOut]
 
 
 class ChatSessionOut(BaseModel):
