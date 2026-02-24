@@ -148,3 +148,113 @@ class TestChatEndpoint:
 
         content = response.content.decode("utf-8")
         assert '"type":"done"' in content or '"type": "done"' in content
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_grounded_response_with_citations(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "How to configure auth?",
+            "tenant_id": test_tenant.id,
+            "project_id": test_project.id,
+            "needs_clarification": False,
+            "insufficient_evidence": False,
+            "final_answer": {
+                "answer": "[KB] Configure OAuth2 in settings.",
+                "confidence": 0.9,
+                "citations": [
+                    {"source_name": "guide.pdf", "source_type": "document", "snippet": "OAuth2 setup...", "source_url": "/api/documents/1/1/guide.pdf", "page": 5}
+                ],
+                "used_general_knowledge": False,
+            },
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "How to configure auth?", "tenant_id": test_tenant.id, "project_id": test_project.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+        content = response.content.decode("utf-8")
+        events = [line for line in content.split("\n") if line.startswith("data:")]
+
+        citation_events = [e for e in events if '"type":"citation"' in e or '"type": "citation"' in e]
+        assert len(citation_events) == 1
+
+        citation_data = json.loads(citation_events[0].replace("data: ", ""))
+        assert citation_data["payload"]["source_name"] == "guide.pdf"
+        assert citation_data["payload"]["page"] == 5
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_insufficient_evidence_response(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        from app.agents.synthesis import INSUFFICIENT_EVIDENCE_RESPONSE
+
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Unknown topic",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "insufficient_evidence": True,
+            "final_answer": {
+                "answer": INSUFFICIENT_EVIDENCE_RESPONSE,
+                "confidence": 0.0,
+                "citations": [],
+                "used_general_knowledge": False,
+            },
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "What is the meaning of life?", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+        content = response.content.decode("utf-8")
+        reconstructed = "".join(
+            json.loads(line.replace("data: ", ""))["payload"].get("text", "")
+            for line in content.split("\n")
+            if line.startswith("data:") and '"type":"token"' in line or '"type": "token"' in line
+        )
+        assert "don't have enough information" in reconstructed.lower()
+
+        events = [line for line in content.split("\n") if line.startswith("data:")]
+        citation_events = [e for e in events if '"type":"citation"' in e or '"type": "citation"' in e]
+        assert len(citation_events) == 0
+
+    @patch("app.api.chat.compile_graph")
+    def test_chat_sse_event_sequence(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Test",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "final_answer": {
+                "answer": "Word1 Word2",
+                "confidence": 0.9,
+                "citations": [{"source_name": "doc.pdf", "source_type": "document", "snippet": "text"}],
+            },
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+
+        content = response.content.decode("utf-8")
+        events = [line for line in content.split("\n") if line.startswith("data:")]
+
+        token_events = [e for e in events if '"type":"token"' in e or '"type": "token"' in e]
+        citation_events = [e for e in events if '"type":"citation"' in e or '"type": "citation"' in e]
+        done_events = [e for e in events if '"type":"done"' in e or '"type": "done"' in e]
+
+        assert len(token_events) >= 2
+        assert len(citation_events) == 1
+        assert len(done_events) == 1
+
+        last_event = events[-1]
+        assert '"type":"done"' in last_event or '"type": "done"' in last_event

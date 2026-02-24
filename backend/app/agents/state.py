@@ -14,4 +14,5 @@ class AgentState(TypedDict, total=False):
     needs_clarification: bool
     clarification: str
     retrieved_chunks: list[dict[str, Any]]
+    insufficient_evidence: bool  # True when retrieval returns no chunks above threshold
     final_answer: dict[str, Any]

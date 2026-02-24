@@ -29,8 +29,15 @@ app.add_middleware(
 @app.on_event("startup")
 def startup() -> None:
     init_db()
-    ensure_collection()
-    logger.info("startup_complete")
+    vector_size = ensure_collection()
+    logger.info(
+        "startup_complete",
+        embedding_provider=settings.embedding_provider,
+        vector_dimension=vector_size,
+        rag_score_threshold=settings.rag_score_threshold,
+        rag_top_k=settings.rag_top_k,
+        rag_allow_general_knowledge=settings.rag_allow_general_knowledge,
+    )
 
 
 @app.middleware("http")

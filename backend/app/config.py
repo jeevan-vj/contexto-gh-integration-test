@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev
 
+    # Strict RAG configuration
+    rag_score_threshold: float = 0.35  # Minimum similarity score for retrieved chunks
+    rag_top_k: int = 8  # Maximum chunks to retrieve
+    rag_max_citations: int = 5  # Maximum citations in response
+    rag_allow_general_knowledge: bool = False  # Allow LLM to use general knowledge
+    rag_require_citation_for_claims: bool = True  # Require citations for factual claims
+
     @computed_field
     @property
     def backend_cors_origins(self) -> list[str]:

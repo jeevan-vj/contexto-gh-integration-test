@@ -10,9 +10,21 @@ from app.vectordb.client import get_qdrant_client
 logger = get_logger(__name__)
 
 
-def search_chunks(*, query_vector: list[float], tenant_id: int, project_id: int | None = None, limit: int = 8) -> list[dict]:
+def search_chunks(
+    *,
+    query_vector: list[float],
+    tenant_id: int,
+    project_id: int | None = None,
+    limit: int | None = None,
+    score_threshold: float | None = None,
+) -> list[dict]:
     settings = get_settings()
     client = get_qdrant_client()
+
+    if limit is None:
+        limit = settings.rag_top_k
+    if score_threshold is None:
+        score_threshold = settings.rag_score_threshold
 
     must_conditions = [qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id)))]
     if project_id is not None:
@@ -24,6 +36,7 @@ def search_chunks(*, query_vector: list[float], tenant_id: int, project_id: int 
         query=query_vector,
         query_filter=qm.Filter(must=must_conditions),
         limit=limit,
+        score_threshold=score_threshold,
         with_payload=True,
     )
     elapsed_ms = int((time.perf_counter() - started_at) * 1000)
@@ -34,6 +47,7 @@ def search_chunks(*, query_vector: list[float], tenant_id: int, project_id: int 
         tenant_id=tenant_id,
         project_id=project_id,
         limit=limit,
+        score_threshold=score_threshold,
         result_count=len(items),
         top_score=items[0]["score"] if items else None,
         latency_ms=elapsed_ms,

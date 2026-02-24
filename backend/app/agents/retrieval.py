@@ -48,18 +48,62 @@ Return ONLY the rewritten question, nothing else."""
         return message
 
 
+def _merge_and_dedupe_chunks(chunks_list: list[list[dict]]) -> list[dict]:
+    """Merge multiple chunk lists and dedupe by chunk id, keeping highest score."""
+    seen: dict[str, dict] = {}
+    for chunks in chunks_list:
+        for chunk in chunks:
+            chunk_id = chunk["id"]
+            if chunk_id not in seen or chunk["score"] > seen[chunk_id]["score"]:
+                seen[chunk_id] = chunk
+    return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
+
+
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     chat_history = state.get("chat_history", [])
-    logger.info("retrieval_started", tenant_id=state["tenant_id"], project_id=state.get("project_id"), history_length=len(chat_history))
-    
-    search_query = _expand_query_with_context(state["message"], chat_history, settings)
-    
-    embeddings = get_embeddings(settings)
-    query_vector = embeddings.embed_query(search_query)
+    logger.info(
+        "retrieval_started",
+        tenant_id=state["tenant_id"],
+        project_id=state.get("project_id"),
+        history_length=len(chat_history),
+    )
 
-    chunks = search_chunks(query_vector=query_vector, tenant_id=state["tenant_id"], project_id=state.get("project_id"), limit=8)
-    state["retrieved_chunks"] = chunks
-    top_score = chunks[0]["score"] if chunks else None
-    logger.info("retrieval_complete", chunk_count=len(chunks), top_score=top_score, search_query=search_query[:50])
+    original_query = state["message"]
+    expanded_query = _expand_query_with_context(original_query, chat_history, settings)
+
+    embeddings = get_embeddings(settings)
+    original_vector = embeddings.embed_query(original_query)
+
+    original_chunks = search_chunks(
+        query_vector=original_vector,
+        tenant_id=state["tenant_id"],
+        project_id=state.get("project_id"),
+    )
+
+    all_chunk_lists = [original_chunks]
+
+    if expanded_query != original_query:
+        expanded_vector = embeddings.embed_query(expanded_query)
+        expanded_chunks = search_chunks(
+            query_vector=expanded_vector,
+            tenant_id=state["tenant_id"],
+            project_id=state.get("project_id"),
+        )
+        all_chunk_lists.append(expanded_chunks)
+
+    merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)
+    final_chunks = merged_chunks[: settings.rag_top_k]
+
+    state["retrieved_chunks"] = final_chunks
+    state["insufficient_evidence"] = len(final_chunks) == 0
+
+    top_score = final_chunks[0]["score"] if final_chunks else None
+    logger.info(
+        "retrieval_complete",
+        chunk_count=len(final_chunks),
+        top_score=top_score,
+        insufficient_evidence=state["insufficient_evidence"],
+        search_query=expanded_query[:50],
+    )
     return state
