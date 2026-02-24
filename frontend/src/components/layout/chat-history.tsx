@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { MessageSquare, Trash2, Pencil, Check, X, CheckCircle2, Brain } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 
 export function ChatHistory() {
+  const router = useRouter();
   const { tenantId, projectId } = useTenantContext();
   const {
     sessions,
@@ -43,6 +45,11 @@ export function ChatHistory() {
   const cancelEditing = () => {
     setEditingId(null);
     setEditTitle("");
+  };
+
+  const handleSelectSession = async (sessionId: number) => {
+    await selectSession(sessionId);
+    router.push("/dashboard");
   };
 
   if (!tenantId) {
@@ -120,7 +127,7 @@ export function ChatHistory() {
               ) : (
                 <>
                   <button
-                    onClick={() => selectSession(session.id)}
+                    onClick={() => handleSelectSession(session.id)}
                     className="flex flex-1 items-center gap-2 overflow-hidden"
                   >
                     <MessageSquare size={16} className="shrink-0" />
