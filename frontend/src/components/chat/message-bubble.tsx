@@ -1,5 +1,6 @@
-import { MessageSquarePlus } from "lucide-react";
-import type { ChatMessageWithThread } from "@/types";
+import { MessageSquarePlus, FileText, FileCode, Image as ImageIcon, FileSpreadsheet, Download } from "lucide-react";
+import type { ChatAttachment, ChatMessageWithThread } from "@/types";
+import { getApiBaseUrl } from "@/lib/api-client";
 import { useEffect, useRef, useState } from "react";
 
 function FormattedText({ text, onReplyClick, message }: { text: string; onReplyClick?: (message: ChatMessageWithThread, selectedText: string) => void; message: ChatMessageWithThread }) {
@@ -120,6 +121,83 @@ function FormattedText({ text, onReplyClick, message }: { text: string; onReplyC
   );
 }
 
+function getAttachmentIcon(contentType: string, filename: string) {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  if (contentType.startsWith("image/")) return <ImageIcon size={14} className="text-violet-400" />;
+  if (["py", "js", "ts", "jsx", "tsx", "java", "go", "rs", "html", "css", "sql", "sh", "rb", "cpp", "c", "h"].includes(ext))
+    return <FileCode size={14} className="text-emerald-400" />;
+  if (["xlsx", "csv"].includes(ext)) return <FileSpreadsheet size={14} className="text-green-400" />;
+  return <FileText size={14} className="text-blue-400" />;
+}
+
+function AttachmentStrip({ attachments }: { attachments: ChatAttachment[] }) {
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const baseUrl = getApiBaseUrl();
+
+  if (!attachments || attachments.length === 0) return null;
+
+  const images = attachments.filter((a) => a.content_type.startsWith("image/"));
+  const files = attachments.filter((a) => !a.content_type.startsWith("image/"));
+
+  return (
+    <>
+      {/* Image thumbnails */}
+      {images.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-2">
+          {images.map((img) => (
+            <button
+              key={img.id}
+              onClick={() => setLightboxUrl(`${baseUrl}${img.url}`)}
+              className="relative group/img rounded-lg overflow-hidden border border-sidebar-border/50 hover:border-sidebar-border transition-colors"
+            >
+              <img
+                src={`${baseUrl}${img.url}`}
+                alt={img.filename}
+                className="h-24 w-24 object-cover"
+              />
+              <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-colors" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* File badges */}
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {files.map((file) => (
+            <a
+              key={file.id}
+              href={`${baseUrl}${file.url}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sidebar-hover/50 border border-sidebar-border/50 px-2 py-1 text-xs text-sidebar-text hover:bg-sidebar-hover transition-colors"
+            >
+              {getAttachmentIcon(file.content_type, file.filename)}
+              <span className="max-w-[120px] truncate">{file.filename}</span>
+              <Download size={10} className="text-sidebar-text-muted" />
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 animate-in fade-in duration-200"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <img
+            src={lightboxUrl}
+            alt="Preview"
+            className="max-h-[85vh] max-w-[90vw] rounded-lg shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 interface MessageBubbleProps {
   message: ChatMessageWithThread;
   onReplyClick?: (message: ChatMessageWithThread, selectedText?: string) => void;
@@ -127,12 +205,11 @@ interface MessageBubbleProps {
 }
 
 export function MessageBubble({ message, onReplyClick, isThreadMode = false }: MessageBubbleProps) {
-  const { role, content, reply_count } = message;
+  const { role, content, reply_count, attachments } = message;
 
   if (role === "user") {
     return (
       <div className="group relative flex w-full justify-end mb-4">
-        {/* Reply Action */}
         {!isThreadMode && onReplyClick && (
           <button
             onClick={() => onReplyClick(message)}
@@ -145,10 +222,12 @@ export function MessageBubble({ message, onReplyClick, isThreadMode = false }: M
         
         <div className="flex flex-col items-end gap-1 relative">
           <div className="max-w-[70%] rounded-2xl bg-sidebar-hover px-4 py-2.5 text-sm text-sidebar-text relative">
+            {attachments && attachments.length > 0 && (
+              <AttachmentStrip attachments={attachments} />
+            )}
             <FormattedText text={content} onReplyClick={!isThreadMode ? onReplyClick : undefined} message={message} />
           </div>
           
-          {/* Thread Indicator */}
           {!isThreadMode && reply_count > 0 && onReplyClick && (
             <button 
               onClick={() => onReplyClick(message)}

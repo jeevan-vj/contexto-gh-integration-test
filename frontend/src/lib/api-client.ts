@@ -1,4 +1,5 @@
 import { getToken } from "@/lib/auth";
+import type { ChatAttachment } from "@/types";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
@@ -68,6 +69,7 @@ export interface ChatMessageDB {
   created_at: string;
   parent_message_id?: number | null;
   reply_count?: number;
+  attachments?: ChatAttachment[];
 }
 
 export interface ChatSessionDetail extends ChatSession {
@@ -121,5 +123,19 @@ export async function resolveSession(sessionId: number): Promise<ChatSession> {
 export async function deleteChatSession(sessionId: number): Promise<void> {
   return apiFetchNoContent(`/api/sessions/${sessionId}`, {
     method: "DELETE",
+  });
+}
+
+export async function uploadChatAttachment(
+  file: File,
+  tenantId: number
+): Promise<ChatAttachment> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("tenant_id", String(tenantId));
+
+  return apiFetch<ChatAttachment>("/api/chat/upload", {
+    method: "POST",
+    body: formData,
   });
 }

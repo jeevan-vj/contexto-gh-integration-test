@@ -50,13 +50,28 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class ChatAttachmentRef(BaseModel):
+    url: str
+    filename: str
+    content_type: str
+
+
+class ChatAttachmentOut(BaseModel):
+    id: str
+    url: str
+    filename: str
+    content_type: str
+    size: int
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     tenant_id: int
     project_id: int | None = None
-    session_id: int | None = None  # If provided, auto-saves messages to this session
-    parent_message_id: int | None = None  # If provided, auto-saves as a thread reply
+    session_id: int | None = None
+    parent_message_id: int | None = None
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
+    attachments: list[ChatAttachmentRef] = Field(default_factory=list, max_length=5)
 
 
 class Citation(BaseModel):
@@ -113,7 +128,8 @@ class ChatMessageOut(BaseModel):
     content: str
     created_at: datetime
     parent_message_id: int | None = None
-    reply_count: int = 0  # Computed field for main chat display
+    reply_count: int = 0
+    attachments: list[ChatAttachmentRef] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

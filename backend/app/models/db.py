@@ -1,6 +1,7 @@
+import json
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Table, Column, create_engine, inspect, text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Table, Column, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from app.config import get_settings
@@ -101,10 +102,24 @@ class ChatMessageDB(Base):
     )  # NULL = main thread, set = thread reply
     role: Mapped[str] = mapped_column(String(16))  # "user" or "assistant"
     content: Mapped[str] = mapped_column(String(65535))
+    attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
-    
+
+    @property
+    def attachments(self) -> list[dict]:
+        if not self.attachments_json:
+            return []
+        try:
+            return json.loads(self.attachments_json)
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+    @attachments.setter
+    def attachments(self, value: list[dict]) -> None:
+        self.attachments_json = json.dumps(value) if value else None
+
     # Self-referential relationship for threads
     replies: Mapped[list["ChatMessageDB"]] = relationship(
         back_populates="parent",
@@ -119,6 +134,7 @@ class ChatMessageDB(Base):
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_chat_session_columns()
+    _ensure_chat_message_columns()
 
 
 def _ensure_chat_session_columns() -> None:
@@ -127,7 +143,6 @@ def _ensure_chat_session_columns() -> None:
     try:
         columns = {column["name"] for column in inspector.get_columns("chat_sessions")}
     except Exception:
-        # chat_sessions might not exist yet in some startup sequences.
         return
 
     statements: list[str] = []
@@ -135,6 +150,26 @@ def _ensure_chat_session_columns() -> None:
         statements.append("ALTER TABLE chat_sessions ADD COLUMN is_resolved BOOLEAN NOT NULL DEFAULT FALSE")
     if "in_memory" not in columns:
         statements.append("ALTER TABLE chat_sessions ADD COLUMN in_memory BOOLEAN NOT NULL DEFAULT FALSE")
+
+    if not statements:
+        return
+
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+
+def _ensure_chat_message_columns() -> None:
+    """Backfill newly introduced ChatMessageDB columns for existing databases."""
+    inspector = inspect(engine)
+    try:
+        columns = {column["name"] for column in inspector.get_columns("chat_messages")}
+    except Exception:
+        return
+
+    statements: list[str] = []
+    if "attachments_json" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT")
 
     if not statements:
         return

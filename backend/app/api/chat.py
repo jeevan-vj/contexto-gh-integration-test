@@ -1,24 +1,107 @@
 import json
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
+from pathlib import Path
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.attachments import process_attachments
 from app.agents.graph import compile_graph
 from app.api.deps import get_current_user, get_db
+from app.config import get_settings
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, Tenant
-from app.models.schemas import ChatRequest
+from app.models.schemas import ChatAttachmentOut, ChatRequest
 from app.security.guardrails import redact_pii, redact_tenant_leaks
 from app.security.tenant import enforce_tenant_access
 
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = get_logger(__name__)
+
+ALLOWED_EXTENSIONS = {
+    # Images
+    ".png", ".jpg", ".jpeg", ".gif", ".webp",
+    # Documents
+    ".pdf", ".txt", ".md", ".csv", ".json", ".xml", ".yaml", ".yml", ".toml",
+    # Code
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".rs", ".html", ".css",
+    ".sql", ".sh", ".rb", ".cpp", ".c", ".h",
+    # Spreadsheets
+    ".xlsx",
+    # Logs
+    ".log",
+}
+
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
+@router.post("/chat/upload", response_model=ChatAttachmentOut)
+async def upload_chat_attachment(
+    tenant_id: int = Form(...),
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+) -> ChatAttachmentOut:
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+
+    filename = file.filename or "upload.bin"
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File type '{ext}' is not supported. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+        )
+
+    contents = await file.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)}MB.",
+        )
+
+    attachment_id = uuid.uuid4().hex[:16]
+    safe_filename = f"{attachment_id}_{filename}"
+
+    settings = get_settings()
+    dest_dir = Path(settings.local_storage_dir).resolve() / str(tenant_id) / "chat-attachments"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = dest_dir / safe_filename
+    dest_path.write_bytes(contents)
+
+    url = f"/api/chat/attachments/{tenant_id}/{attachment_id}/{filename}"
+    logger.info("chat_attachment_uploaded", tenant_id=tenant_id, filename=filename, size=len(contents))
+
+    return ChatAttachmentOut(
+        id=attachment_id,
+        url=url,
+        filename=filename,
+        content_type=file.content_type or "application/octet-stream",
+        size=len(contents),
+    )
+
+
+@router.get("/chat/attachments/{tenant_id}/{attachment_id}/{filename:path}")
+def serve_chat_attachment(
+    tenant_id: int,
+    attachment_id: str,
+    filename: str,
+    current_user: dict = Depends(get_current_user),
+) -> FileResponse:
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+
+    settings = get_settings()
+    safe_filename = f"{attachment_id}_{filename}"
+    file_path = Path(settings.local_storage_dir).resolve() / str(tenant_id) / "chat-attachments" / safe_filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    return FileResponse(path=file_path, filename=filename)
 
 
 def _save_messages_to_session(
@@ -28,6 +111,7 @@ def _save_messages_to_session(
     user_message: str,
     assistant_message: str,
     parent_message_id: int | None = None,
+    attachments_json: str | None = None,
 ) -> None:
     """Save user and assistant messages to a chat session."""
     session = db.scalar(
@@ -37,7 +121,13 @@ def _save_messages_to_session(
         logger.warning("chat_session_not_found", session_id=session_id)
         return
 
-    user_msg = ChatMessageDB(session_id=session_id, role="user", content=user_message, parent_message_id=parent_message_id)
+    user_msg = ChatMessageDB(
+        session_id=session_id,
+        role="user",
+        content=user_message,
+        parent_message_id=parent_message_id,
+        attachments_json=attachments_json,
+    )
     assistant_msg = ChatMessageDB(session_id=session_id, role="assistant", content=assistant_message, parent_message_id=parent_message_id)
     db.add(user_msg)
     db.add(assistant_msg)
@@ -132,12 +222,24 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
                 ).all()
                 chat_history = [{"role": m.role, "content": m.content} for m in existing_msgs]
 
+    # Process attachments if present
+    processed_attachments: list[dict] = []
+    attachments_json_str: str | None = None
+    if payload.attachments:
+        settings = get_settings()
+        processed_attachments = process_attachments(
+            [a.model_dump() for a in payload.attachments],
+            settings.local_storage_dir,
+        )
+        attachments_json_str = json.dumps([a.model_dump() for a in payload.attachments])
+
     agent = compile_graph()
     result = agent.invoke({
         "message": payload.message,
         "tenant_id": payload.tenant_id,
         "project_id": payload.project_id,
         "chat_history": chat_history,
+        "attachments": processed_attachments,
     })
 
     tenant_names = db.scalars(select(Tenant.name).where(~Tenant.id.in_(current_user["tenant_ids"]))).all()
@@ -154,6 +256,7 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
             user_message=payload.message,
             assistant_message=safe_answer,
             parent_message_id=payload.parent_message_id,
+            attachments_json=attachments_json_str,
         )
 
     logger.info(

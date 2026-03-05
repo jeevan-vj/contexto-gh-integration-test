@@ -4,6 +4,21 @@
 
 Contexto is a multi-tenant RAG (Retrieval-Augmented Generation) support knowledge base system. It allows organizations to ingest documents, videos, and emails, then query them via an AI-powered chat interface.
 
+## Problem Statement
+
+Support and engineering teams drown in scattered knowledge — PDFs, specs, KT session notes, email threads, video transcripts, and source code — all siloed across different systems with no unified way to search or query them. This causes slow resolution times, inconsistent answers, knowledge loss, and painful onboarding.
+
+**Contexto solves this** by providing an AI-powered, multi-tenant knowledge base that:
+
+1. **Ingests heterogeneous sources** (documents, videos, emails, source code) into a vector database for semantic search
+2. **Answers natural language questions with cited sources** via a LangGraph RAG pipeline (Gatekeeper → Retrieve → Synthesis)
+3. **Enforces multi-tenant isolation** — each organization's data is walled off, with project-level organization
+4. **Applies security guardrails** — PII redaction, tenant boundary enforcement, JWT auth, and document access validation
+
+The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB articles, KT sessions, and source code via natural language — getting grounded answers with source citations instead of manual document hunting.
+
+> Full problem statement: [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md)
+
 ## Architecture
 
 ```

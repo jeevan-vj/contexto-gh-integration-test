@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState, useRef, useEffect } from "react";
+import { FormEvent, useState, useRef, useEffect, useCallback } from "react";
 import { MessageSquare, FileText, CheckCircle2, Brain } from "lucide-react";
 
 import { CitationCard } from "@/components/chat/citation-card";
@@ -12,19 +12,29 @@ import { useChatStream } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
-import type { ChatMessageWithThread } from "@/types";
+import { uploadChatAttachment } from "@/lib/api-client";
+import type { ChatAttachment, ChatMessageWithThread } from "@/types";
+
+interface AttachedFile {
+  file: File;
+  previewUrl?: string;
+}
+
+const MAX_ATTACHMENTS = 5;
 
 export function ChatInterface() {
   const { tenantId, projectId } = useTenantContext();
   const [message, setMessage] = useState("");
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [resolving, setResolving] = useState(false);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [uploading, setUploading] = useState(false);
   const { answer, citations, loading, error, chatHistory, sendMessage, clearHistory, loadHistory } = useChatStream();
   const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load messages from current session when it changes
   useEffect(() => {
     if (currentSession) {
       const messages: ChatMessageWithThread[] = currentSession.messages.map((m) => ({
@@ -34,28 +44,76 @@ export function ChatInterface() {
         created_at: m.created_at,
         parent_message_id: m.parent_message_id,
         reply_count: m.reply_count,
+        attachments: m.attachments,
       }));
       loadHistory(messages);
     } else {
       clearHistory();
     }
-    
-    // Close thread when switching to a different session or creating a new one
     closeThread();
   }, [currentSession?.id]);
 
-  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatHistory, answer, citations]);
 
+  const handleFilesAdded = useCallback(
+    (files: File[]) => {
+      const remaining = MAX_ATTACHMENTS - attachedFiles.length;
+      const toAdd = files.slice(0, remaining);
+
+      const newAttached: AttachedFile[] = toAdd.map((file) => {
+        const previewUrl = file.type.startsWith("image/")
+          ? URL.createObjectURL(file)
+          : undefined;
+        return { file, previewUrl };
+      });
+
+      setAttachedFiles((prev) => [...prev, ...newAttached]);
+    },
+    [attachedFiles.length]
+  );
+
+  const handleRemoveFile = useCallback((index: number) => {
+    setAttachedFiles((prev) => {
+      const removed = prev[index];
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+      return prev.filter((_, i) => i !== index);
+    });
+  }, []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!message.trim() || !tenantId) return;
+    const hasText = message.trim().length > 0;
+    const hasFiles = attachedFiles.length > 0;
+    if ((!hasText && !hasFiles) || !tenantId) return;
 
     const userMessage = message;
-    setPendingUserMessage(userMessage);
+    const filesToUpload = [...attachedFiles];
+    setPendingUserMessage(userMessage || (hasFiles ? `[${filesToUpload.length} file(s) attached]` : ""));
     setMessage("");
+    setAttachedFiles([]);
+
+    // Upload files
+    let uploadedAttachments: ChatAttachment[] = [];
+    if (filesToUpload.length > 0) {
+      setUploading(true);
+      try {
+        const results = await Promise.all(
+          filesToUpload.map((af) => uploadChatAttachment(af.file, tenantId))
+        );
+        uploadedAttachments = results;
+        setPendingAttachments(results);
+      } catch (err) {
+        console.error("File upload failed:", err);
+      } finally {
+        setUploading(false);
+      }
+      // Revoke preview URLs
+      filesToUpload.forEach((af) => {
+        if (af.previewUrl) URL.revokeObjectURL(af.previewUrl);
+      });
+    }
 
     // Auto-create session if none exists
     let sessionId = currentSession?.id ?? null;
@@ -64,14 +122,20 @@ export function ChatInterface() {
         const newSession = await createSession(tenantId, projectId);
         sessionId = newSession.id;
       } catch {
-        // Continue without session if creation fails
+        // Continue without session
       }
     }
 
-    await sendMessage({ message: userMessage, tenantId, projectId, sessionId });
+    await sendMessage({
+      message: userMessage || "Please analyze the attached file(s).",
+      tenantId,
+      projectId,
+      sessionId,
+      attachments: uploadedAttachments,
+    });
     setPendingUserMessage(null);
+    setPendingAttachments([]);
 
-    // Refresh session to get updated messages and title
     if (sessionId) {
       await refreshCurrentSession();
     }
@@ -98,7 +162,6 @@ export function ChatInterface() {
 
   return (
     <div className="flex h-full relative overflow-hidden">
-      {/* Mobile Backdrop */}
       {isThreadOpen && (
         <div 
           className="md:hidden fixed inset-0 z-30 bg-black/50 animate-in fade-in duration-200"
@@ -106,7 +169,6 @@ export function ChatInterface() {
         />
       )}
       
-      {/* Main Chat Area */}
       <div className={`flex flex-col relative transition-[width] duration-300 ease-out motion-reduce:transition-none ${isThreadOpen ? 'w-full md:w-[60%]' : 'w-full'}`}>
         {currentSession && (
           <div className="mx-auto mt-4 flex w-full max-w-3xl items-center justify-end gap-2 px-4">
@@ -142,7 +204,6 @@ export function ChatInterface() {
               <div className="flex h-full flex-col items-center justify-center pt-24 text-center">
                 <h2 className="mb-8 text-3xl font-semibold text-sidebar-text">What can I help with?</h2>
                 
-                {/* Optional suggestion pills */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl w-full px-4">
                   <button 
                     onClick={() => setMessage("How do I ingest a new document?")}
@@ -164,7 +225,6 @@ export function ChatInterface() {
               </div>
             ) : (
               <>
-                {/* Render conversation history */}
                 {chatHistory.map((msg, i) => (
                   <div key={msg.id || `msg-${i}`}>
                     <MessageBubble 
@@ -174,10 +234,17 @@ export function ChatInterface() {
                   </div>
                 ))}
 
-                {/* Show pending user message and streaming response */}
                 {pendingUserMessage && (
                   <MessageBubble 
-                    message={{ id: -1, role: "user", content: pendingUserMessage, created_at: "", parent_message_id: null, reply_count: 0 }} 
+                    message={{
+                      id: -1,
+                      role: "user",
+                      content: pendingUserMessage,
+                      created_at: "",
+                      parent_message_id: null,
+                      reply_count: 0,
+                      attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+                    }}
                   />
                 )}
 
@@ -225,6 +292,10 @@ export function ChatInterface() {
             onSubmit={onSubmit}
             loading={loading}
             disabled={!tenantId}
+            attachedFiles={attachedFiles}
+            onFilesAdded={handleFilesAdded}
+            onRemoveFile={handleRemoveFile}
+            uploading={uploading}
           />
           {error && (
             <div className="mx-auto max-w-3xl text-center mt-2">
@@ -239,7 +310,6 @@ export function ChatInterface() {
         </div>
       </div>
 
-      {/* Thread Panel Area */}
       {isThreadOpen && (
         <div className="absolute right-0 z-40 w-full max-w-md h-full md:relative md:w-[40%] md:max-w-none shrink-0 border-l border-sidebar-border shadow-2xl md:shadow-none bg-main-bg animate-in slide-in-from-right-8 md:slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none">
           <ThreadPanel />

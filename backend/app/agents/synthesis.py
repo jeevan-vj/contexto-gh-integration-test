@@ -141,22 +141,45 @@ def _make_insufficient_evidence_response() -> dict:
     }
 
 
+def _build_attachment_section(attachments: list[dict]) -> str:
+    """Build an ATTACHED FILES section for text-based attachments."""
+    if not attachments:
+        return ""
+
+    text_parts = []
+    for att in attachments:
+        filename = att.get("filename", "unknown")
+        if att.get("is_image"):
+            text_parts.append(f"- **{filename}** (image attached — see image content below)")
+        elif att.get("text_content"):
+            content = att["text_content"]
+            text_parts.append(f"- **{filename}**:\n```\n{content}\n```")
+        else:
+            text_parts.append(f"- **{filename}** (binary file, contents not available)")
+
+    return "\n\nATTACHED FILES (provided by the user for additional context):\n" + "\n".join(text_parts) + "\n"
+
+
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
     llm = get_chat_llm(settings, temperature=0.1)
 
     chunks = state.get("retrieved_chunks", [])
     chat_history = state.get("chat_history", [])
+    attachments = state.get("attachments", [])
     insufficient_evidence = state.get("insufficient_evidence", False)
 
     logger.info(
         "synthesis_started",
         retrieved_chunk_count=len(chunks),
         history_length=len(chat_history),
+        attachment_count=len(attachments),
         insufficient_evidence=insufficient_evidence,
     )
 
-    if insufficient_evidence or not chunks:
+    has_attachments = bool(attachments)
+
+    if (insufficient_evidence or not chunks) and not has_attachments:
         logger.info("synthesis_insufficient_evidence")
         state["final_answer"] = _make_insufficient_evidence_response()
         return state
@@ -174,11 +197,33 @@ CONVERSATION HISTORY (for context - the user may be asking a follow-up question)
 
     grounding_instruction = ""
     if not settings.rag_allow_general_knowledge:
-        grounding_instruction = """
+        if has_attachments:
+            grounding_instruction = """
+CRITICAL GROUNDING RULE:
+- You MUST ONLY use information from the provided evidence AND the attached files
+- Attached files count as valid evidence — treat them the same as knowledge base evidence
+- If the evidence and attachments together do not contain enough information, set "has_sufficient_evidence" to false
+- Do NOT add any information from your general knowledge
+"""
+        else:
+            grounding_instruction = """
 CRITICAL GROUNDING RULE:
 - You MUST ONLY use information from the provided evidence
 - If the evidence does not contain enough information to answer, set "has_sufficient_evidence" to false
 - Do NOT add any information from your general knowledge
+"""
+
+    attachment_section = _build_attachment_section(attachments)
+
+    attachment_instruction = ""
+    if has_attachments:
+        attachment_instruction = """
+ATTACHMENT HANDLING:
+- The user has attached files for additional context — these are VALID EVIDENCE
+- Analyze the attached content (text, images, code) to directly answer the user's question
+- You MUST set "has_sufficient_evidence" to true if the attachments contain relevant information
+- Attached files are sufficient on their own — you do NOT need KB evidence when attachments answer the question
+- For images: describe what you see and answer the user's question about the image
 """
 
     prompt = f"""You are a technical support assistant. Answer the user's question using ONLY the knowledge base evidence provided.
@@ -186,7 +231,7 @@ CRITICAL GROUNDING RULE:
 
 EVIDENCE FROM KNOWLEDGE BASE (each has an "id" field):
 {json.dumps(evidence, indent=2)}
-{grounding_instruction}
+{attachment_section}{grounding_instruction}{attachment_instruction}
 INSTRUCTIONS:
 - If this appears to be a follow-up question, use the conversation history to understand what the user is referring to
 - Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
@@ -210,7 +255,19 @@ SOURCE CODE REFERENCES:
 OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
 {{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true}}"""
 
-    response = llm.invoke(prompt)
+    image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
+    if image_attachments and settings.llm_provider == "openai":
+        message_content: list[dict] = [{"type": "text", "text": prompt}]
+        for img in image_attachments:
+            ct = img.get("content_type", "image/png")
+            message_content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{ct};base64,{img['base64_data']}"},
+            })
+        from langchain_core.messages import HumanMessage
+        response = llm.invoke([HumanMessage(content=message_content)])
+    else:
+        response = llm.invoke(prompt)
     content = response.content if isinstance(response.content, str) else str(response.content)
 
     try:
@@ -231,7 +288,7 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
         }
 
     has_sufficient = parsed.get("has_sufficient_evidence", True)
-    if not has_sufficient and settings.rag_require_citation_for_claims:
+    if not has_sufficient and settings.rag_require_citation_for_claims and not has_attachments:
         logger.info("synthesis_llm_reported_insufficient_evidence")
         state["final_answer"] = _make_insufficient_evidence_response()
         return state

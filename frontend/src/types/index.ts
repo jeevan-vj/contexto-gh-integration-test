@@ -33,6 +33,14 @@ export type IngestionJob = {
   created_at: string;
 };
 
+export type ChatAttachment = {
+  id: string;
+  url: string;
+  filename: string;
+  content_type: string;
+  size?: number;
+};
+
 export interface ChatMessageWithThread {
   id: number;
   role: "user" | "assistant";
@@ -40,6 +48,7 @@ export interface ChatMessageWithThread {
   created_at: string;
   parent_message_id: number | null;
   reply_count: number;
+  attachments?: ChatAttachment[];
 }
 
 export interface ThreadState {

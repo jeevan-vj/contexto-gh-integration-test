@@ -4,11 +4,12 @@ import { useState } from "react";
 
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
-import type { Citation, StreamEvent } from "@/types";
+import type { ChatAttachment, Citation, StreamEvent } from "@/types";
 
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
+  attachments?: ChatAttachment[];
 };
 
 type SendMessageArgs = {
@@ -17,6 +18,7 @@ type SendMessageArgs = {
   projectId?: number | null;
   sessionId?: number | null;
   parentMessageId?: number | null;
+  attachments?: ChatAttachment[];
 };
 
 type StreamState = {
@@ -59,8 +61,14 @@ export function useChatStream(): StreamState {
     setAnswer("");
     setCitations([]);
 
-    const userMessage: ChatMessage = { role: "user", content: args.message };
+    const userMessage: ChatMessage = { role: "user", content: args.message, attachments: args.attachments };
     const activeSessionId = args.sessionId ?? sessionId;
+
+    const attachmentRefs = (args.attachments ?? []).map((a) => ({
+      url: a.url,
+      filename: a.filename,
+      content_type: a.content_type,
+    }));
 
     try {
       const token = getToken();
@@ -76,7 +84,8 @@ export function useChatStream(): StreamState {
           project_id: args.projectId ?? null,
           session_id: activeSessionId,
           parent_message_id: args.parentMessageId ?? null,
-          chat_history: activeSessionId ? [] : chatHistory, // Let backend load from session if session_id provided
+          chat_history: activeSessionId ? [] : chatHistory,
+          attachments: attachmentRefs,
         }),
       });
 

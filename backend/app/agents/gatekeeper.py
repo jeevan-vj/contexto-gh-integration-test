@@ -11,9 +11,11 @@ def gatekeeper_node(state: AgentState) -> AgentState:
     chat_history = state.get("chat_history", [])
     logger.info("gatekeeper_check", message_length=len(message), has_history=len(chat_history) > 0)
 
-    # Short messages are OK if there's conversation history (likely follow-up)
+    has_attachments = bool(state.get("attachments"))
+
+    # Short messages are OK if there's conversation history (follow-up) or attachments
     is_short = len(message.split()) < 3
-    has_context = len(chat_history) > 0
+    has_context = len(chat_history) > 0 or has_attachments
     
     needs_clarification = (is_short and not has_context) or "help" == lower_msg
     state["needs_clarification"] = needs_clarification
