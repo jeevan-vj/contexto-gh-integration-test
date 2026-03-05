@@ -61,12 +61,16 @@ class ChatRequest(BaseModel):
 
 class Citation(BaseModel):
     source_name: str
-    source_type: Literal["document", "video", "email", "resolved_chat"]
+    source_type: Literal["document", "video", "email", "resolved_chat", "source_code"]
     snippet: str
     source_url: str | None = None
     page: int | None = None
     start_time: float | None = None
     end_time: float | None = None
+    file_path: str | None = None
+    start_line: int | None = None
+    end_line: int | None = None
+    language: str | None = None
 
 
 class SolutionCard(BaseModel):
@@ -151,3 +155,10 @@ class CreateChatSessionRequest(BaseModel):
 class UpdateChatSessionRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     is_resolved: bool | None = None
+
+
+class GitIngestRequest(BaseModel):
+    tenant_id: int
+    project_id: int
+    repo_url: str = Field(min_length=1)
+    repo_name: str = ""

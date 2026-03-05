@@ -59,17 +59,33 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
         payload = item.get("payload", {})
         source_type = payload.get("source_type", "document")
 
-        evidence_item = {
+        if source_type == "resolved_chat":
+            evidence_label = "previous_resolution"
+        elif source_type == "source_code":
+            evidence_label = "source_code"
+        else:
+            evidence_label = "knowledge_base"
+
+        evidence_item: dict[str, object] = {
             "id": chunk_id,
             "source_name": payload.get("source_name", "unknown"),
             "source_type": source_type,
-            "evidence_label": "previous_resolution" if source_type == "resolved_chat" else "knowledge_base",
+            "evidence_label": evidence_label,
             "snippet": (payload.get("chunk_text", "") or "")[:280],
             "source_url": payload.get("source_url"),
             "page": payload.get("page"),
             "start_time": payload.get("video_start_time"),
             "end_time": payload.get("video_end_time"),
         }
+
+        if source_type == "source_code":
+            meta = payload.get("metadata", {})
+            evidence_item["file_path"] = payload.get("file_path") or meta.get("file_path")
+            evidence_item["start_line"] = payload.get("start_line") or meta.get("start_line")
+            evidence_item["end_line"] = payload.get("end_line") or meta.get("end_line")
+            evidence_item["language"] = payload.get("language") or meta.get("language")
+            evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
+
         evidence.append(evidence_item)
         chunk_lookup[chunk_id] = evidence_item
 
@@ -94,7 +110,7 @@ def _build_citations_from_ids(
 
         seen_ids.add(cid)
         chunk = chunk_lookup[cid]
-        citations.append({
+        citation: dict[str, object] = {
             "source_name": chunk["source_name"],
             "source_type": chunk["source_type"],
             "snippet": chunk["snippet"],
@@ -102,7 +118,13 @@ def _build_citations_from_ids(
             "page": chunk.get("page"),
             "start_time": chunk.get("start_time"),
             "end_time": chunk.get("end_time"),
-        })
+        }
+        if chunk.get("source_type") == "source_code":
+            citation["file_path"] = chunk.get("file_path")
+            citation["start_line"] = chunk.get("start_line")
+            citation["end_line"] = chunk.get("end_line")
+            citation["language"] = chunk.get("language")
+        citations.append(citation)
 
         if len(citations) >= max_citations:
             break
@@ -178,6 +200,12 @@ ANSWER FORMATTING:
 - Use **bold** for section headings
 - Prefix KB-sourced content with [KB]
 - Prefix past resolved-ticket memory with [Previous Resolution]
+
+SOURCE CODE REFERENCES:
+- When evidence includes source_code items, reference the exact file_path and line range
+- If you identify a bug or improvement, show a "SUGGESTED FIX" with the corrected code
+- Format code locations as: **File:** `<file_path>` (lines <start_line>-<end_line>)
+- Include a brief before/after showing what to change
 
 OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
 {{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true}}"""

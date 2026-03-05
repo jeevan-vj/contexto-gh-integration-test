@@ -24,6 +24,7 @@ def upsert_chunks(*, tenant_id: int, project_id: int, source_type: str, source_n
     points: list[qm.PointStruct] = []
     now = int(datetime.now(UTC).timestamp())
     for chunk, vector in zip(chunks, vectors, strict=True):
+        meta = chunk.get("metadata", {})
         payload = {
             "tenant_id": str(tenant_id),
             "project_id": str(project_id),
@@ -34,8 +35,12 @@ def upsert_chunks(*, tenant_id: int, project_id: int, source_type: str, source_n
             "video_start_time": chunk.get("video_start_time"),
             "video_end_time": chunk.get("video_end_time"),
             "page": chunk.get("page"),
+            "file_path": meta.get("file_path"),
+            "start_line": meta.get("start_line"),
+            "end_line": meta.get("end_line"),
+            "language": meta.get("language"),
             "created_at": now,
-            "metadata": chunk.get("metadata", {}),
+            "metadata": meta,
         }
         points.append(qm.PointStruct(id=str(uuid.uuid4()), vector=vector, payload=payload))
 
