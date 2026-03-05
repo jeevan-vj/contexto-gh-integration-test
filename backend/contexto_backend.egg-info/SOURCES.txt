@@ -16,3 +16,6 @@ tests/test_api_tenants.py
 tests/test_ollama_integration.py
 tests/test_schemas.py
 tests/test_security.py
+tests/test_source_code_git_ingest.py
+tests/test_source_code_ingestion.py
+tests/test_source_code_synthesis.py

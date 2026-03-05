@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "contexto": {
+      "command": "/Users/jeevan.wijerathna/datacom/Contexto/backend/.venv/bin/python3",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "/Users/jeevan.wijerathna/datacom/Contexto/backend",
+      "env": {
+        "QDRANT_URL": "http://localhost:6333"
+      }
+    }
+  }
+}

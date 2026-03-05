@@ -53,3 +53,43 @@ def search_chunks(
         latency_ms=elapsed_ms,
     )
     return items
+
+
+def search_chunks_by_source(
+    *,
+    tenant_id: int,
+    source_name: str,
+    project_id: int | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    """Retrieve chunks filtered by source_name using Qdrant scroll (no vector needed)."""
+    settings = get_settings()
+    client = get_qdrant_client()
+
+    must_conditions = [
+        qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id))),
+        qm.FieldCondition(key="source_name", match=qm.MatchValue(value=source_name)),
+    ]
+    if project_id is not None:
+        must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
+
+    started_at = time.perf_counter()
+    result, _next_offset = client.scroll(
+        collection_name=settings.qdrant_collection,
+        scroll_filter=qm.Filter(must=must_conditions),
+        limit=limit,
+        with_payload=True,
+        with_vectors=False,
+    )
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+
+    items = [{"id": str(point.id), "payload": point.payload or {}} for point in result]
+    logger.info(
+        "scroll_by_source",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_name=source_name,
+        result_count=len(items),
+        latency_ms=elapsed_ms,
+    )
+    return items
