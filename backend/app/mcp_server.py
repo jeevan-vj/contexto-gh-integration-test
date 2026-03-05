@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -55,7 +56,7 @@ mcp = FastMCP(
 
 
 @mcp.tool()
-def search_knowledge(
+async def search_knowledge(
     query: str,
     tenant_id: int,
     project_id: int | None = None,
@@ -82,13 +83,14 @@ def search_knowledge(
 
     try:
         embeddings = get_embeddings(settings)
-        vector = embeddings.embed_query(query.strip())
+        vector = await asyncio.to_thread(embeddings.embed_query, query.strip())
     except Exception as exc:
         logger.error("mcp_embed_failed", error=str(exc))
         return f"Error: failed to generate embeddings – {exc}"
 
     try:
-        results = search_chunks(
+        results = await asyncio.to_thread(
+            search_chunks,
             query_vector=vector,
             tenant_id=tenant_id,
             project_id=project_id,
@@ -105,7 +107,7 @@ def search_knowledge(
 
 
 @mcp.tool()
-def ask_contexto(
+async def ask_contexto(
     query: str,
     tenant_id: int,
     project_id: int | None = None,
@@ -126,12 +128,15 @@ def ask_contexto(
 
     try:
         graph = compile_graph()
-        result = graph.invoke({
-            "message": query.strip(),
-            "tenant_id": tenant_id,
-            "project_id": project_id,
-            "chat_history": [],
-        })
+        result = await asyncio.to_thread(
+            graph.invoke,
+            {
+                "message": query.strip(),
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "chat_history": [],
+            },
+        )
     except Exception as exc:
         logger.error("mcp_ask_failed", error=str(exc))
         return f"Error: RAG pipeline failed – {exc}"
@@ -141,31 +146,34 @@ def ask_contexto(
 
 
 @mcp.tool()
-def list_projects(tenant_id: int) -> str:
+async def list_projects(tenant_id: int) -> str:
     """List all knowledge-base projects for a given tenant.
 
     Args:
         tenant_id: The tenant whose projects to list.
     """
-    db: Session = SessionLocal()
-    try:
-        projects = db.scalars(
-            select(Project).where(Project.tenant_id == tenant_id).order_by(Project.name)
-        ).all()
+    def _query():
+        db: Session = SessionLocal()
+        try:
+            projects = db.scalars(
+                select(Project).where(Project.tenant_id == tenant_id).order_by(Project.name)
+            ).all()
 
-        if not projects:
-            return f"No projects found for tenant {tenant_id}."
+            if not projects:
+                return f"No projects found for tenant {tenant_id}."
 
-        lines = [f"## Projects for tenant {tenant_id}\n"]
-        for p in projects:
-            lines.append(f"- **{p.name}** (id: {p.id})")
-        return "\n".join(lines)
-    finally:
-        db.close()
+            lines = [f"## Projects for tenant {tenant_id}\n"]
+            for p in projects:
+                lines.append(f"- **{p.name}** (id: {p.id})")
+            return "\n".join(lines)
+        finally:
+            db.close()
+
+    return await asyncio.to_thread(_query)
 
 
 @mcp.tool()
-def list_documents(
+async def list_documents(
     tenant_id: int,
     project_id: int | None = None,
 ) -> str:
@@ -175,33 +183,36 @@ def list_documents(
         tenant_id: Tenant whose documents to list.
         project_id: Optionally restrict to a single project.
     """
-    db: Session = SessionLocal()
-    try:
-        stmt = select(IngestionJob).where(IngestionJob.tenant_id == tenant_id)
-        if project_id is not None:
-            stmt = stmt.where(IngestionJob.project_id == project_id)
-        stmt = stmt.order_by(IngestionJob.created_at.desc())
+    def _query():
+        db: Session = SessionLocal()
+        try:
+            stmt = select(IngestionJob).where(IngestionJob.tenant_id == tenant_id)
+            if project_id is not None:
+                stmt = stmt.where(IngestionJob.project_id == project_id)
+            stmt = stmt.order_by(IngestionJob.created_at.desc())
 
-        jobs = db.scalars(stmt).all()
+            jobs = db.scalars(stmt).all()
 
-        if not jobs:
-            scope = f"project {project_id}" if project_id else f"tenant {tenant_id}"
-            return f"No documents found for {scope}."
+            if not jobs:
+                scope = f"project {project_id}" if project_id else f"tenant {tenant_id}"
+                return f"No documents found for {scope}."
 
-        lines = ["## Ingested Documents\n"]
-        for job in jobs:
-            lines.append(
-                f"- **{job.source_name}** | type: {job.source_type} | "
-                f"status: {job.status} | project: {job.project_id} | "
-                f"ingested: {job.created_at:%Y-%m-%d %H:%M}"
-            )
-        return "\n".join(lines)
-    finally:
-        db.close()
+            lines = ["## Ingested Documents\n"]
+            for job in jobs:
+                lines.append(
+                    f"- **{job.source_name}** | type: {job.source_type} | "
+                    f"status: {job.status} | project: {job.project_id} | "
+                    f"ingested: {job.created_at:%Y-%m-%d %H:%M}"
+                )
+            return "\n".join(lines)
+        finally:
+            db.close()
+
+    return await asyncio.to_thread(_query)
 
 
 @mcp.tool()
-def get_document_content(
+async def get_document_content(
     tenant_id: int,
     source_name: str,
     project_id: int | None = None,
@@ -220,7 +231,8 @@ def get_document_content(
         return "Error: source_name must not be empty."
 
     try:
-        results = search_chunks_by_source(
+        results = await asyncio.to_thread(
+            search_chunks_by_source,
             tenant_id=tenant_id,
             source_name=source_name.strip(),
             project_id=project_id,
@@ -257,51 +269,57 @@ def get_document_content(
 
 
 @mcp.resource("contexto://tenants")
-def get_tenants() -> str:
+async def get_tenants() -> str:
     """List all tenants and their projects for discovery."""
-    db: Session = SessionLocal()
-    try:
-        tenants = db.scalars(select(Tenant).order_by(Tenant.name)).all()
-        if not tenants:
-            return "No tenants found."
+    def _query():
+        db: Session = SessionLocal()
+        try:
+            tenants = db.scalars(select(Tenant).order_by(Tenant.name)).all()
+            if not tenants:
+                return "No tenants found."
 
-        lines = ["## Contexto Tenants\n"]
-        for t in tenants:
-            lines.append(f"### {t.name} (id: {t.id})")
-            if t.projects:
-                for p in t.projects:
-                    lines.append(f"  - {p.name} (id: {p.id})")
-            else:
-                lines.append("  - _no projects_")
-            lines.append("")
-        return "\n".join(lines)
-    finally:
-        db.close()
+            lines = ["## Contexto Tenants\n"]
+            for t in tenants:
+                lines.append(f"### {t.name} (id: {t.id})")
+                if t.projects:
+                    for p in t.projects:
+                        lines.append(f"  - {p.name} (id: {p.id})")
+                else:
+                    lines.append("  - _no projects_")
+                lines.append("")
+            return "\n".join(lines)
+        finally:
+            db.close()
+
+    return await asyncio.to_thread(_query)
 
 
 @mcp.resource("contexto://project/{tenant_id}/{project_id}/summary")
-def get_project_summary(tenant_id: int, project_id: int) -> str:
+async def get_project_summary(tenant_id: int, project_id: int) -> str:
     """Summary of ingested sources for a project, grouped by type."""
-    db: Session = SessionLocal()
-    try:
-        rows = db.execute(
-            select(IngestionJob.source_type, func.count())
-            .where(
-                IngestionJob.tenant_id == tenant_id,
-                IngestionJob.project_id == project_id,
-            )
-            .group_by(IngestionJob.source_type)
-        ).all()
+    def _query():
+        db: Session = SessionLocal()
+        try:
+            rows = db.execute(
+                select(IngestionJob.source_type, func.count())
+                .where(
+                    IngestionJob.tenant_id == tenant_id,
+                    IngestionJob.project_id == project_id,
+                )
+                .group_by(IngestionJob.source_type)
+            ).all()
 
-        if not rows:
-            return f"No ingested sources for project {project_id} in tenant {tenant_id}."
+            if not rows:
+                return f"No ingested sources for project {project_id} in tenant {tenant_id}."
 
-        lines = [f"## Project {project_id} – Source Summary\n"]
-        for source_type, count in rows:
-            lines.append(f"- **{source_type}**: {count} source(s)")
-        return "\n".join(lines)
-    finally:
-        db.close()
+            lines = [f"## Project {project_id} – Source Summary\n"]
+            for source_type, count in rows:
+                lines.append(f"- **{source_type}**: {count} source(s)")
+            return "\n".join(lines)
+        finally:
+            db.close()
+
+    return await asyncio.to_thread(_query)
 
 
 # ---------------------------------------------------------------------------

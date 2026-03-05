@@ -124,11 +124,11 @@ def _mock_graph(final_answer: dict, **extra_state):
 class TestSearchKnowledge:
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_returns_formatted_results(self, mock_embed, mock_search, sample_search_results):
+    async def test_returns_formatted_results(self, mock_embed, mock_search, sample_search_results):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = sample_search_results
 
-        result = search_knowledge(query="payment timeout", tenant_id=1)
+        result = await search_knowledge(query="payment timeout", tenant_id=1)
 
         assert "Search Results" in result
         assert "2 matches" in result
@@ -138,43 +138,43 @@ class TestSearchKnowledge:
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_passes_tenant_id_to_search(self, mock_embed, mock_search):
+    async def test_passes_tenant_id_to_search(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="test query", tenant_id=42)
+        await search_knowledge(query="test query", tenant_id=42)
 
         call_kwargs = mock_search.call_args[1]
         assert call_kwargs["tenant_id"] == 42
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_passes_project_id_when_provided(self, mock_embed, mock_search):
+    async def test_passes_project_id_when_provided(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="test query", tenant_id=1, project_id=5)
+        await search_knowledge(query="test query", tenant_id=1, project_id=5)
 
         call_kwargs = mock_search.call_args[1]
         assert call_kwargs["project_id"] == 5
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_handles_no_results(self, mock_embed, mock_search):
+    async def test_handles_no_results(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        result = search_knowledge(query="nonexistent topic", tenant_id=1)
+        result = await search_knowledge(query="nonexistent topic", tenant_id=1)
 
         assert "No results found" in result
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_respects_custom_limit(self, mock_embed, mock_search):
+    async def test_respects_custom_limit(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="test", tenant_id=1, limit=3)
+        await search_knowledge(query="test", tenant_id=1, limit=3)
 
         call_kwargs = mock_search.call_args[1]
         assert call_kwargs["limit"] == 3
@@ -182,67 +182,67 @@ class TestSearchKnowledge:
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
     @patch(SETTINGS_PATCH)
-    def test_default_limit_from_settings(self, mock_settings, mock_embed, mock_search):
+    async def test_default_limit_from_settings(self, mock_settings, mock_embed, mock_search):
         mock_s = MagicMock()
         mock_s.rag_top_k = 15
         mock_settings.return_value = mock_s
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="test", tenant_id=1, limit=None)
+        await search_knowledge(query="test", tenant_id=1, limit=None)
 
         call_kwargs = mock_search.call_args[1]
         assert call_kwargs["limit"] == 15
 
-    def test_empty_query_returns_error(self):
-        result = search_knowledge(query="", tenant_id=1)
+    async def test_empty_query_returns_error(self):
+        result = await search_knowledge(query="", tenant_id=1)
         assert "Error" in result
         assert "empty" in result.lower()
 
-    def test_whitespace_query_returns_error(self):
-        result = search_knowledge(query="   ", tenant_id=1)
+    async def test_whitespace_query_returns_error(self):
+        result = await search_knowledge(query="   ", tenant_id=1)
         assert "Error" in result
 
     @patch(EMBED_PATCH)
-    def test_embedding_failure_returns_error(self, mock_embed):
+    async def test_embedding_failure_returns_error(self, mock_embed):
         bad_embeddings = MagicMock()
         bad_embeddings.embed_query.side_effect = RuntimeError("API key invalid")
         mock_embed.return_value = bad_embeddings
 
-        result = search_knowledge(query="test", tenant_id=1)
+        result = await search_knowledge(query="test", tenant_id=1)
 
         assert "Error" in result
         assert "embeddings" in result.lower()
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_qdrant_failure_returns_error(self, mock_embed, mock_search):
+    async def test_qdrant_failure_returns_error(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.side_effect = ConnectionError("Qdrant unreachable")
 
-        result = search_knowledge(query="test", tenant_id=1)
+        result = await search_knowledge(query="test", tenant_id=1)
 
         assert "Error" in result
         assert "vector search failed" in result.lower()
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_source_code_result_includes_file_path(self, mock_embed, mock_search, sample_source_code_result):
+    async def test_source_code_result_includes_file_path(self, mock_embed, mock_search, sample_source_code_result):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = sample_source_code_result
 
-        result = search_knowledge(query="process payment", tenant_id=1)
+        result = await search_knowledge(query="process payment", tenant_id=1)
 
         assert "src/payments/processor.py" in result
         assert "lines 10" in result
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_special_characters_in_query(self, mock_embed, mock_search):
+    async def test_special_characters_in_query(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        result = search_knowledge(query="error: 'NoneType' has no attribute <foo>", tenant_id=1)
+        result = await search_knowledge(query="error: 'NoneType' has no attribute <foo>", tenant_id=1)
 
         assert "No results found" in result
 
@@ -254,7 +254,7 @@ class TestSearchKnowledge:
 
 class TestAskContexto:
     @patch(GRAPH_PATCH)
-    def test_returns_synthesized_answer(self, mock_compile):
+    async def test_returns_synthesized_answer(self, mock_compile):
         mock_compile.return_value = _mock_graph(
             final_answer={
                 "answer": "OAuth2 is configured via the admin panel.",
@@ -266,14 +266,14 @@ class TestAskContexto:
             needs_clarification=False,
         )
 
-        result = ask_contexto(query="How to configure auth?", tenant_id=1)
+        result = await ask_contexto(query="How to configure auth?", tenant_id=1)
 
         assert "OAuth2 is configured" in result
         assert "90%" in result
         assert "auth.pdf" in result
 
     @patch(GRAPH_PATCH)
-    def test_handles_clarification_flow(self, mock_compile):
+    async def test_handles_clarification_flow(self, mock_compile):
         mock_compile.return_value = _mock_graph(
             final_answer={
                 "answer": "Can you clarify your question?",
@@ -283,12 +283,12 @@ class TestAskContexto:
             needs_clarification=True,
         )
 
-        result = ask_contexto(query="hi", tenant_id=1)
+        result = await ask_contexto(query="hi", tenant_id=1)
 
         assert "clarify" in result.lower()
 
     @patch(GRAPH_PATCH)
-    def test_handles_insufficient_evidence(self, mock_compile):
+    async def test_handles_insufficient_evidence(self, mock_compile):
         mock_compile.return_value = _mock_graph(
             final_answer={
                 "answer": "I don't have enough information",
@@ -297,40 +297,40 @@ class TestAskContexto:
             },
         )
 
-        result = ask_contexto(query="What is quantum physics?", tenant_id=1)
+        result = await ask_contexto(query="What is quantum physics?", tenant_id=1)
 
         assert "don't have enough" in result.lower() or "0%" in result
 
     @patch(GRAPH_PATCH)
-    def test_passes_tenant_and_project(self, mock_compile):
+    async def test_passes_tenant_and_project(self, mock_compile):
         mock_graph = _mock_graph(
             final_answer={"answer": "Test", "confidence": 0.5, "citations": []},
         )
         mock_compile.return_value = mock_graph
 
-        ask_contexto(query="test question here please", tenant_id=7, project_id=3)
+        await ask_contexto(query="test question here please", tenant_id=7, project_id=3)
 
         invoke_args = mock_graph.invoke.call_args[0][0]
         assert invoke_args["tenant_id"] == 7
         assert invoke_args["project_id"] == 3
 
-    def test_empty_query_returns_error(self):
-        result = ask_contexto(query="", tenant_id=1)
+    async def test_empty_query_returns_error(self):
+        result = await ask_contexto(query="", tenant_id=1)
         assert "Error" in result
 
     @patch(GRAPH_PATCH)
-    def test_graph_failure_returns_error(self, mock_compile):
+    async def test_graph_failure_returns_error(self, mock_compile):
         mock_graph = MagicMock()
         mock_graph.invoke.side_effect = RuntimeError("LLM provider down")
         mock_compile.return_value = mock_graph
 
-        result = ask_contexto(query="test question here please", tenant_id=1)
+        result = await ask_contexto(query="test question here please", tenant_id=1)
 
         assert "Error" in result
         assert "RAG pipeline failed" in result
 
     @patch(GRAPH_PATCH)
-    def test_includes_source_code_citations(self, mock_compile):
+    async def test_includes_source_code_citations(self, mock_compile):
         mock_compile.return_value = _mock_graph(
             final_answer={
                 "answer": "The bug is in processor.py",
@@ -348,19 +348,19 @@ class TestAskContexto:
             },
         )
 
-        result = ask_contexto(query="payment bug analysis", tenant_id=1)
+        result = await ask_contexto(query="payment bug analysis", tenant_id=1)
 
         assert "src/processor.py" in result
         assert "lines 10" in result
 
     @patch(GRAPH_PATCH)
-    def test_empty_chat_history_passed(self, mock_compile):
+    async def test_empty_chat_history_passed(self, mock_compile):
         mock_graph = _mock_graph(
             final_answer={"answer": "OK", "confidence": 1.0, "citations": []},
         )
         mock_compile.return_value = mock_graph
 
-        ask_contexto(query="a valid question here", tenant_id=1)
+        await ask_contexto(query="a valid question here", tenant_id=1)
 
         invoke_args = mock_graph.invoke.call_args[0][0]
         assert invoke_args["chat_history"] == []
@@ -373,7 +373,7 @@ class TestAskContexto:
 
 class TestListProjects:
     @patch(DB_PATCH)
-    def test_returns_projects_for_tenant(self, mock_session_cls):
+    async def test_returns_projects_for_tenant(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -382,23 +382,23 @@ class TestListProjects:
         mock_project.id = 1
         mock_db.scalars.return_value.all.return_value = [mock_project]
 
-        result = list_projects(tenant_id=1)
+        result = await list_projects(tenant_id=1)
 
         assert "E-Commerce KB" in result
         assert "id: 1" in result
 
     @patch(DB_PATCH)
-    def test_returns_empty_for_no_projects(self, mock_session_cls):
+    async def test_returns_empty_for_no_projects(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        result = list_projects(tenant_id=99)
+        result = await list_projects(tenant_id=99)
 
         assert "No projects found" in result
 
     @patch(DB_PATCH)
-    def test_returns_multiple_projects(self, mock_session_cls):
+    async def test_returns_multiple_projects(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -407,29 +407,29 @@ class TestListProjects:
         p2.name, p2.id = "Project Beta", 2
         mock_db.scalars.return_value.all.return_value = [p1, p2]
 
-        result = list_projects(tenant_id=1)
+        result = await list_projects(tenant_id=1)
 
         assert "Project Alpha" in result
         assert "Project Beta" in result
 
     @patch(DB_PATCH)
-    def test_closes_db_session(self, mock_session_cls):
+    async def test_closes_db_session(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        list_projects(tenant_id=1)
+        await list_projects(tenant_id=1)
 
         mock_db.close.assert_called_once()
 
     @patch(DB_PATCH)
-    def test_closes_db_on_exception(self, mock_session_cls):
+    async def test_closes_db_on_exception(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.side_effect = RuntimeError("DB down")
 
         with pytest.raises(RuntimeError):
-            list_projects(tenant_id=1)
+            await list_projects(tenant_id=1)
 
         mock_db.close.assert_called_once()
 
@@ -441,7 +441,7 @@ class TestListProjects:
 
 class TestListDocuments:
     @patch(DB_PATCH)
-    def test_returns_documents_for_tenant(self, mock_session_cls):
+    async def test_returns_documents_for_tenant(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -453,7 +453,7 @@ class TestListDocuments:
         job.created_at = datetime(2025, 6, 15, 10, 30)
         mock_db.scalars.return_value.all.return_value = [job]
 
-        result = list_documents(tenant_id=1)
+        result = await list_documents(tenant_id=1)
 
         assert "auth_guide.pdf" in result
         assert "document" in result
@@ -461,27 +461,27 @@ class TestListDocuments:
         assert "2025-06-15" in result
 
     @patch(DB_PATCH)
-    def test_returns_empty_when_no_documents(self, mock_session_cls):
+    async def test_returns_empty_when_no_documents(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        result = list_documents(tenant_id=1)
+        result = await list_documents(tenant_id=1)
 
         assert "No documents found" in result
 
     @patch(DB_PATCH)
-    def test_scoped_message_for_project_filter(self, mock_session_cls):
+    async def test_scoped_message_for_project_filter(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        result = list_documents(tenant_id=1, project_id=5)
+        result = await list_documents(tenant_id=1, project_id=5)
 
         assert "project 5" in result
 
     @patch(DB_PATCH)
-    def test_includes_all_source_types(self, mock_session_cls):
+    async def test_includes_all_source_types(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -496,18 +496,18 @@ class TestListDocuments:
             jobs.append(j)
         mock_db.scalars.return_value.all.return_value = jobs
 
-        result = list_documents(tenant_id=1)
+        result = await list_documents(tenant_id=1)
 
         for stype in ["document", "video", "email", "source_code"]:
             assert stype in result
 
     @patch(DB_PATCH)
-    def test_closes_db_session(self, mock_session_cls):
+    async def test_closes_db_session(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        list_documents(tenant_id=1)
+        await list_documents(tenant_id=1)
 
         mock_db.close.assert_called_once()
 
@@ -519,10 +519,10 @@ class TestListDocuments:
 
 class TestGetDocumentContent:
     @patch(SCROLL_PATCH)
-    def test_returns_chunks_for_document(self, mock_scroll, sample_scroll_results):
+    async def test_returns_chunks_for_document(self, mock_scroll, sample_scroll_results):
         mock_scroll.return_value = sample_scroll_results
 
-        result = get_document_content(tenant_id=1, source_name="spec.md")
+        result = await get_document_content(tenant_id=1, source_name="spec.md")
 
         assert "Content: spec.md" in result
         assert "Chunk 1" in result
@@ -531,61 +531,61 @@ class TestGetDocumentContent:
         assert "Second chunk" in result
 
     @patch(SCROLL_PATCH)
-    def test_passes_tenant_id_filter(self, mock_scroll):
+    async def test_passes_tenant_id_filter(self, mock_scroll):
         mock_scroll.return_value = []
 
-        get_document_content(tenant_id=42, source_name="doc.pdf")
+        await get_document_content(tenant_id=42, source_name="doc.pdf")
 
         call_kwargs = mock_scroll.call_args[1]
         assert call_kwargs["tenant_id"] == 42
 
     @patch(SCROLL_PATCH)
-    def test_passes_project_id_when_provided(self, mock_scroll):
+    async def test_passes_project_id_when_provided(self, mock_scroll):
         mock_scroll.return_value = []
 
-        get_document_content(tenant_id=1, source_name="doc.pdf", project_id=7)
+        await get_document_content(tenant_id=1, source_name="doc.pdf", project_id=7)
 
         call_kwargs = mock_scroll.call_args[1]
         assert call_kwargs["project_id"] == 7
 
     @patch(SCROLL_PATCH)
-    def test_handles_nonexistent_document(self, mock_scroll):
+    async def test_handles_nonexistent_document(self, mock_scroll):
         mock_scroll.return_value = []
 
-        result = get_document_content(tenant_id=1, source_name="nonexistent.pdf")
+        result = await get_document_content(tenant_id=1, source_name="nonexistent.pdf")
 
         assert "No chunks found" in result
 
-    def test_empty_source_name_returns_error(self):
-        result = get_document_content(tenant_id=1, source_name="")
+    async def test_empty_source_name_returns_error(self):
+        result = await get_document_content(tenant_id=1, source_name="")
 
         assert "Error" in result
         assert "empty" in result.lower()
 
-    def test_whitespace_source_name_returns_error(self):
-        result = get_document_content(tenant_id=1, source_name="   ")
+    async def test_whitespace_source_name_returns_error(self):
+        result = await get_document_content(tenant_id=1, source_name="   ")
 
         assert "Error" in result
 
     @patch(SCROLL_PATCH)
-    def test_qdrant_failure_returns_error(self, mock_scroll):
+    async def test_qdrant_failure_returns_error(self, mock_scroll):
         mock_scroll.side_effect = ConnectionError("Qdrant down")
 
-        result = get_document_content(tenant_id=1, source_name="spec.md")
+        result = await get_document_content(tenant_id=1, source_name="spec.md")
 
         assert "Error" in result
 
     @patch(SCROLL_PATCH)
-    def test_includes_page_numbers(self, mock_scroll, sample_scroll_results):
+    async def test_includes_page_numbers(self, mock_scroll, sample_scroll_results):
         mock_scroll.return_value = sample_scroll_results
 
-        result = get_document_content(tenant_id=1, source_name="spec.md")
+        result = await get_document_content(tenant_id=1, source_name="spec.md")
 
         assert "page 1" in result
         assert "page 2" in result
 
     @patch(SCROLL_PATCH)
-    def test_includes_file_path_for_source_code(self, mock_scroll):
+    async def test_includes_file_path_for_source_code(self, mock_scroll):
         mock_scroll.return_value = [
             {
                 "id": "sc-1",
@@ -598,7 +598,7 @@ class TestGetDocumentContent:
             },
         ]
 
-        result = get_document_content(tenant_id=1, source_name="repo.zip")
+        result = await get_document_content(tenant_id=1, source_name="repo.zip")
 
         assert "src/main.py" in result
 
@@ -610,7 +610,7 @@ class TestGetDocumentContent:
 
 class TestGetTenantsResource:
     @patch(DB_PATCH)
-    def test_returns_tenants_with_projects(self, mock_session_cls):
+    async def test_returns_tenants_with_projects(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -625,7 +625,7 @@ class TestGetTenantsResource:
 
         mock_db.scalars.return_value.all.return_value = [tenant]
 
-        result = get_tenants()
+        result = await get_tenants()
 
         assert "ShopMax" in result
         assert "id: 1" in result
@@ -633,7 +633,7 @@ class TestGetTenantsResource:
         assert "id: 10" in result
 
     @patch(DB_PATCH)
-    def test_handles_tenant_with_no_projects(self, mock_session_cls):
+    async def test_handles_tenant_with_no_projects(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -644,33 +644,33 @@ class TestGetTenantsResource:
 
         mock_db.scalars.return_value.all.return_value = [tenant]
 
-        result = get_tenants()
+        result = await get_tenants()
 
         assert "Empty Corp" in result
         assert "no projects" in result.lower()
 
     @patch(DB_PATCH)
-    def test_handles_no_tenants(self, mock_session_cls):
+    async def test_handles_no_tenants(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        result = get_tenants()
+        result = await get_tenants()
 
         assert "No tenants found" in result
 
     @patch(DB_PATCH)
-    def test_closes_db_session(self, mock_session_cls):
+    async def test_closes_db_session(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.return_value.all.return_value = []
 
-        get_tenants()
+        await get_tenants()
 
         mock_db.close.assert_called_once()
 
     @patch(DB_PATCH)
-    def test_multiple_tenants_listed(self, mock_session_cls):
+    async def test_multiple_tenants_listed(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
 
@@ -680,7 +680,7 @@ class TestGetTenantsResource:
         t2.name, t2.id, t2.projects = "Beta", 2, []
         mock_db.scalars.return_value.all.return_value = [t1, t2]
 
-        result = get_tenants()
+        result = await get_tenants()
 
         assert "Acme" in result
         assert "Beta" in result
@@ -688,7 +688,7 @@ class TestGetTenantsResource:
 
 class TestGetProjectSummaryResource:
     @patch(DB_PATCH)
-    def test_returns_source_counts(self, mock_session_cls):
+    async def test_returns_source_counts(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.execute.return_value.all.return_value = [
@@ -697,7 +697,7 @@ class TestGetProjectSummaryResource:
             ("email", 3),
         ]
 
-        result = get_project_summary(tenant_id=1, project_id=1)
+        result = await get_project_summary(tenant_id=1, project_id=1)
 
         assert "document" in result
         assert "5" in result
@@ -706,34 +706,34 @@ class TestGetProjectSummaryResource:
         assert "email" in result
 
     @patch(DB_PATCH)
-    def test_handles_empty_project(self, mock_session_cls):
+    async def test_handles_empty_project(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.execute.return_value.all.return_value = []
 
-        result = get_project_summary(tenant_id=1, project_id=99)
+        result = await get_project_summary(tenant_id=1, project_id=99)
 
         assert "No ingested sources" in result
 
     @patch(DB_PATCH)
-    def test_closes_db_session(self, mock_session_cls):
+    async def test_closes_db_session(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.execute.return_value.all.return_value = []
 
-        get_project_summary(tenant_id=1, project_id=1)
+        await get_project_summary(tenant_id=1, project_id=1)
 
         mock_db.close.assert_called_once()
 
     @patch(DB_PATCH)
-    def test_includes_source_code_type(self, mock_session_cls):
+    async def test_includes_source_code_type(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.execute.return_value.all.return_value = [
             ("source_code", 10),
         ]
 
-        result = get_project_summary(tenant_id=1, project_id=1)
+        result = await get_project_summary(tenant_id=1, project_id=1)
 
         assert "source_code" in result
         assert "10" in result
@@ -881,95 +881,95 @@ class TestFormatRagAnswer:
 class TestEdgeCases:
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_very_long_query_does_not_crash(self, mock_embed, mock_search):
+    async def test_very_long_query_does_not_crash(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        result = search_knowledge(query="x" * 10000, tenant_id=1)
+        result = await search_knowledge(query="x" * 10000, tenant_id=1)
 
         assert "No results found" in result
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_unicode_query_works(self, mock_embed, mock_search):
+    async def test_unicode_query_works(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        result = search_knowledge(query="エラーハンドリング 日本語", tenant_id=1)
+        result = await search_knowledge(query="エラーハンドリング 日本語", tenant_id=1)
 
         assert "No results found" in result
 
     @patch(SCROLL_PATCH)
-    def test_cross_tenant_isolation_on_document_content(self, mock_scroll):
+    async def test_cross_tenant_isolation_on_document_content(self, mock_scroll):
         """Verify tenant_id is always forwarded to prevent cross-tenant leakage."""
         mock_scroll.return_value = []
 
-        get_document_content(tenant_id=42, source_name="secret.pdf")
+        await get_document_content(tenant_id=42, source_name="secret.pdf")
 
         call_kwargs = mock_scroll.call_args[1]
         assert call_kwargs["tenant_id"] == 42
 
     @patch(GRAPH_PATCH)
-    def test_ask_contexto_strips_whitespace(self, mock_compile):
+    async def test_ask_contexto_strips_whitespace(self, mock_compile):
         mock_graph = _mock_graph(
             final_answer={"answer": "OK", "confidence": 1.0, "citations": []},
         )
         mock_compile.return_value = mock_graph
 
-        ask_contexto(query="  test query here  ", tenant_id=1)
+        await ask_contexto(query="  test query here  ", tenant_id=1)
 
         invoke_args = mock_graph.invoke.call_args[0][0]
         assert invoke_args["message"] == "test query here"
 
     @patch(DB_PATCH)
-    def test_list_projects_db_failure(self, mock_session_cls):
+    async def test_list_projects_db_failure(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.side_effect = ConnectionError("DB unreachable")
 
         with pytest.raises(ConnectionError):
-            list_projects(tenant_id=1)
+            await list_projects(tenant_id=1)
 
         mock_db.close.assert_called_once()
 
     @patch(DB_PATCH)
-    def test_list_documents_db_failure(self, mock_session_cls):
+    async def test_list_documents_db_failure(self, mock_session_cls):
         mock_db = MagicMock()
         mock_session_cls.return_value = mock_db
         mock_db.scalars.side_effect = ConnectionError("DB unreachable")
 
         with pytest.raises(ConnectionError):
-            list_documents(tenant_id=1)
+            await list_documents(tenant_id=1)
 
         mock_db.close.assert_called_once()
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_search_knowledge_strips_query_whitespace(self, mock_embed, mock_search):
+    async def test_search_knowledge_strips_query_whitespace(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="  payment  ", tenant_id=1)
+        await search_knowledge(query="  payment  ", tenant_id=1)
 
         embed_call = mock_embed.return_value.embed_query.call_args[0][0]
         assert embed_call == "payment"
 
     @patch(SCROLL_PATCH)
-    def test_get_document_content_strips_source_name(self, mock_scroll):
+    async def test_get_document_content_strips_source_name(self, mock_scroll):
         mock_scroll.return_value = []
 
-        get_document_content(tenant_id=1, source_name="  spec.md  ")
+        await get_document_content(tenant_id=1, source_name="  spec.md  ")
 
         call_kwargs = mock_scroll.call_args[1]
         assert call_kwargs["source_name"] == "spec.md"
 
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    def test_search_with_no_project_id_passes_none(self, mock_embed, mock_search):
+    async def test_search_with_no_project_id_passes_none(self, mock_embed, mock_search):
         mock_embed.return_value = _mock_embeddings()
         mock_search.return_value = []
 
-        search_knowledge(query="test", tenant_id=1)
+        await search_knowledge(query="test", tenant_id=1)
 
         call_kwargs = mock_search.call_args[1]
         assert call_kwargs["project_id"] is None
