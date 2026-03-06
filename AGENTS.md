@@ -41,8 +41,14 @@ The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB ar
 Contexto/
 ├── backend/                 # FastAPI backend
 │   ├── app/
-│   │   ├── api/            # API routes (auth, chat, ingest, tenants, documents)
+│   │   ├── api/            # API routes (auth, chat, ingest, tenants, documents, connectors)
 │   │   ├── agents/         # LangGraph agent nodes
+│   │   ├── connectors/     # External data source connectors (GitHub, Slack, etc.)
+│   │   │   ├── registry.py # Static catalog of available connectors
+│   │   │   ├── crypto.py   # Fernet encrypt/decrypt for OAuth tokens
+│   │   │   └── syncers/    # Per-provider sync implementations
+│   │   │       ├── base.py     # BaseSyncer ABC
+│   │   │       └── github.py   # GitHub syncer (code, issues, PRs, wiki, discussions)
 │   │   ├── ingestion/      # Document/video/email processing
 │   │   ├── models/         # SQLAlchemy models & Pydantic schemas
 │   │   ├── security/       # Auth, guardrails, tenant isolation
@@ -52,8 +58,11 @@ Contexto/
 │   └── alembic/            # Database migrations
 ├── frontend/               # Next.js frontend
 │   └── src/
-│       ├── app/            # App router pages
+│       ├── app/            # App router pages (dashboard, connectors, etc.)
 │       ├── components/     # React components
+│       │   ├── chat/       # Chat interface components
+│       │   ├── connectors/ # Connector marketplace & management UI
+│       │   └── layout/     # Sidebar, header, context selector
 │       ├── hooks/          # Custom hooks
 │       └── lib/            # Utilities
 ├── data/                   # Sample KB documents
@@ -119,6 +128,20 @@ docker-compose up -d  # Starts Qdrant + PostgreSQL
 ### Documents
 - `GET /api/documents/{tenant_id}/{project_id}/{filename}` - Serve stored document file (requires auth)
 
+### Connectors
+- `GET /api/connectors/catalog` - Browse available connectors (with `?category=` and `?search=` filters)
+- `GET /api/connectors/oauth/github/authorize` - Start GitHub OAuth flow (returns authorize URL)
+- `GET /api/connectors/oauth/callback` - OAuth callback (exchanges code for token, creates instance)
+- `GET /api/connectors/instances?tenant_id=X` - List connected instances for a tenant
+- `GET /api/connectors/instances/{id}` - Single instance detail
+- `PATCH /api/connectors/instances/{id}` - Update config (repos, source types)
+- `DELETE /api/connectors/instances/{id}` - Disconnect (revoke token, remove instance)
+- `POST /api/connectors/instances/{id}/sync` - Trigger manual full sync
+- `GET /api/connectors/instances/{id}/status` - Live sync progress (polled by frontend)
+- `GET /api/connectors/instances/{id}/logs` - Sync history
+- `GET /api/connectors/instances/{id}/repos` - Proxy to GitHub API for repo listing
+- `POST /api/webhooks/github` - GitHub webhook receiver (HMAC-verified, dispatches to syncer)
+
 ## Agent Graph (LangGraph)
 
 ```
@@ -168,6 +191,14 @@ ACCESS_TOKEN_EXPIRE_MINUTES=30
 # Document Storage
 STORAGE_TYPE=local           # "local" (future: "s3", "azure", "sharepoint")
 LOCAL_STORAGE_DIR=./uploads  # Directory for local file storage
+
+# GitHub Connector / OAuth
+GITHUB_CLIENT_ID=xxx                  # From GitHub OAuth App
+GITHUB_CLIENT_SECRET=xxx              # From GitHub OAuth App
+GITHUB_WEBHOOK_SECRET=xxx             # Random hex string for webhook HMAC verification
+CONNECTOR_ENCRYPTION_KEY=xxx          # Fernet key for encrypting OAuth tokens at rest
+GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/connectors/oauth/callback
+FRONTEND_BASE_URL=http://localhost:3000
 
 # Frontend
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
@@ -235,6 +266,39 @@ class S3Storage(DocumentStorage):
         pass
 ```
 
+### Adding a New Connector (e.g. Slack, Jira)
+1. Add a `ConnectorDef` entry in `backend/app/connectors/registry.py` with OAuth config and supported sources
+2. Create syncer class in `backend/app/connectors/syncers/` extending `BaseSyncer`
+3. Implement `sync()` (full) and `sync_incremental()` (webhook) methods
+4. Register syncer in `backend/app/connectors/syncers/__init__.py` `get_syncer()` factory
+5. Add new source types to `Citation.source_type` Literal in `backend/app/models/schemas.py`
+6. Update evidence labels in `backend/app/agents/synthesis.py`
+7. Add OAuth endpoint if different from GitHub pattern in `backend/app/api/connectors.py`
+
+Example syncer structure:
+```python
+from app.connectors.syncers.base import BaseSyncer, SyncResult
+
+class SlackSyncer(BaseSyncer):
+    async def sync(self) -> SyncResult:
+        result = SyncResult()
+        channels = self.config.get("channels", [])
+        for channel in channels:
+            self._report_progress(f"Syncing #{channel}...", result.items_synced)
+            messages = await self._fetch_messages(channel)
+            for msg in messages:
+                result.items_synced += self._ingest_text(
+                    text=msg["text"],
+                    source_name=f"slack/{channel}/{msg['ts']}",
+                    source_type="slack_message",
+                )
+        return result
+
+    async def sync_incremental(self, event_type, payload) -> SyncResult:
+        # Handle real-time Slack events
+        ...
+```
+
 ## Document Storage
 
 Original uploaded documents are stored for later viewing via citations in chat responses.
@@ -251,6 +315,41 @@ Original uploaded documents are stored for later viewing via citations in chat r
 3. Chat synthesis includes `source_url` in citations
 4. Frontend citation cards link to the document URL
 5. Documents are served via `GET /api/documents/{tenant_id}/{project_id}/{filename}` with tenant access validation
+
+## Connectors System
+
+External data sources can be connected via OAuth to automatically sync content into the knowledge base.
+
+### Architecture
+- **Registry** (`backend/app/connectors/registry.py`): Static catalog of available connectors (GitHub, Slack, Jira, Confluence, Notion, Google Drive)
+- **Crypto** (`backend/app/connectors/crypto.py`): Fernet encryption for OAuth tokens stored in DB
+- **Syncers** (`backend/app/connectors/syncers/`): Per-provider sync logic extending `BaseSyncer`
+- **API** (`backend/app/api/connectors.py`): Catalog, OAuth flow, instance CRUD, sync triggers, webhook receiver
+- **Frontend** (`frontend/src/components/connectors/`): Marketplace UI with catalog grid, setup wizard, instance management, live sync progress
+
+### Database Models
+- **`ConnectorInstance`**: Tenant's connection to a provider (auth tokens encrypted, config as JSON, sync state)
+- **`SyncLog`**: Audit trail per sync run with live `status_message` for progress polling
+
+### GitHub Connector Data Sources
+- **Repository code**: `git clone` with OAuth token, reuses `ingest_source_directory()`. Source type: `source_code`
+- **Issues + comments**: REST API pagination. Source type: `github_issue`
+- **Pull requests + reviews**: REST API. Source type: `github_pr`
+- **Wiki**: Clone `.wiki.git` repo. Source type: `github_wiki`
+- **Discussions**: GraphQL API. Source type: `github_discussion`
+- **README/docs**: Contents API. Source type: `document`
+
+### Sync Modes
+- **Full sync**: Triggered manually or on initial connection. Syncs all configured source types
+- **Incremental (webhook)**: GitHub webhook events trigger single-item re-ingestion
+- **Progress reporting**: `BaseSyncer._report_progress()` writes to `SyncLog.status_message` (throttled to 3s) for live frontend polling via `GET /api/connectors/instances/{id}/status`
+
+### Known Gotchas
+- PostgreSQL stores naive datetimes; always normalize with `.replace(tzinfo=UTC)` before arithmetic with `datetime.now(UTC)`
+- `SQLAlchemy create_all()` does NOT add new columns to existing tables; use `_ensure_*` backfill functions in `init_db()`
+- Sync background threads must use their own `SessionLocal()` and close it in `finally`
+- Progress callbacks must throttle DB writes to avoid connection pool exhaustion
+- OAuth tokens are Fernet-encrypted at rest; `CONNECTOR_ENCRYPTION_KEY` env var must be set
 
 ## Security Considerations
 
@@ -276,6 +375,14 @@ Original uploaded documents are stored for later viewing via citations in chat r
 - Verify CORS settings in backend
 - Check `NEXT_PUBLIC_API_BASE_URL` is correct
 - Ensure backend is running on port 8000
+
+### Connectors / sync issues
+- If all API requests hang: sync background threads may be exhausting DB connection pool. Restart backend
+- If 500 on `/status` endpoint: check for naive vs aware datetime mismatch in time calculations
+- If "No workspaces" after adding new DB columns: the column backfill in `init_db()` may not have run. Restart backend
+- Generate Fernet key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+- Generate webhook secret: `python -c "import secrets; print(secrets.token_hex(32))"`
+- For local webhook testing, use ngrok: `ngrok http 8000`
 
 ## Sample Data
 

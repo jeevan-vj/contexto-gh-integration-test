@@ -30,13 +30,19 @@ globs: frontend/**/*.{ts,tsx}
 ## File Organization
 ```
 src/
-├── app/           # Next.js App Router pages
-├── components/    # Reusable components
-│   ├── chat/      # Chat-specific components
-│   └── layout/    # Layout components
-├── hooks/         # Custom React hooks
-├── lib/           # Utilities and helpers
-└── types/         # TypeScript type definitions
+├── app/                # Next.js App Router pages
+│   └── dashboard/
+│       ├── page.tsx           # Chat interface
+│       ├── ingest/page.tsx    # Document ingestion
+│       ├── documents/page.tsx # Document list
+│       └── connectors/page.tsx # Connectors marketplace
+├── components/         # Reusable components
+│   ├── chat/           # Chat-specific components
+│   ├── connectors/     # Connector marketplace & management
+│   └── layout/         # Layout components (sidebar, header)
+├── hooks/              # Custom React hooks
+├── lib/                # Utilities (api-client, auth)
+└── types/              # TypeScript type definitions
 ```
 
 ## Component Pattern
@@ -75,3 +81,17 @@ export function MyComponent({ initialValue }: Props) {
 - Store JWT in localStorage via `@/lib/auth`
 - Redirect to `/login` if unauthenticated
 - Include token in all API requests
+
+## Connectors UI Components
+- `connector-catalog.tsx` — grid of available connectors with search and category filter
+- `connector-card.tsx` — single connector card with [+] connect button
+- `connector-setup-modal.tsx` — multi-step wizard (OAuth → repo select → source types → done)
+- `connected-instances.tsx` / `instance-row.tsx` — manage active connections with live sync status
+- `sync-log-drawer.tsx` — slide-over panel with sync history (auto-refreshes every 3s)
+- `connector-icons.tsx` — icon mapping per provider (lucide-react icons)
+
+## Polling Pattern for Live Updates
+- Use `setInterval` with cleanup in `useEffect` return
+- Instance sync status: poll `GET /api/connectors/instances/{id}/status` every 2s while syncing
+- Stop polling when `is_syncing: false`, then call `onRefresh()` to update parent
+- Connectors page polls instances every 10s for timestamp freshness

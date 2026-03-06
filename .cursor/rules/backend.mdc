@@ -22,6 +22,10 @@ globs: backend/**/*.py
 - Always filter by `tenant_id` for multi-tenant queries
 - Use Alembic for migrations
 - Prefer `db.scalar()` over `db.execute().scalar()`
+- `create_all()` does NOT add columns to existing tables — use `_ensure_*` backfill in `init_db()`
+- PostgreSQL stores naive datetimes; normalize with `.replace(tzinfo=UTC)` before `datetime.now(UTC)` arithmetic
+- Background tasks must use their own `SessionLocal()` and close in `finally`
+- Throttle frequent DB writes (e.g. progress callbacks) to avoid connection pool exhaustion
 
 ## Testing
 - Write pytest tests for all new endpoints
@@ -34,6 +38,8 @@ globs: backend/**/*.py
 - Use `enforce_tenant_access()` for all tenant operations
 - Redact PII in responses
 - Validate JWT tokens on all protected routes
+- Encrypt OAuth tokens at rest using Fernet (`backend/app/connectors/crypto.py`)
+- Verify GitHub webhook signatures with HMAC-SHA256 before processing
 
 ## Logging
 - Use structlog for structured logging

@@ -84,3 +84,4 @@ logs/
 *.tmp
 *.temp
 backend/uploads/
+backend/uploads/1/1/repo.zip
