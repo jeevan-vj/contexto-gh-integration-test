@@ -83,3 +83,4 @@ logs/
 *.bak
 *.tmp
 *.temp
+backend/uploads/

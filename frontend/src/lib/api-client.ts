@@ -1,5 +1,12 @@
 import { getToken } from "@/lib/auth";
-import type { ChatAttachment } from "@/types";
+import type {
+  ChatAttachment,
+  ConnectorCatalogItem,
+  ConnectorInstance,
+  GitHubRepo,
+  SyncLog,
+  SyncStatus,
+} from "@/types";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
@@ -138,4 +145,95 @@ export async function uploadChatAttachment(
     method: "POST",
     body: formData,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Connector API
+// ---------------------------------------------------------------------------
+
+export async function fetchConnectorCatalog(
+  category?: string,
+  search?: string
+): Promise<ConnectorCatalogItem[]> {
+  const params = new URLSearchParams();
+  if (category) params.set("category", category);
+  if (search) params.set("search", search);
+  const qs = params.toString();
+  return apiFetch<ConnectorCatalogItem[]>(
+    `/api/connectors/catalog${qs ? `?${qs}` : ""}`
+  );
+}
+
+export async function fetchConnectorInstances(
+  tenantId: number
+): Promise<ConnectorInstance[]> {
+  return apiFetch<ConnectorInstance[]>(
+    `/api/connectors/instances?tenant_id=${tenantId}`
+  );
+}
+
+export async function fetchConnectorInstance(
+  instanceId: number
+): Promise<ConnectorInstance> {
+  return apiFetch<ConnectorInstance>(
+    `/api/connectors/instances/${instanceId}`
+  );
+}
+
+export async function updateConnectorInstance(
+  instanceId: number,
+  payload: { repos?: string[]; source_types?: string[]; enabled?: boolean }
+): Promise<ConnectorInstance> {
+  return apiFetch<ConnectorInstance>(
+    `/api/connectors/instances/${instanceId}`,
+    { method: "PATCH", body: JSON.stringify(payload) }
+  );
+}
+
+export async function deleteConnectorInstance(
+  instanceId: number
+): Promise<void> {
+  return apiFetchNoContent(`/api/connectors/instances/${instanceId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function triggerConnectorSync(
+  instanceId: number
+): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(
+    `/api/connectors/instances/${instanceId}/sync`,
+    { method: "POST" }
+  );
+}
+
+export async function fetchSyncLogs(instanceId: number): Promise<SyncLog[]> {
+  return apiFetch<SyncLog[]>(
+    `/api/connectors/instances/${instanceId}/logs`
+  );
+}
+
+export async function fetchSyncStatus(instanceId: number): Promise<SyncStatus> {
+  return apiFetch<SyncStatus>(
+    `/api/connectors/instances/${instanceId}/status`
+  );
+}
+
+export async function fetchGitHubRepos(
+  instanceId: number
+): Promise<GitHubRepo[]> {
+  return apiFetch<GitHubRepo[]>(
+    `/api/connectors/instances/${instanceId}/repos`
+  );
+}
+
+export async function getGitHubOAuthUrl(
+  tenantId: number,
+  projectId?: number | null
+): Promise<{ authorize_url: string }> {
+  const params = new URLSearchParams({ tenant_id: String(tenantId) });
+  if (projectId != null) params.set("project_id", String(projectId));
+  return apiFetch<{ authorize_url: string }>(
+    `/api/connectors/oauth/github/authorize?${params.toString()}`
+  );
 }

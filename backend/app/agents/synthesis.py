@@ -63,6 +63,14 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_label = "previous_resolution"
         elif source_type == "source_code":
             evidence_label = "source_code"
+        elif source_type == "github_issue":
+            evidence_label = "github_issue"
+        elif source_type == "github_pr":
+            evidence_label = "github_pull_request"
+        elif source_type == "github_wiki":
+            evidence_label = "github_wiki"
+        elif source_type == "github_discussion":
+            evidence_label = "github_discussion"
         else:
             evidence_label = "knowledge_base"
 

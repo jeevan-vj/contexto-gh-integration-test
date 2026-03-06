@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText } from "lucide-react";
+import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 import { ChatHistory } from "@/components/layout/chat-history";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
@@ -87,6 +87,17 @@ export function Sidebar() {
           >
             <FileText size={18} />
             {!isCollapsed && <span>Documents</span>}
+          </Link>
+
+          <Link
+            href="/dashboard/connectors"
+            className={`flex items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
+              isCollapsed ? "justify-center" : "gap-3"
+            }`}
+            title="Connectors"
+          >
+            <Plug size={18} />
+            {!isCollapsed && <span>Connectors</span>}
           </Link>
 
           <button

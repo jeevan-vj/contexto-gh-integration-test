@@ -3,7 +3,16 @@ export type Project = { id: number; tenant_id: number; name: string };
 
 export type Citation = {
   source_name: string;
-  source_type: "document" | "video" | "email" | "resolved_chat" | "source_code";
+  source_type:
+    | "document"
+    | "video"
+    | "email"
+    | "resolved_chat"
+    | "source_code"
+    | "github_issue"
+    | "github_pr"
+    | "github_wiki"
+    | "github_discussion";
   snippet: string;
   source_url?: string | null;
   page?: number | null;
@@ -55,5 +64,63 @@ export interface ThreadState {
   parentMessage: ChatMessageWithThread | null;
   replies: ChatMessageWithThread[];
   isOpen: boolean;
+}
+
+// Connector types
+
+export interface ConnectorCatalogItem {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  auth_type: string;
+  supported_sources: string[];
+  is_featured: boolean;
+}
+
+export interface ConnectorInstance {
+  id: number;
+  tenant_id: number;
+  project_id: number | null;
+  connector_id: string;
+  display_name: string;
+  status: string;
+  config: Record<string, unknown>;
+  last_sync_at: string | null;
+  created_at: string;
+  updated_at: string;
+  error_message: string | null;
+}
+
+export interface SyncLog {
+  id: number;
+  connector_instance_id: number;
+  sync_type: string;
+  status: string;
+  items_synced: number;
+  status_message: string | null;
+  error_message: string | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface SyncStatus {
+  is_syncing: boolean;
+  sync_log_id: number | null;
+  status_message: string | null;
+  items_synced: number;
+  started_at: string | null;
+  elapsed_seconds: number | null;
+}
+
+export interface GitHubRepo {
+  full_name: string;
+  name: string;
+  description: string;
+  private: boolean;
+  html_url: string;
+  language: string | null;
+  updated_at: string;
 }
 

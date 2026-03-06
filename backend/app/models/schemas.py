@@ -76,7 +76,10 @@ class ChatRequest(BaseModel):
 
 class Citation(BaseModel):
     source_name: str
-    source_type: Literal["document", "video", "email", "resolved_chat", "source_code"]
+    source_type: Literal[
+        "document", "video", "email", "resolved_chat", "source_code",
+        "github_issue", "github_pr", "github_wiki", "github_discussion",
+    ]
     snippet: str
     source_url: str | None = None
     page: int | None = None
@@ -178,3 +181,72 @@ class GitIngestRequest(BaseModel):
     project_id: int
     repo_url: str = Field(min_length=1)
     repo_name: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Connector schemas
+# ---------------------------------------------------------------------------
+
+
+class ConnectorCatalogOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    icon: str
+    category: str
+    auth_type: str
+    supported_sources: list[str]
+    is_featured: bool
+
+
+class ConnectorInstanceOut(BaseModel):
+    id: int
+    tenant_id: int
+    project_id: int | None
+    connector_id: str
+    display_name: str
+    status: str
+    config: dict[str, Any]
+    last_sync_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    error_message: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorCreateRequest(BaseModel):
+    connector_id: str
+    tenant_id: int
+    project_id: int | None = None
+    access_token: str | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectorConfigUpdate(BaseModel):
+    repos: list[str] | None = None
+    source_types: list[str] | None = None
+    enabled: bool | None = None
+
+
+class SyncLogOut(BaseModel):
+    id: int
+    connector_instance_id: int
+    sync_type: str
+    status: str
+    items_synced: int
+    status_message: str | None = None
+    error_message: str | None = None
+    started_at: datetime
+    completed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SyncStatusOut(BaseModel):
+    is_syncing: bool
+    sync_log_id: int | None = None
+    status_message: str | None = None
+    items_synced: int = 0
+    started_at: datetime | None = None
+    elapsed_seconds: int | None = None

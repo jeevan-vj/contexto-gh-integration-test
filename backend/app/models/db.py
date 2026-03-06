@@ -71,6 +71,54 @@ class IngestionJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class ConnectorInstance(Base):
+    __tablename__ = "connector_instances"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    connector_id: Mapped[str] = mapped_column(String(64), index=True)
+    display_name: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    auth_data_encrypted: Mapped[str] = mapped_column(Text)
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    sync_cursor: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+
+    tenant: Mapped[Tenant] = relationship()
+    project: Mapped[Project | None] = relationship()
+
+    @property
+    def config(self) -> dict:
+        try:
+            return json.loads(self.config_json) if self.config_json else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @config.setter
+    def config(self, value: dict) -> None:
+        self.config_json = json.dumps(value) if value else "{}"
+
+
+class SyncLog(Base):
+    __tablename__ = "sync_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    connector_instance_id: Mapped[int] = mapped_column(ForeignKey("connector_instances.id", ondelete="CASCADE"), index=True)
+    sync_type: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32), default="running")
+    items_synced: Mapped[int] = mapped_column(Integer, default=0)
+    status_message: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    connector_instance: Mapped[ConnectorInstance] = relationship()
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
@@ -135,6 +183,7 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_chat_session_columns()
     _ensure_chat_message_columns()
+    _ensure_connector_tables()
 
 
 def _ensure_chat_session_columns() -> None:
@@ -157,6 +206,28 @@ def _ensure_chat_session_columns() -> None:
     with engine.begin() as conn:
         for statement in statements:
             conn.execute(text(statement))
+
+
+def _ensure_connector_tables() -> None:
+    """Ensure connector_instances and sync_logs tables exist with all columns."""
+    inspector = inspect(engine)
+    existing = inspector.get_table_names()
+
+    if "connector_instances" not in existing or "sync_logs" not in existing:
+        Base.metadata.create_all(bind=engine, tables=[
+            ConnectorInstance.__table__,
+            SyncLog.__table__,
+        ])
+
+    if "sync_logs" in existing:
+        columns = {c["name"] for c in inspector.get_columns("sync_logs")}
+        stmts: list[str] = []
+        if "status_message" not in columns:
+            stmts.append("ALTER TABLE sync_logs ADD COLUMN status_message VARCHAR(512)")
+        if stmts:
+            with engine.begin() as conn:
+                for s in stmts:
+                    conn.execute(text(s))
 
 
 def _ensure_chat_message_columns() -> None:

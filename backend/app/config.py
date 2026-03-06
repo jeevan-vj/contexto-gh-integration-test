@@ -38,6 +38,14 @@ class Settings(BaseSettings):
 
     backend_cors_origins_str: str = "http://localhost:3000"
 
+    # GitHub OAuth / Connector settings
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_webhook_secret: str = ""
+    connector_encryption_key: str = ""  # Fernet key – generate via: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    github_oauth_redirect_uri: str = "http://localhost:8000/api/connectors/oauth/callback"
+    frontend_base_url: str = "http://localhost:3000"
+
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev
 
