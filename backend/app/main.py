@@ -29,6 +29,7 @@ app.add_middleware(
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    _recover_stale_syncs()
     vector_size = ensure_collection()
     logger.info(
         "startup_complete",
@@ -38,6 +39,33 @@ def startup() -> None:
         rag_top_k=settings.rag_top_k,
         rag_allow_general_knowledge=settings.rag_allow_general_knowledge,
     )
+
+
+def _recover_stale_syncs() -> None:
+    """Mark any sync logs left 'running' from a previous process as interrupted."""
+    from datetime import datetime, UTC
+    from sqlalchemy import select, update
+    from app.models.db import SessionLocal, SyncLog
+
+    db = SessionLocal()
+    try:
+        stale = db.scalars(select(SyncLog).where(SyncLog.status == "running")).all()
+        if stale:
+            db.execute(
+                update(SyncLog)
+                .where(SyncLog.status == "running")
+                .values(
+                    status="interrupted",
+                    status_message="Server restarted during sync",
+                    completed_at=datetime.now(UTC),
+                )
+            )
+            db.commit()
+            logger.warning("recovered_stale_syncs", count=len(stale))
+    except Exception:
+        logger.warning("stale_sync_recovery_failed", exc_info=True)
+    finally:
+        db.close()
 
 
 @app.middleware("http")
