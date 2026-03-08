@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncGenerator
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.attachments import process_attachments
-from app.agents.graph import compile_graph
+from app.agents.graph import get_graph
 from app.api.deps import get_current_user, get_db
 from app.config import get_settings
 from app.logging import get_logger
@@ -141,9 +142,10 @@ def _save_messages_to_session(
     logger.info("messages_saved_to_session", session_id=session_id)
 
 
-async def _stream_solution(data: dict) -> AsyncGenerator[bytes, None]:
+async def _stream_solution(data: dict, *, node_timings: dict | None = None) -> AsyncGenerator[bytes, None]:
     answer = data.get("answer", "")
     citations = data.get("citations", [])
+    confidence = data.get("confidence", 0.0)
 
     safe_answer = redact_pii(answer)
     logger.info("streaming_started", answer_length=len(safe_answer), citation_count=len(citations))
@@ -158,7 +160,10 @@ async def _stream_solution(data: dict) -> AsyncGenerator[bytes, None]:
         payload = {"type": "citation", "payload": citation}
         yield f"data: {json.dumps(payload)}\n\n".encode("utf-8")
 
-    yield b'data: {"type":"done","payload":{}}\n\n'
+    done_payload: dict = {"confidence": confidence}
+    if node_timings:
+        done_payload["node_timings"] = node_timings
+    yield f"data: {json.dumps({'type': 'done', 'payload': done_payload})}\n\n".encode("utf-8")
     logger.info("streaming_complete", token_count=token_count, citation_count=len(citations))
 
 
@@ -233,14 +238,17 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
         )
         attachments_json_str = json.dumps([a.model_dump() for a in payload.attachments])
 
-    agent = compile_graph()
-    result = agent.invoke({
-        "message": payload.message,
-        "tenant_id": payload.tenant_id,
-        "project_id": payload.project_id,
-        "chat_history": chat_history,
-        "attachments": processed_attachments,
-    })
+    agent = get_graph()
+    result = await asyncio.to_thread(
+        agent.invoke,
+        {
+            "message": payload.message,
+            "tenant_id": payload.tenant_id,
+            "project_id": payload.project_id,
+            "chat_history": chat_history,
+            "attachments": processed_attachments,
+        },
+    )
 
     tenant_names = db.scalars(select(Tenant.name).where(~Tenant.id.in_(current_user["tenant_ids"]))).all()
     final_answer = result["final_answer"].get("answer", "")
@@ -265,4 +273,11 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
         citation_count=len(result["final_answer"].get("citations", [])),
     )
 
-    return StreamingResponse(_stream_solution(result["final_answer"]), media_type="text/event-stream")
+    node_timings = result.get("node_timings")
+    if node_timings:
+        logger.info("pipeline_timings", **node_timings)
+
+    return StreamingResponse(
+        _stream_solution(result["final_answer"], node_timings=node_timings),
+        media_type="text/event-stream",
+    )

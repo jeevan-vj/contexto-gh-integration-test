@@ -20,7 +20,7 @@ from app.mcp_server import (
 EMBED_PATCH = "app.mcp_server.get_embeddings"
 SEARCH_PATCH = "app.mcp_server.search_chunks"
 SCROLL_PATCH = "app.mcp_server.search_chunks_by_source"
-GRAPH_PATCH = "app.mcp_server.compile_graph"
+GRAPH_PATCH = "app.mcp_server.get_graph"
 DB_PATCH = "app.mcp_server.SessionLocal"
 SETTINGS_PATCH = "app.mcp_server.get_settings"
 

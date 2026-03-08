@@ -9,7 +9,7 @@ from app.models.db import Project, Tenant, User
 
 
 class TestChatEndpoint:
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_success(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -36,7 +36,7 @@ class TestChatEndpoint:
         content = response.content.decode("utf-8")
         assert "data:" in content
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_streams_tokens(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -88,7 +88,7 @@ class TestChatEndpoint:
         )
         assert response.status_code == 422
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_redacts_pii(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -109,7 +109,7 @@ class TestChatEndpoint:
         assert "john@example.com" not in content
         assert "[REDACTED]" in content
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_clarification_response(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -129,7 +129,7 @@ class TestChatEndpoint:
         content = response.content.decode("utf-8")
         assert "clarify" in content.lower()
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_done_event(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -149,7 +149,7 @@ class TestChatEndpoint:
         content = response.content.decode("utf-8")
         assert '"type":"done"' in content or '"type": "done"' in content
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_grounded_response_with_citations(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -186,7 +186,7 @@ class TestChatEndpoint:
         assert citation_data["payload"]["source_name"] == "guide.pdf"
         assert citation_data["payload"]["page"] == 5
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_insufficient_evidence_response(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         from app.agents.synthesis import INSUFFICIENT_EVIDENCE_RESPONSE
 
@@ -224,7 +224,7 @@ class TestChatEndpoint:
         citation_events = [e for e in events if '"type":"citation"' in e or '"type": "citation"' in e]
         assert len(citation_events) == 0
 
-    @patch("app.api.chat.compile_graph")
+    @patch("app.api.chat.get_graph")
     def test_chat_sse_event_sequence(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph

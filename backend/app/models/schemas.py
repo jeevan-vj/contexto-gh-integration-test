@@ -101,6 +101,7 @@ class SolutionCard(BaseModel):
     confidence: float
     citations: list[Citation]
     used_general_knowledge: bool = False
+    evidence_source_types: list[str] = Field(default_factory=list)
 
 
 class IngestionStatusOut(BaseModel):

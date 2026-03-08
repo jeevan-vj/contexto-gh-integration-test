@@ -29,10 +29,15 @@ export type Citation = {
   author?: string | null;
 };
 
+export type DonePayload = {
+  confidence?: number;
+  node_timings?: Record<string, number>;
+};
+
 export type StreamEvent =
   | { type: "token"; payload: { text: string } }
   | { type: "citation"; payload: Citation }
-  | { type: "done"; payload: Record<string, never> }
+  | { type: "done"; payload: DonePayload }
   | { type: "error"; payload: { message: string } };
 
 export type IngestionJob = {

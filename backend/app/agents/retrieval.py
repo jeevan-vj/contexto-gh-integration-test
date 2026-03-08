@@ -12,21 +12,21 @@ def _expand_query_with_context(message: str, chat_history: list[dict], settings)
     """Expand a vague follow-up query using conversation context."""
     if not chat_history:
         return message
-    
+
     vague_indicators = [
         len(message.split()) < 5,
         any(word in message.lower() for word in ["it", "they", "that", "this", "the data", "more", "list"]),
     ]
-    
+
     if not any(vague_indicators):
         return message
-    
-    recent_history = chat_history[-4:]  # Last 2 exchanges
+
+    recent_history = chat_history[-4:]
     history_text = "\n".join([
         f"{'User' if m.get('role') == 'user' else 'Assistant'}: {m.get('content', '')[:300]}"
         for m in recent_history
     ])
-    
+
     llm = get_chat_llm(settings, temperature=0)
     expansion_prompt = f"""Given this conversation history and a follow-up question, rewrite the question to be self-contained and specific for a knowledge base search.
 
@@ -59,6 +59,15 @@ def _merge_and_dedupe_chunks(chunks_list: list[list[dict]]) -> list[dict]:
     return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
 
 
+def _needs_expansion(chunks: list[dict], settings) -> bool:
+    """Quality gate: decide whether initial retrieval is strong enough or needs expansion."""
+    if len(chunks) < settings.rag_expansion_min_chunks:
+        return True
+    if chunks and chunks[0]["score"] < settings.rag_expansion_score_threshold:
+        return True
+    return False
+
+
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     chat_history = state.get("chat_history", [])
@@ -70,8 +79,6 @@ def retrieval_node(state: AgentState) -> AgentState:
     )
 
     original_query = state["message"]
-    expanded_query = _expand_query_with_context(original_query, chat_history, settings)
-
     embeddings = get_embeddings(settings)
     original_vector = embeddings.embed_query(original_query)
 
@@ -82,15 +89,19 @@ def retrieval_node(state: AgentState) -> AgentState:
     )
 
     all_chunk_lists = [original_chunks]
+    expansion_used = False
 
-    if expanded_query != original_query:
-        expanded_vector = embeddings.embed_query(expanded_query)
-        expanded_chunks = search_chunks(
-            query_vector=expanded_vector,
-            tenant_id=state["tenant_id"],
-            project_id=state.get("project_id"),
-        )
-        all_chunk_lists.append(expanded_chunks)
+    if _needs_expansion(original_chunks, settings):
+        expanded_query = _expand_query_with_context(original_query, chat_history, settings)
+        if expanded_query != original_query:
+            expanded_vector = embeddings.embed_query(expanded_query)
+            expanded_chunks = search_chunks(
+                query_vector=expanded_vector,
+                tenant_id=state["tenant_id"],
+                project_id=state.get("project_id"),
+            )
+            all_chunk_lists.append(expanded_chunks)
+            expansion_used = True
 
     merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)
     final_chunks = merged_chunks[: settings.rag_top_k]
@@ -104,6 +115,7 @@ def retrieval_node(state: AgentState) -> AgentState:
         chunk_count=len(final_chunks),
         top_score=top_score,
         insufficient_evidence=state["insufficient_evidence"],
-        search_query=expanded_query[:50],
+        search_query=original_query[:50],
+        expansion_used=expansion_used,
     )
     return state

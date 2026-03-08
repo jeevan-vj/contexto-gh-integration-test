@@ -8,7 +8,7 @@ import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { ChatInput } from "@/components/chat/chat-input";
 import { ThreadPanel } from "@/components/chat/thread-panel";
-import { useChatStream } from "@/hooks/use-chat-stream";
+import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
@@ -30,7 +30,7 @@ export function ChatInterface() {
   const [resolving, setResolving] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [uploading, setUploading] = useState(false);
-  const { answer, citations, loading, error, chatHistory, sendMessage, clearHistory, loadHistory } = useChatStream();
+  const { answer, citations, loading, error, chatHistory, confidence, sendMessage, clearHistory, loadHistory } = useChatStream();
   const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -231,6 +231,31 @@ export function ChatInterface() {
                       message={msg as ChatMessageWithThread} 
                       onReplyClick={handleReplyClick} 
                     />
+                    {msg.role === "assistant" && msg.citations && msg.citations.length > 0 && (
+                      <div className="ml-12 mt-2 mb-4">
+                        <div className="mb-2 flex items-center gap-3 text-xs font-semibold uppercase text-sidebar-text-muted">
+                          <span>Sources</span>
+                          {msg.confidence != null && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium normal-case ${
+                                msg.confidence >= 0.8
+                                  ? "bg-green-600/20 text-green-400"
+                                  : msg.confidence >= 0.5
+                                    ? "bg-yellow-600/20 text-yellow-400"
+                                    : "bg-red-600/20 text-red-400"
+                              }`}
+                            >
+                              {Math.round(msg.confidence * 100)}% confidence
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                          {msg.citations.map((citation, idx) => (
+                            <CitationCard key={`hist-${i}-${citation.source_name}-${idx}`} citation={citation} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
 
@@ -266,8 +291,21 @@ export function ChatInterface() {
 
                       {citations.length > 0 && (
                         <div className="mt-4">
-                          <div className="mb-2 text-xs font-semibold uppercase text-sidebar-text-muted">
-                            Sources
+                          <div className="mb-2 flex items-center gap-3 text-xs font-semibold uppercase text-sidebar-text-muted">
+                            <span>Sources</span>
+                            {confidence != null && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium normal-case ${
+                                  confidence >= 0.8
+                                    ? "bg-green-600/20 text-green-400"
+                                    : confidence >= 0.5
+                                      ? "bg-yellow-600/20 text-yellow-400"
+                                      : "bg-red-600/20 text-red-400"
+                                }`}
+                              >
+                                {Math.round(confidence * 100)}% confidence
+                              </span>
+                            )}
                           </div>
                           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
                             {citations.map((citation, idx) => (

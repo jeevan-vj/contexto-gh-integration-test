@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from mcp.server.fastmcp import FastMCP
 
-from app.agents.graph import compile_graph
+from app.agents.graph import get_graph
 from app.config import get_settings
 from app.llm import get_embeddings
 from app.logging import get_logger
@@ -127,7 +127,7 @@ async def ask_contexto(
         return "Error: query must not be empty."
 
     try:
-        graph = compile_graph()
+        graph = get_graph()
         result = await asyncio.to_thread(
             graph.invoke,
             {

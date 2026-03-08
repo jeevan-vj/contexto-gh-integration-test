@@ -50,11 +50,21 @@ class Settings(BaseSettings):
     auth_disabled: bool = False  # Set to True to disable auth for local dev
 
     # Strict RAG configuration
-    rag_score_threshold: float = 0.35  # Minimum similarity score for retrieved chunks
-    rag_top_k: int = 8  # Maximum chunks to retrieve
-    rag_max_citations: int = 5  # Maximum citations in response
-    rag_allow_general_knowledge: bool = False  # Allow LLM to use general knowledge
-    rag_require_citation_for_claims: bool = True  # Require citations for factual claims
+    rag_score_threshold: float = 0.35
+    rag_top_k: int = 8
+    rag_max_citations: int = 5
+    rag_allow_general_knowledge: bool = False
+    rag_require_citation_for_claims: bool = True
+
+    # Quality-gate retrieval: only expand query when initial results are weak
+    rag_expansion_score_threshold: float = 0.6
+    rag_expansion_min_chunks: int = 2
+
+    # Token budget for synthesis prompt (~4 chars per token)
+    rag_max_prompt_chars: int = 30000
+
+    # Citation claim-check retry
+    rag_synthesis_max_retries: int = 1
 
     @computed_field
     @property

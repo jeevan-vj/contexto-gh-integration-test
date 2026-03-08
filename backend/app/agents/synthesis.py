@@ -1,6 +1,8 @@
 import json
 import re
 
+from pydantic import BaseModel, Field, ValidationError
+
 from app.agents.state import AgentState
 from app.config import Settings, get_settings
 from app.llm import get_chat_llm
@@ -13,6 +15,39 @@ INSUFFICIENT_EVIDENCE_RESPONSE = (
     "I don't have enough information in the knowledge base to answer this question. "
     "Please try rephrasing your question or contact support for further assistance."
 )
+
+
+class SynthesisOutput(BaseModel):
+    answer: str
+    confidence: float = Field(ge=0.0, le=1.0, default=0.5)
+    citation_ids: list[str] = Field(default_factory=list)
+    has_sufficient_evidence: bool = True
+    clarification_question: str | None = None
+
+
+_CHARS_PER_TOKEN = 4
+
+
+def _estimate_tokens(text: str) -> int:
+    return len(text) // _CHARS_PER_TOKEN
+
+
+def _truncate_evidence(evidence: list[dict], budget_chars: int) -> list[dict]:
+    total = 0
+    kept: list[dict] = []
+    for item in evidence:
+        item_str = json.dumps(item)
+        if total + len(item_str) > budget_chars:
+            break
+        total += len(item_str)
+        kept.append(item)
+    return kept
+
+
+def _truncate_history(history_text: str, budget_chars: int) -> str:
+    if len(history_text) <= budget_chars:
+        return history_text
+    return history_text[:budget_chars] + "\n... [history truncated]"
 
 
 def _clean_answer_text(text: str) -> str:
@@ -310,6 +345,140 @@ def _build_attachment_section(attachments: list[dict]) -> str:
     return "\n\nATTACHED FILES (provided by the user for additional context):\n" + "\n".join(text_parts) + "\n"
 
 
+def _invoke_llm(llm, prompt: str, attachments: list[dict], settings) -> str:
+    """Invoke the LLM and return raw content string."""
+    image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
+    if image_attachments and settings.llm_provider == "openai":
+        from langchain_core.messages import HumanMessage
+
+        message_content: list[dict] = [{"type": "text", "text": prompt}]
+        for img in image_attachments:
+            ct = img.get("content_type", "image/png")
+            message_content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{ct};base64,{img['base64_data']}"},
+            })
+        response = llm.invoke([HumanMessage(content=message_content)])
+    else:
+        response = llm.invoke(prompt)
+    return response.content if isinstance(response.content, str) else str(response.content)
+
+
+def _parse_synthesis_response(content: str, evidence: list[dict], settings) -> SynthesisOutput:
+    """Parse LLM response into validated SynthesisOutput, with fallback."""
+    try:
+        raw = _extract_json(content)
+        if isinstance(raw, dict):
+            raw["answer"] = _clean_answer_text(str(raw.get("answer", "")))
+            if not raw.get("clarification_question"):
+                raw["clarification_question"] = _extract_clarification_question(content)
+            return SynthesisOutput(**raw)
+    except (json.JSONDecodeError, AttributeError, ValidationError) as e:
+        logger.warning("synthesis_json_parse_failed", error=str(e), content_preview=content[:200])
+
+    raw_text = content.strip()
+    cleaned_text = _clean_answer_text(raw_text)
+    clarification_q = _extract_clarification_question(raw_text)
+    looks_insufficient = _looks_like_insufficient_evidence(raw_text)
+
+    component_files, component_citation_ids = _collect_component_file_candidates(evidence)
+    if looks_insufficient:
+        answer_parts: list[str] = []
+        if cleaned_text:
+            answer_parts.append(cleaned_text)
+        if component_files:
+            answer_parts.append(
+                "**Closest match from repo evidence:**\n"
+                + "\n".join(f"• `{path}`" for path in component_files)
+            )
+        return SynthesisOutput(
+            answer="\n\n".join(part for part in answer_parts if part).strip() or INSUFFICIENT_EVIDENCE_RESPONSE,
+            confidence=0.45 if component_files else 0.2,
+            citation_ids=component_citation_ids or [c["id"] for c in evidence[:settings.rag_max_citations]],
+            has_sufficient_evidence=bool(component_files),
+            clarification_question=clarification_q,
+        )
+
+    has_real_answer = len(cleaned_text) > 50 and not cleaned_text.lower().startswith("i don't")
+    if has_real_answer:
+        logger.info("synthesis_using_raw_llm_output", length=len(cleaned_text))
+        return SynthesisOutput(
+            answer=cleaned_text,
+            confidence=0.6,
+            citation_ids=[c["id"] for c in evidence[:settings.rag_max_citations]],
+            has_sufficient_evidence=True,
+            clarification_question=clarification_q,
+        )
+
+    return SynthesisOutput(
+        answer=INSUFFICIENT_EVIDENCE_RESPONSE,
+        confidence=0.0,
+        citation_ids=[],
+        has_sufficient_evidence=False,
+        clarification_question=clarification_q,
+    )
+
+
+def _build_synthesis_prompt(
+    question: str,
+    evidence: list[dict],
+    history_section: str,
+    attachment_section: str,
+    grounding_instruction: str,
+    attachment_instruction: str,
+    *,
+    strict_retry: bool = False,
+) -> str:
+    retry_addendum = ""
+    if strict_retry:
+        retry_addendum = """
+IMPORTANT — RETRY WITH STRICTER GROUNDING:
+Your previous answer had factual claims without valid citation_ids. This time you MUST:
+1. ONLY make claims directly supported by evidence items.
+2. Include the exact "id" of the evidence used for each claim in "citation_ids".
+3. If you cannot ground a claim, omit it.
+"""
+
+    return f"""You are a technical support assistant. Answer the user's question using ONLY the knowledge base evidence provided.
+{history_section}CURRENT QUESTION: {question}
+
+EVIDENCE FROM KNOWLEDGE BASE (each has an "id" field):
+{json.dumps(evidence, indent=2)}
+{attachment_section}{grounding_instruction}{attachment_instruction}{retry_addendum}
+INSTRUCTIONS:
+- If this appears to be a follow-up question, use the conversation history to understand what the user is referring to
+- Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
+- If the user asks to "list" or "show more" about something discussed earlier, provide that information
+- Reference evidence by returning the "id" values in the "citation_ids" array
+- If the question is ambiguous or could mean multiple things, set "clarification_question" to a smart follow-up question that helps narrow it down
+- You can BOTH answer what you know AND ask for clarification in the same response
+- Never mention internal fields like has_sufficient_evidence, citation_ids, or JSON instructions in the user-facing answer text
+
+ANSWER FORMATTING:
+- Use bullet points (•) when listing multiple items
+- Put each issue/point on its own line using \\n
+- Include issue codes (e.g., PG-001, OMS-002) at the start when available
+- Use **bold** for section headings
+- Prefix KB-sourced content with [KB]
+- Prefix past resolved-ticket memory with [Previous Resolution]
+
+SOURCE CODE REFERENCES:
+- When evidence includes source_code items, reference the exact file_path and line range
+- If you identify a bug or improvement, show a "SUGGESTED FIX" with the corrected code
+- Format code locations as: **File:** `<file_path>` (lines <start_line>-<end_line>)
+
+GITHUB REFERENCES:
+- When evidence includes github_issue, github_pr, github_wiki, or github_discussion items, include the repo name and item number
+- Format issues as: [GitHub Issue] repo#number: description
+- Format PRs as: [GitHub PR] repo#number: description (state: open/merged/closed)
+- Include the source_url as a direct GitHub link when referencing specific items
+
+OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
+{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true, "clarification_question": null}}
+
+Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification."""
+
+
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
     llm = get_chat_llm(settings, temperature=0.1)
@@ -336,9 +505,16 @@ def synthesis_node(state: AgentState) -> AgentState:
 
     evidence, chunk_lookup = _build_evidence_with_ids(chunks)
 
+    budget = settings.rag_max_prompt_chars
+    history_budget = budget // 5
+    evidence_budget = budget - history_budget
+
+    evidence = _truncate_evidence(evidence, evidence_budget)
+
     history_section = ""
     if chat_history:
         formatted_history = _format_chat_history(chat_history)
+        formatted_history = _truncate_history(formatted_history, history_budget)
         history_section = f"""
 CONVERSATION HISTORY (for context - the user may be asking a follow-up question):
 {formatted_history}
@@ -376,137 +552,66 @@ ATTACHMENT HANDLING:
 - For images: describe what you see and answer the user's question about the image
 """
 
-    prompt = f"""You are a technical support assistant. Answer the user's question using ONLY the knowledge base evidence provided.
-{history_section}CURRENT QUESTION: {state['message']}
+    prompt = _build_synthesis_prompt(
+        question=state["message"],
+        evidence=evidence,
+        history_section=history_section,
+        attachment_section=attachment_section,
+        grounding_instruction=grounding_instruction,
+        attachment_instruction=attachment_instruction,
+    )
 
-EVIDENCE FROM KNOWLEDGE BASE (each has an "id" field):
-{json.dumps(evidence, indent=2)}
-{attachment_section}{grounding_instruction}{attachment_instruction}
-INSTRUCTIONS:
-- If this appears to be a follow-up question, use the conversation history to understand what the user is referring to
-- Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
-- If the user asks to "list" or "show more" about something discussed earlier, provide that information
-- Reference evidence by returning the "id" values in the "citation_ids" array
-- If the question is ambiguous or could mean multiple things, set "clarification_question" to a smart follow-up question that helps narrow it down. Examples:
-  - "components" could mean React components, system components, or npm packages — ask which
-  - "issues" could mean GitHub issues, known bugs, or open problems — ask which
-  - "what's in the repo" is vague — ask if they want the tech stack, file structure, README summary, or open issues
-- You can BOTH answer what you know AND ask for clarification in the same response
-- Never mention internal fields like has_sufficient_evidence, citation_ids, or JSON instructions in the user-facing answer text
+    content = _invoke_llm(llm, prompt, attachments, settings)
+    parsed = _parse_synthesis_response(content, evidence, settings)
 
-ANSWER FORMATTING:
-- Use bullet points (•) when listing multiple items
-- Put each issue/point on its own line using \\n
-- Include issue codes (e.g., PG-001, OMS-002) at the start when available
-- Use **bold** for section headings
-- Prefix KB-sourced content with [KB]
-- Prefix past resolved-ticket memory with [Previous Resolution]
+    logger.info(
+        "synthesis_llm_response",
+        citation_id_count=len(parsed.citation_ids),
+        confidence=parsed.confidence,
+        has_sufficient_evidence=parsed.has_sufficient_evidence,
+    )
 
-SOURCE CODE REFERENCES:
-- When evidence includes source_code items, reference the exact file_path and line range
-- If you identify a bug or improvement, show a "SUGGESTED FIX" with the corrected code
-- Format code locations as: **File:** `<file_path>` (lines <start_line>-<end_line>)
-- Include a brief before/after showing what to change
+    valid_citation_ids = [cid for cid in parsed.citation_ids if cid in chunk_lookup]
+    answer_looks_factual = parsed.has_sufficient_evidence and len(parsed.answer) > 50
+    needs_retry = (
+        settings.rag_require_citation_for_claims
+        and answer_looks_factual
+        and not valid_citation_ids
+        and chunks
+        and settings.rag_synthesis_max_retries > 0
+        and not has_attachments
+    )
 
-GITHUB REFERENCES:
-- When evidence includes github_issue, github_pr, github_wiki, or github_discussion items, include the repo name and item number
-- Format issues as: [GitHub Issue] repo#number: description
-- Format PRs as: [GitHub PR] repo#number: description (state: open/merged/closed)
-- Format wiki pages as: [GitHub Wiki] repo/wiki/page-name
-- Include the source_url as a direct GitHub link when referencing specific items
-- For source_code from GitHub repos, include the repo name and file path
-- When listing technologies or dependencies, extract them from package.json, requirements.txt, Cargo.toml, etc.
-
-OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
-{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true, "clarification_question": null}}
-
-Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification."""
-
-    image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
-    if image_attachments and settings.llm_provider == "openai":
-        message_content: list[dict] = [{"type": "text", "text": prompt}]
-        for img in image_attachments:
-            ct = img.get("content_type", "image/png")
-            message_content.append({
-                "type": "image_url",
-                "image_url": {"url": f"data:{ct};base64,{img['base64_data']}"},
-            })
-        from langchain_core.messages import HumanMessage
-        response = llm.invoke([HumanMessage(content=message_content)])
-    else:
-        response = llm.invoke(prompt)
-    content = response.content if isinstance(response.content, str) else str(response.content)
-
-    try:
-        parsed = _extract_json(content)
-        if isinstance(parsed, dict):
-            parsed["answer"] = _clean_answer_text(str(parsed.get("answer", "")))
-            if not parsed.get("clarification_question"):
-                parsed["clarification_question"] = _extract_clarification_question(str(content))
-        logger.info(
-            "synthesis_llm_response",
-            citation_id_count=len(parsed.get("citation_ids", [])) if isinstance(parsed, dict) else 0,
-            confidence=parsed.get("confidence") if isinstance(parsed, dict) else None,
-            has_sufficient_evidence=parsed.get("has_sufficient_evidence", True),
+    if needs_retry:
+        logger.info("synthesis_citation_claim_check_retry")
+        retry_prompt = _build_synthesis_prompt(
+            question=state["message"],
+            evidence=evidence,
+            history_section=history_section,
+            attachment_section=attachment_section,
+            grounding_instruction=grounding_instruction,
+            attachment_instruction=attachment_instruction,
+            strict_retry=True,
         )
-    except (json.JSONDecodeError, AttributeError) as e:
-        logger.warning("synthesis_json_parse_failed", error=str(e), content_preview=content[:200])
-        raw_text = content.strip()
-        cleaned_text = _clean_answer_text(raw_text)
-        clarification_q = _extract_clarification_question(raw_text)
-        looks_insufficient = _looks_like_insufficient_evidence(raw_text)
+        retry_content = _invoke_llm(llm, retry_prompt, attachments, settings)
+        parsed = _parse_synthesis_response(retry_content, evidence, settings)
+        valid_citation_ids = [cid for cid in parsed.citation_ids if cid in chunk_lookup]
+        logger.info("synthesis_retry_result", citation_count=len(valid_citation_ids), confidence=parsed.confidence)
 
-        component_files, component_citation_ids = _collect_component_file_candidates(evidence)
-        if looks_insufficient:
-            answer_parts: list[str] = []
-            if cleaned_text:
-                answer_parts.append(cleaned_text)
-            if component_files:
-                answer_parts.append(
-                    "**Closest match from repo evidence:**\n"
-                    + "\n".join(f"• `{path}`" for path in component_files)
-                )
-            parsed = {
-                "answer": "\n\n".join(part for part in answer_parts if part).strip() or INSUFFICIENT_EVIDENCE_RESPONSE,
-                "confidence": 0.45 if component_files else 0.2,
-                "citation_ids": component_citation_ids or [c["id"] for c in evidence[:settings.rag_max_citations]],
-                "has_sufficient_evidence": bool(component_files),
-                "clarification_question": clarification_q,
-            }
-        else:
-            has_real_answer = len(cleaned_text) > 50 and not cleaned_text.lower().startswith("i don't")
-            if has_real_answer:
-                logger.info("synthesis_using_raw_llm_output", length=len(cleaned_text))
-                parsed = {
-                    "answer": cleaned_text,
-                    "confidence": 0.6,
-                    "citation_ids": [c["id"] for c in evidence[:settings.rag_max_citations]],
-                    "has_sufficient_evidence": True,
-                    "clarification_question": clarification_q,
-                }
-            else:
-                parsed = {
-                    "answer": INSUFFICIENT_EVIDENCE_RESPONSE,
-                    "confidence": 0.0,
-                    "citation_ids": [],
-                    "has_sufficient_evidence": False,
-                    "clarification_question": clarification_q,
-                }
+    clarification_q = _clean_clarification_question(parsed.clarification_question)
 
-    clarification_q = _clean_clarification_question(parsed.get("clarification_question"))
-
-    has_sufficient = parsed.get("has_sufficient_evidence", True)
+    has_sufficient = parsed.has_sufficient_evidence
     if not has_sufficient and settings.rag_require_citation_for_claims and not has_attachments:
         logger.info("synthesis_llm_reported_insufficient_evidence", has_clarification=bool(clarification_q))
         if clarification_q:
-            answer_text = _clean_answer_text(str(parsed.get("answer", "")))
+            answer_text = _clean_answer_text(parsed.answer)
             if answer_text:
                 answer_text += f"\n\n**Need more details?** {clarification_q}"
             else:
                 answer_text = clarification_q
             state["final_answer"] = {
                 "answer": answer_text,
-                "confidence": parsed.get("confidence", 0.3),
+                "confidence": parsed.confidence,
                 "citations": [],
                 "used_general_knowledge": False,
             }
@@ -514,9 +619,7 @@ Note: Set "clarification_question" to a helpful follow-up question string when t
             state["final_answer"] = _make_insufficient_evidence_response()
         return state
 
-    citation_ids = parsed.get("citation_ids", [])
-    if not isinstance(citation_ids, list):
-        citation_ids = []
+    citation_ids = parsed.citation_ids if isinstance(parsed.citation_ids, list) else []
 
     citations = _build_citations_from_ids(
         citation_ids,
@@ -532,22 +635,25 @@ Note: Set "clarification_question" to a helpful follow-up question string when t
             settings.rag_max_citations,
         )
 
-    answer_text = parsed.get("answer", INSUFFICIENT_EVIDENCE_RESPONSE)
-    answer_text = _clean_answer_text(str(answer_text))
+    answer_text = _clean_answer_text(parsed.answer) or INSUFFICIENT_EVIDENCE_RESPONSE
     if clarification_q and answer_text:
         answer_text += f"\n\n**Would you like more detail?** {clarification_q}"
 
+    evidence_source_types = list({e.get("source_type", "document") for e in evidence})
+
     final_answer = {
         "answer": answer_text,
-        "confidence": parsed.get("confidence", 0.5),
+        "confidence": parsed.confidence,
         "citations": citations,
         "used_general_knowledge": False,
+        "evidence_source_types": evidence_source_types,
     }
 
     logger.info(
         "synthesis_complete",
         citation_count=len(citations),
         confidence=final_answer["confidence"],
+        evidence_source_types=evidence_source_types,
     )
 
     state["final_answer"] = final_answer

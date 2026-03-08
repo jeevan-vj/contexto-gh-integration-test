@@ -4,12 +4,14 @@ import { useState } from "react";
 
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
-import type { ChatAttachment, Citation, StreamEvent } from "@/types";
+import type { ChatAttachment, Citation, DonePayload, StreamEvent } from "@/types";
 
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   attachments?: ChatAttachment[];
+  citations?: Citation[];
+  confidence?: number | null;
 };
 
 type SendMessageArgs = {
@@ -28,6 +30,7 @@ type StreamState = {
   error: string;
   chatHistory: ChatMessage[];
   sessionId: number | null;
+  confidence: number | null;
   sendMessage: (args: SendMessageArgs) => Promise<void>;
   sendThreadReply: (args: SendMessageArgs) => Promise<void>;
   clearHistory: () => void;
@@ -42,6 +45,7 @@ export function useChatStream(): StreamState {
   const [error, setError] = useState("");
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
+  const [confidence, setConfidence] = useState<number | null>(null);
 
   function clearHistory() {
     setChatHistory([]);
@@ -60,6 +64,7 @@ export function useChatStream(): StreamState {
     setError("");
     setAnswer("");
     setCitations([]);
+    setConfidence(null);
 
     const userMessage: ChatMessage = { role: "user", content: args.message, attachments: args.attachments };
     const activeSessionId = args.sessionId ?? sessionId;
@@ -120,19 +125,33 @@ export function useChatStream(): StreamState {
               setAnswer((prev) => prev + event.payload.text);
             } else if (event.type === "citation") {
               setCitations((prev) => [...prev, event.payload]);
+            } else if (event.type === "done") {
+              const doneData = event.payload as DonePayload;
+              if (doneData.confidence != null) {
+                setConfidence(doneData.confidence);
+              }
             }
           } catch {
           }
         }
       }
       
-      // After streaming completes, add both user and assistant messages to history
-      // and clear the streaming answer to prevent duplicate display
+      // After streaming completes, commit messages to history with citations preserved
       if (fullAnswer) {
-        const assistantMessage: ChatMessage = { role: "assistant", content: fullAnswer.trim() };
-        setChatHistory((prev) => [...prev, userMessage, assistantMessage]);
+        setCitations((currentCitations) => {
+          setConfidence((currentConfidence) => {
+            const assistantMessage: ChatMessage = {
+              role: "assistant",
+              content: fullAnswer.trim(),
+              citations: currentCitations.length > 0 ? [...currentCitations] : undefined,
+              confidence: currentConfidence,
+            };
+            setChatHistory((prev) => [...prev, userMessage, assistantMessage]);
+            return null;
+          });
+          return [];
+        });
         setAnswer("");
-        setCitations([]);
       } else {
         setChatHistory((prev) => [...prev, userMessage]);
       }
@@ -154,6 +173,7 @@ export function useChatStream(): StreamState {
     error, 
     chatHistory, 
     sessionId,
+    confidence,
     sendMessage, 
     sendThreadReply,
     clearHistory,
