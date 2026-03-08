@@ -22,6 +22,11 @@ export type Citation = {
   start_line?: number | null;
   end_line?: number | null;
   language?: string | null;
+  repo?: string | null;
+  issue_number?: number | null;
+  pr_number?: number | null;
+  state?: string | null;
+  author?: string | null;
 };
 
 export type StreamEvent =

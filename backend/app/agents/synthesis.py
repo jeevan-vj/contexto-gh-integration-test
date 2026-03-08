@@ -15,6 +15,128 @@ INSUFFICIENT_EVIDENCE_RESPONSE = (
 )
 
 
+def _clean_answer_text(text: str) -> str:
+    """Remove internal/meta lines when model drifts from expected JSON answer style."""
+    if not text:
+        return ""
+
+    blocked_prefixes = [
+        "citation ids:",
+        "citation id:",
+        "confidence:",
+        "has sufficient evidence:",
+        "clarification question:",
+        "here's my attempt at answering your question",
+        "here is my attempt at answering your question",
+    ]
+
+    cleaned_lines: list[str] = []
+    for line in text.splitlines():
+        normalized = re.sub(r"[*`_#>\-\s]+", "", line.lower().strip())
+        lower = line.lower().strip()
+        if not lower:
+            cleaned_lines.append(line)
+            continue
+
+        if (
+            "has_sufficient_evidence" in lower
+            or "citation_ids" in lower
+            or "return only this json" in lower
+            or ("set" in lower and "has_sufficient_evidence" in lower)
+        ):
+            continue
+        if any(normalized.startswith(prefix.replace(" ", "")) for prefix in blocked_prefixes):
+            continue
+        cleaned_lines.append(line)
+
+    # Remove duplicated adjacent lines and trim noisy trailing punctuation artifacts.
+    deduped: list[str] = []
+    for line in cleaned_lines:
+        if deduped and deduped[-1].strip() == line.strip() and line.strip():
+            continue
+        deduped.append(line)
+
+    text_out = "\n".join(deduped).strip()
+    text_out = re.sub(r"\n{3,}", "\n\n", text_out)
+    return text_out.strip()
+
+
+def _extract_clarification_question(text: str) -> str | None:
+    if not text:
+        return None
+
+    quoted = re.search(r"[\"“”]([^\"“”?]+\?)", text, re.IGNORECASE)
+    if quoted:
+        candidate = quoted.group(1).strip()
+        if "attempt at answering" not in candidate.lower():
+            return candidate
+
+    line_match = re.search(r"(?:clarification question|follow-up question)\s*:\s*(.+?\?)", text, re.IGNORECASE | re.DOTALL)
+    if line_match:
+        candidate = line_match.group(1).strip().strip("\"'“”")
+        if "attempt at answering" not in candidate.lower():
+            return candidate
+
+    return None
+
+
+def _looks_like_insufficient_evidence(text: str) -> bool:
+    lower = text.lower()
+    return any(
+        phrase in lower
+        for phrase in [
+            "no specific information",
+            "not enough information",
+            "insufficient evidence",
+            "cannot determine from the provided evidence",
+            "don't have enough information",
+        ]
+    )
+
+
+def _clean_clarification_question(question: str | None) -> str | None:
+    if not question:
+        return None
+    q = question.strip().strip("\"'` ")
+    q = re.sub(r"\s+", " ", q)
+    lower = q.lower()
+    if "attempt at answering" in lower or "citation" in lower or "confidence" in lower:
+        return None
+    if "has sufficient evidence" in lower or "has_sufficient_evidence" in lower:
+        return None
+    if not q.endswith("?"):
+        return None
+    if len(q) < 12:
+        return None
+    return q
+
+
+def _collect_component_file_candidates(evidence: list[dict], limit: int = 6) -> tuple[list[str], list[str]]:
+    """Collect likely UI component file paths from source_code evidence."""
+    file_paths: list[str] = []
+    citation_ids: list[str] = []
+    seen: set[str] = set()
+
+    for item in evidence:
+        if item.get("source_type") != "source_code":
+            continue
+        file_path = str(item.get("file_path") or "").strip()
+        if not file_path:
+            continue
+        path_lower = file_path.lower()
+        if not any(token in path_lower for token in ["/components/", ".tsx", ".jsx", "home", "index."]):
+            continue
+        if file_path in seen:
+            continue
+        seen.add(file_path)
+        file_paths.append(file_path)
+        citation_ids.append(str(item.get("id", "")))
+        if len(file_paths) >= limit:
+            break
+
+    return file_paths, citation_ids
+
+
 def _extract_json(text: str) -> dict:
     """Extract JSON from LLM response, handling markdown code blocks and preamble text."""
     json_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
@@ -92,6 +214,17 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_item["start_line"] = payload.get("start_line") or meta.get("start_line")
             evidence_item["end_line"] = payload.get("end_line") or meta.get("end_line")
             evidence_item["language"] = payload.get("language") or meta.get("language")
+            evidence_item["repo"] = meta.get("repo")
+            evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
+
+        if source_type.startswith("github_"):
+            meta = payload.get("metadata", {})
+            evidence_item["repo"] = meta.get("repo")
+            evidence_item["issue_number"] = meta.get("issue_number")
+            evidence_item["pr_number"] = meta.get("pr_number")
+            evidence_item["state"] = meta.get("state")
+            evidence_item["labels"] = meta.get("labels")
+            evidence_item["author"] = meta.get("author")
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
 
         evidence.append(evidence_item)
@@ -132,6 +265,15 @@ def _build_citations_from_ids(
             citation["start_line"] = chunk.get("start_line")
             citation["end_line"] = chunk.get("end_line")
             citation["language"] = chunk.get("language")
+            citation["repo"] = chunk.get("repo")
+
+        if str(chunk.get("source_type", "")).startswith("github_"):
+            citation["repo"] = chunk.get("repo")
+            citation["issue_number"] = chunk.get("issue_number")
+            citation["pr_number"] = chunk.get("pr_number")
+            citation["state"] = chunk.get("state")
+            citation["author"] = chunk.get("author")
+
         citations.append(citation)
 
         if len(citations) >= max_citations:
@@ -245,6 +387,12 @@ INSTRUCTIONS:
 - Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
 - If the user asks to "list" or "show more" about something discussed earlier, provide that information
 - Reference evidence by returning the "id" values in the "citation_ids" array
+- If the question is ambiguous or could mean multiple things, set "clarification_question" to a smart follow-up question that helps narrow it down. Examples:
+  - "components" could mean React components, system components, or npm packages — ask which
+  - "issues" could mean GitHub issues, known bugs, or open problems — ask which
+  - "what's in the repo" is vague — ask if they want the tech stack, file structure, README summary, or open issues
+- You can BOTH answer what you know AND ask for clarification in the same response
+- Never mention internal fields like has_sufficient_evidence, citation_ids, or JSON instructions in the user-facing answer text
 
 ANSWER FORMATTING:
 - Use bullet points (•) when listing multiple items
@@ -260,8 +408,19 @@ SOURCE CODE REFERENCES:
 - Format code locations as: **File:** `<file_path>` (lines <start_line>-<end_line>)
 - Include a brief before/after showing what to change
 
+GITHUB REFERENCES:
+- When evidence includes github_issue, github_pr, github_wiki, or github_discussion items, include the repo name and item number
+- Format issues as: [GitHub Issue] repo#number: description
+- Format PRs as: [GitHub PR] repo#number: description (state: open/merged/closed)
+- Format wiki pages as: [GitHub Wiki] repo/wiki/page-name
+- Include the source_url as a direct GitHub link when referencing specific items
+- For source_code from GitHub repos, include the repo name and file path
+- When listing technologies or dependencies, extract them from package.json, requirements.txt, Cargo.toml, etc.
+
 OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
-{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true}}"""
+{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true, "clarification_question": null}}
+
+Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification."""
 
     image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
     if image_attachments and settings.llm_provider == "openai":
@@ -280,6 +439,10 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
 
     try:
         parsed = _extract_json(content)
+        if isinstance(parsed, dict):
+            parsed["answer"] = _clean_answer_text(str(parsed.get("answer", "")))
+            if not parsed.get("clarification_question"):
+                parsed["clarification_question"] = _extract_clarification_question(str(content))
         logger.info(
             "synthesis_llm_response",
             citation_id_count=len(parsed.get("citation_ids", [])) if isinstance(parsed, dict) else 0,
@@ -288,17 +451,67 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
         )
     except (json.JSONDecodeError, AttributeError) as e:
         logger.warning("synthesis_json_parse_failed", error=str(e), content_preview=content[:200])
-        parsed = {
-            "answer": INSUFFICIENT_EVIDENCE_RESPONSE,
-            "confidence": 0.0,
-            "citation_ids": [],
-            "has_sufficient_evidence": False,
-        }
+        raw_text = content.strip()
+        cleaned_text = _clean_answer_text(raw_text)
+        clarification_q = _extract_clarification_question(raw_text)
+        looks_insufficient = _looks_like_insufficient_evidence(raw_text)
+
+        component_files, component_citation_ids = _collect_component_file_candidates(evidence)
+        if looks_insufficient:
+            answer_parts: list[str] = []
+            if cleaned_text:
+                answer_parts.append(cleaned_text)
+            if component_files:
+                answer_parts.append(
+                    "**Closest match from repo evidence:**\n"
+                    + "\n".join(f"• `{path}`" for path in component_files)
+                )
+            parsed = {
+                "answer": "\n\n".join(part for part in answer_parts if part).strip() or INSUFFICIENT_EVIDENCE_RESPONSE,
+                "confidence": 0.45 if component_files else 0.2,
+                "citation_ids": component_citation_ids or [c["id"] for c in evidence[:settings.rag_max_citations]],
+                "has_sufficient_evidence": bool(component_files),
+                "clarification_question": clarification_q,
+            }
+        else:
+            has_real_answer = len(cleaned_text) > 50 and not cleaned_text.lower().startswith("i don't")
+            if has_real_answer:
+                logger.info("synthesis_using_raw_llm_output", length=len(cleaned_text))
+                parsed = {
+                    "answer": cleaned_text,
+                    "confidence": 0.6,
+                    "citation_ids": [c["id"] for c in evidence[:settings.rag_max_citations]],
+                    "has_sufficient_evidence": True,
+                    "clarification_question": clarification_q,
+                }
+            else:
+                parsed = {
+                    "answer": INSUFFICIENT_EVIDENCE_RESPONSE,
+                    "confidence": 0.0,
+                    "citation_ids": [],
+                    "has_sufficient_evidence": False,
+                    "clarification_question": clarification_q,
+                }
+
+    clarification_q = _clean_clarification_question(parsed.get("clarification_question"))
 
     has_sufficient = parsed.get("has_sufficient_evidence", True)
     if not has_sufficient and settings.rag_require_citation_for_claims and not has_attachments:
-        logger.info("synthesis_llm_reported_insufficient_evidence")
-        state["final_answer"] = _make_insufficient_evidence_response()
+        logger.info("synthesis_llm_reported_insufficient_evidence", has_clarification=bool(clarification_q))
+        if clarification_q:
+            answer_text = _clean_answer_text(str(parsed.get("answer", "")))
+            if answer_text:
+                answer_text += f"\n\n**Need more details?** {clarification_q}"
+            else:
+                answer_text = clarification_q
+            state["final_answer"] = {
+                "answer": answer_text,
+                "confidence": parsed.get("confidence", 0.3),
+                "citations": [],
+                "used_general_knowledge": False,
+            }
+        else:
+            state["final_answer"] = _make_insufficient_evidence_response()
         return state
 
     citation_ids = parsed.get("citation_ids", [])
@@ -319,8 +532,13 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
             settings.rag_max_citations,
         )
 
+    answer_text = parsed.get("answer", INSUFFICIENT_EVIDENCE_RESPONSE)
+    answer_text = _clean_answer_text(str(answer_text))
+    if clarification_q and answer_text:
+        answer_text += f"\n\n**Would you like more detail?** {clarification_q}"
+
     final_answer = {
-        "answer": parsed.get("answer", INSUFFICIENT_EVIDENCE_RESPONSE),
+        "answer": answer_text,
         "confidence": parsed.get("confidence", 0.5),
         "citations": citations,
         "used_general_knowledge": False,

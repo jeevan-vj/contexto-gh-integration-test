@@ -89,6 +89,11 @@ class Citation(BaseModel):
     start_line: int | None = None
     end_line: int | None = None
     language: str | None = None
+    repo: str | None = None
+    issue_number: int | None = None
+    pr_number: int | None = None
+    state: str | None = None
+    author: str | None = None
 
 
 class SolutionCard(BaseModel):
