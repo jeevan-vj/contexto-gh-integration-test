@@ -37,6 +37,13 @@ class PipelineMetrics:
     # Source diversity
     evidence_source_types: list[str] = field(default_factory=list)
 
+    # Hybrid search / re-ranking
+    hybrid_search_used: bool = False
+    rerank_used: bool = False
+    rerank_provider: str | None = None
+    pre_rerank_top_score: float | None = None
+    post_rerank_top_score: float | None = None
+
     # Error tracking
     error_node: str | None = None
 
@@ -67,6 +74,9 @@ class PipelineMetrics:
             retried=self.retried,
             error_node=self.error_node,
             evidence_source_types=self.evidence_source_types,
+            hybrid_search_used=self.hybrid_search_used,
+            rerank_used=self.rerank_used,
+            rerank_provider=self.rerank_provider,
         )
 
 
@@ -87,6 +97,8 @@ def extract_metrics(result: dict) -> PipelineMetrics:
     m.has_sufficient_evidence = final.get("used_general_knowledge") is False and m.confidence > 0
     m.evidence_source_types = final.get("evidence_source_types", [])
 
+    m.hybrid_search_used = result.get("hybrid_search_used", False)
+    m.rerank_used = result.get("rerank_used", False)
     m.error_node = result.get("error_node")
 
     return m

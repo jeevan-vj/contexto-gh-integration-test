@@ -3,7 +3,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.agents.gatekeeper import gatekeeper_node
-from app.agents.graph import _clarify_node, _route_after_gatekeeper, compile_graph
+from app.agents.graph import _clarify_node, _route_after_gatekeeper, _route_after_rerank, compile_graph
+from app.agents.rerank import rerank_node
 from app.agents.retrieval import retrieval_node, _merge_and_dedupe_chunks
 from app.agents.state import AgentState
 from app.agents.synthesis import (
@@ -96,6 +97,10 @@ class TestRetrievalNode:
     def test_respects_top_k_from_config(self, mock_get_embeddings, mock_search, mock_get_settings):
         mock_settings = MagicMock()
         mock_settings.rag_top_k = 5
+        mock_settings.rag_hybrid_search_enabled = False
+        mock_settings.rag_reranker_enabled = False
+        mock_settings.rag_expansion_min_chunks = 2
+        mock_settings.rag_expansion_score_threshold = 0.6
         mock_get_settings.return_value = mock_settings
 
         mock_embeddings_instance = MagicMock()
@@ -274,6 +279,9 @@ class TestSynthesisNode:
         mock_settings.rag_max_citations = 2
         mock_settings.rag_allow_general_knowledge = False
         mock_settings.rag_require_citation_for_claims = True
+        mock_settings.rag_max_prompt_chars = 30000
+        mock_settings.rag_synthesis_max_retries = 1
+        mock_settings.llm_provider = "openai"
         mock_get_settings.return_value = mock_settings
 
         mock_llm = MagicMock()
@@ -369,6 +377,60 @@ class TestClarifyNode:
         result = _clarify_node(state)
 
         assert "clarify" in result["final_answer"]["answer"].lower()
+
+
+class TestRerankNode:
+    @patch("app.agents.rerank.get_settings")
+    def test_passthrough_when_disabled(self, mock_settings):
+        mock_settings.return_value = MagicMock(rag_reranker_enabled=False)
+        chunks = [
+            {"id": "1", "score": 0.9, "payload": {"chunk_text": "A"}},
+            {"id": "2", "score": 0.8, "payload": {"chunk_text": "B"}},
+        ]
+        state: AgentState = {"message": "test", "tenant_id": 1, "retrieved_chunks": chunks}
+        result = rerank_node(state)
+        assert result["retrieved_chunks"] == chunks
+        assert result["rerank_used"] is False
+
+    @patch("app.agents.rerank.get_settings")
+    def test_passthrough_when_no_chunks(self, mock_settings):
+        mock_settings.return_value = MagicMock(rag_reranker_enabled=True)
+        state: AgentState = {"message": "test", "tenant_id": 1, "retrieved_chunks": []}
+        result = rerank_node(state)
+        assert result["retrieved_chunks"] == []
+        assert result["rerank_used"] is False
+
+    @patch("app.agents.rerank.rerank_chunks")
+    @patch("app.agents.rerank.get_settings")
+    def test_reranks_and_trims(self, mock_settings, mock_rerank):
+        mock_settings.return_value = MagicMock(
+            rag_reranker_enabled=True,
+            rag_reranker_provider="flashrank",
+            rag_rerank_top_k=2,
+        )
+        input_chunks = [
+            {"id": "1", "score": 0.9, "payload": {"chunk_text": "A"}},
+            {"id": "2", "score": 0.8, "payload": {"chunk_text": "B"}},
+            {"id": "3", "score": 0.7, "payload": {"chunk_text": "C"}},
+        ]
+        mock_rerank.return_value = [
+            {"id": "2", "score": 0.8, "payload": {"chunk_text": "B"}, "rerank_score": 0.95},
+            {"id": "1", "score": 0.9, "payload": {"chunk_text": "A"}, "rerank_score": 0.82},
+        ]
+        state: AgentState = {"message": "test", "tenant_id": 1, "retrieved_chunks": input_chunks}
+        result = rerank_node(state)
+
+        assert result["rerank_used"] is True
+        assert len(result["retrieved_chunks"]) == 2
+        assert result["retrieved_chunks"][0]["id"] == "2"
+
+    def test_route_after_rerank_to_synthesis(self):
+        state: AgentState = {"message": "test", "tenant_id": 1}
+        assert _route_after_rerank(state) == "synthesis"
+
+    def test_route_after_rerank_error(self):
+        state: AgentState = {"message": "test", "tenant_id": 1, "error_node": "rerank"}
+        assert _route_after_rerank(state) == "end_on_error"
 
 
 class TestCompiledGraph:

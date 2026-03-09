@@ -19,11 +19,17 @@ def upsert_chunks(*, tenant_id: int, project_id: int, source_type: str, source_n
     embeddings_model = get_embeddings(settings)
 
     texts = [item["text"] for item in chunks]
-    vectors = embeddings_model.embed_documents(texts)
+    dense_vectors = embeddings_model.embed_documents(texts)
+
+    hybrid = settings.rag_hybrid_search_enabled
+    sparse_vectors = None
+    if hybrid:
+        from app.vectordb.sparse import embed_sparse
+        sparse_vectors = embed_sparse(texts)
 
     points: list[qm.PointStruct] = []
     now = int(datetime.now(UTC).timestamp())
-    for chunk, vector in zip(chunks, vectors, strict=True):
+    for i, chunk in enumerate(chunks):
         meta = chunk.get("metadata", {})
         payload = {
             "tenant_id": str(tenant_id),
@@ -42,6 +48,15 @@ def upsert_chunks(*, tenant_id: int, project_id: int, source_type: str, source_n
             "created_at": now,
             "metadata": meta,
         }
+
+        if hybrid:
+            vector = {
+                "dense": dense_vectors[i],
+                "sparse": sparse_vectors[i],
+            }
+        else:
+            vector = dense_vectors[i]
+
         points.append(qm.PointStruct(id=str(uuid.uuid4()), vector=vector, payload=payload))
 
     client = get_qdrant_client()

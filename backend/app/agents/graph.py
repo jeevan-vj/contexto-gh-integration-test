@@ -3,6 +3,7 @@ import time
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.gatekeeper import gatekeeper_node
+from app.agents.rerank import rerank_node
 from app.agents.retrieval import retrieval_node
 from app.agents.state import AgentState
 from app.agents.synthesis import synthesis_node
@@ -58,6 +59,12 @@ def _route_after_gatekeeper(state: AgentState) -> str:
 def _route_after_retrieve(state: AgentState) -> str:
     if state.get("error_node"):
         return "end_on_error"
+    return "rerank"
+
+
+def _route_after_rerank(state: AgentState) -> str:
+    if state.get("error_node"):
+        return "end_on_error"
     return "synthesis"
 
 
@@ -79,6 +86,7 @@ def compile_graph():
     graph = StateGraph(AgentState)
     graph.add_node("gatekeeper", _safe_node("gatekeeper", gatekeeper_node))
     graph.add_node("retrieve", _safe_node("retrieve", retrieval_node))
+    graph.add_node("rerank", _safe_node("rerank", rerank_node))
     graph.add_node("synthesis", _safe_node("synthesis", synthesis_node))
     graph.add_node("clarify", _clarify_node)
     graph.add_node("end_on_error", _noop_end)
@@ -92,6 +100,11 @@ def compile_graph():
     graph.add_conditional_edges(
         "retrieve",
         _route_after_retrieve,
+        {"rerank": "rerank", "end_on_error": "end_on_error"},
+    )
+    graph.add_conditional_edges(
+        "rerank",
+        _route_after_rerank,
         {"synthesis": "synthesis", "end_on_error": "end_on_error"},
     )
     graph.add_edge("clarify", END)

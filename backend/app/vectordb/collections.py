@@ -44,6 +44,24 @@ def get_embedding_dimension() -> int:
     return len(sample_vector)
 
 
+def _extract_dense_vector_size(collection_info, hybrid: bool) -> int | None:
+    """Read the dense vector dimension from an existing collection."""
+    vectors = collection_info.config.params.vectors
+    if hybrid:
+        if isinstance(vectors, dict):
+            dense_vec = vectors.get("dense")
+            if dense_vec:
+                return dense_vec.size
+        return None
+    if isinstance(vectors, qm.VectorParams):
+        return vectors.size
+    if isinstance(vectors, dict):
+        default_vec = vectors.get("")
+        if default_vec:
+            return default_vec.size
+    return None
+
+
 def ensure_collection(vector_size: int | None = None) -> int:
     """Ensure Qdrant collection exists with correct vector dimension.
     
@@ -65,16 +83,11 @@ def ensure_collection(vector_size: int | None = None) -> int:
 
     collections = [c.name for c in client.get_collections().collections]
 
+    hybrid = settings.rag_hybrid_search_enabled
+
     if settings.qdrant_collection in collections:
         collection_info = client.get_collection(settings.qdrant_collection)
-        existing_size = None
-
-        if isinstance(collection_info.config.params.vectors, qm.VectorParams):
-            existing_size = collection_info.config.params.vectors.size
-        elif isinstance(collection_info.config.params.vectors, dict):
-            default_vec = collection_info.config.params.vectors.get("")
-            if default_vec:
-                existing_size = default_vec.size
+        existing_size = _extract_dense_vector_size(collection_info, hybrid)
 
         if existing_size and existing_size != vector_size:
             raise EmbeddingDimensionMismatchError(
@@ -83,20 +96,46 @@ def ensure_collection(vector_size: int | None = None) -> int:
                 f"Delete the collection or switch to a compatible embedding model."
             )
 
+        if hybrid:
+            has_sparse = bool(collection_info.config.params.sparse_vectors)
+            has_named_dense = (
+                isinstance(collection_info.config.params.vectors, dict)
+                and "dense" in collection_info.config.params.vectors
+            )
+            if not has_named_dense or not has_sparse:
+                raise EmbeddingDimensionMismatchError(
+                    f"Hybrid search is enabled but collection '{settings.qdrant_collection}' "
+                    f"lacks named 'dense'/'sparse' vectors. "
+                    f"Run 'python scripts/migrate_hybrid.py' to migrate, then restart."
+                )
+
         logger.info(
             "collection_exists_validated",
             collection=settings.qdrant_collection,
             vector_size=existing_size,
+            hybrid=hybrid,
         )
     else:
-        client.create_collection(
-            collection_name=settings.qdrant_collection,
-            vectors_config=qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
-        )
+        if hybrid:
+            client.create_collection(
+                collection_name=settings.qdrant_collection,
+                vectors_config={
+                    "dense": qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
+                },
+                sparse_vectors_config={
+                    "sparse": qm.SparseVectorParams(modifier=qm.Modifier.IDF),
+                },
+            )
+        else:
+            client.create_collection(
+                collection_name=settings.qdrant_collection,
+                vectors_config=qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
+            )
         logger.info(
             "collection_created",
             collection=settings.qdrant_collection,
             vector_size=vector_size,
+            hybrid=hybrid,
         )
 
     for field_name in ["tenant_id", "project_id", "source_type", "source_name", "file_path", "created_at"]:

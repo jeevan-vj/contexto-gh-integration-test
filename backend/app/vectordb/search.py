@@ -17,6 +17,7 @@ def search_chunks(
     project_id: int | None = None,
     limit: int | None = None,
     score_threshold: float | None = None,
+    sparse_vector: qm.SparseVector | None = None,
 ) -> list[dict]:
     settings = get_settings()
     client = get_qdrant_client()
@@ -30,15 +31,42 @@ def search_chunks(
     if project_id is not None:
         must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
 
+    query_filter = qm.Filter(must=must_conditions)
+    hybrid = settings.rag_hybrid_search_enabled and sparse_vector is not None
+
     started_at = time.perf_counter()
-    result = client.query_points(
-        collection_name=settings.qdrant_collection,
-        query=query_vector,
-        query_filter=qm.Filter(must=must_conditions),
-        limit=limit,
-        score_threshold=score_threshold,
-        with_payload=True,
-    )
+
+    if hybrid:
+        result = client.query_points(
+            collection_name=settings.qdrant_collection,
+            prefetch=[
+                qm.Prefetch(
+                    query=sparse_vector,
+                    using="sparse",
+                    limit=settings.rag_sparse_prefetch_limit,
+                    filter=query_filter,
+                ),
+                qm.Prefetch(
+                    query=query_vector,
+                    using="dense",
+                    limit=settings.rag_dense_prefetch_limit,
+                    filter=query_filter,
+                ),
+            ],
+            query=qm.FusionQuery(fusion=qm.Fusion.RRF),
+            limit=limit,
+            with_payload=True,
+        )
+    else:
+        result = client.query_points(
+            collection_name=settings.qdrant_collection,
+            query=query_vector,
+            query_filter=query_filter,
+            limit=limit,
+            score_threshold=score_threshold,
+            with_payload=True,
+        )
+
     elapsed_ms = int((time.perf_counter() - started_at) * 1000)
 
     items = [{"score": point.score, "id": str(point.id), "payload": point.payload or {}} for point in result.points]
@@ -51,6 +79,7 @@ def search_chunks(
         result_count=len(items),
         top_score=items[0]["score"] if items else None,
         latency_ms=elapsed_ms,
+        hybrid=hybrid,
     )
     return items
 

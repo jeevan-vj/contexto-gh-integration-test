@@ -152,6 +152,9 @@ class TestSynthesisNodeWithCode:
         settings.rag_allow_general_knowledge = False
         settings.rag_require_citation_for_claims = True
         settings.rag_max_citations = 5
+        settings.rag_max_prompt_chars = 30000
+        settings.rag_synthesis_max_retries = 1
+        settings.llm_provider = "openai"
         mock_settings.return_value = settings
 
         mock_response = MagicMock()

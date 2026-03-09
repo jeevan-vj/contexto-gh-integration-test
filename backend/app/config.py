@@ -66,6 +66,19 @@ class Settings(BaseSettings):
     # Citation claim-check retry
     rag_synthesis_max_retries: int = 1
 
+    # Hybrid search (dense + sparse BM25 via Qdrant)
+    rag_hybrid_search_enabled: bool = False
+    rag_sparse_model: str = "Qdrant/bm25"
+    rag_dense_prefetch_limit: int = 20
+    rag_sparse_prefetch_limit: int = 20
+
+    # Re-ranking
+    rag_reranker_enabled: bool = False
+    rag_reranker_provider: str = "flashrank"  # "cohere" or "flashrank"
+    cohere_api_key: str = ""
+    rag_rerank_top_k: int = 8
+    rag_rerank_candidate_multiplier: int = 3
+
     @computed_field
     @property
     def backend_cors_origins(self) -> list[str]:

@@ -19,3 +19,5 @@ class AgentState(TypedDict, total=False):
     final_answer: dict[str, Any]
     node_timings: dict[str, float]
     error_node: str | None
+    hybrid_search_used: bool
+    rerank_used: bool

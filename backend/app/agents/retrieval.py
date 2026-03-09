@@ -68,24 +68,41 @@ def _needs_expansion(chunks: list[dict], settings) -> bool:
     return False
 
 
+def _make_sparse_query_vector(query: str, settings):
+    """Generate sparse query vector when hybrid search is enabled, or return None."""
+    if not settings.rag_hybrid_search_enabled:
+        return None
+    from app.vectordb.sparse import embed_sparse_query
+    return embed_sparse_query(query)
+
+
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     chat_history = state.get("chat_history", [])
+    hybrid = settings.rag_hybrid_search_enabled
     logger.info(
         "retrieval_started",
         tenant_id=state["tenant_id"],
         project_id=state.get("project_id"),
         history_length=len(chat_history),
+        hybrid=hybrid,
     )
 
     original_query = state["message"]
     embeddings = get_embeddings(settings)
     original_vector = embeddings.embed_query(original_query)
+    original_sparse = _make_sparse_query_vector(original_query, settings)
+
+    retrieval_limit = settings.rag_top_k
+    if settings.rag_reranker_enabled:
+        retrieval_limit = settings.rag_rerank_top_k * settings.rag_rerank_candidate_multiplier
 
     original_chunks = search_chunks(
         query_vector=original_vector,
         tenant_id=state["tenant_id"],
         project_id=state.get("project_id"),
+        sparse_vector=original_sparse,
+        limit=retrieval_limit,
     )
 
     all_chunk_lists = [original_chunks]
@@ -95,19 +112,23 @@ def retrieval_node(state: AgentState) -> AgentState:
         expanded_query = _expand_query_with_context(original_query, chat_history, settings)
         if expanded_query != original_query:
             expanded_vector = embeddings.embed_query(expanded_query)
+            expanded_sparse = _make_sparse_query_vector(expanded_query, settings)
             expanded_chunks = search_chunks(
                 query_vector=expanded_vector,
                 tenant_id=state["tenant_id"],
                 project_id=state.get("project_id"),
+                sparse_vector=expanded_sparse,
+                limit=retrieval_limit,
             )
             all_chunk_lists.append(expanded_chunks)
             expansion_used = True
 
     merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)
-    final_chunks = merged_chunks[: settings.rag_top_k]
+    final_chunks = merged_chunks[:retrieval_limit]
 
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0
+    state["hybrid_search_used"] = hybrid
 
     top_score = final_chunks[0]["score"] if final_chunks else None
     logger.info(
@@ -117,5 +138,6 @@ def retrieval_node(state: AgentState) -> AgentState:
         insufficient_evidence=state["insufficient_evidence"],
         search_query=original_query[:50],
         expansion_used=expansion_used,
+        hybrid=hybrid,
     )
     return state
