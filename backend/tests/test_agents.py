@@ -138,7 +138,7 @@ class TestRetrievalNode:
 
 
 class TestSynthesisNode:
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_synthesizes_answer_from_chunks_with_citation_ids(self, mock_get_chat):
         mock_llm = MagicMock()
         mock_get_chat.return_value = mock_llm
@@ -161,7 +161,7 @@ class TestSynthesisNode:
         assert len(result["final_answer"]["citations"]) == 1
         assert result["final_answer"]["citations"][0]["source_name"] == "guide.pdf"
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_handles_non_json_response_returns_insufficient(self, mock_get_chat):
         mock_llm = MagicMock()
         mock_get_chat.return_value = mock_llm
@@ -179,7 +179,7 @@ class TestSynthesisNode:
         assert INSUFFICIENT_EVIDENCE_RESPONSE in result["final_answer"]["answer"]
         assert result["final_answer"]["confidence"] == 0.0
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_rejects_unknown_citation_ids(self, mock_get_chat):
         mock_llm = MagicMock()
         mock_get_chat.return_value = mock_llm
@@ -199,7 +199,7 @@ class TestSynthesisNode:
         assert len(result["final_answer"]["citations"]) == 1
         assert result["final_answer"]["citations"][0]["source_name"] == "doc.pdf"
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_returns_insufficient_evidence_when_llm_reports_insufficient(self, mock_get_chat):
         mock_llm = MagicMock()
         mock_get_chat.return_value = mock_llm
@@ -240,7 +240,7 @@ class TestSynthesisNode:
         assert INSUFFICIENT_EVIDENCE_RESPONSE in result["final_answer"]["answer"]
         assert result["final_answer"]["confidence"] == 0.0
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_extracts_video_timestamps_in_citations(self, mock_get_chat):
         mock_llm = MagicMock()
         mock_get_chat.return_value = mock_llm
@@ -273,7 +273,7 @@ class TestSynthesisNode:
         assert result["final_answer"]["citations"][0]["end_time"] == 120.0
 
     @patch("app.agents.synthesis.get_settings")
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_caps_citations_to_max(self, mock_get_chat, mock_get_settings):
         mock_settings = MagicMock()
         mock_settings.rag_max_citations = 2
@@ -438,7 +438,7 @@ class TestCompiledGraph:
         graph = compile_graph()
         assert graph is not None
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
     def test_full_flow_valid_query(self, mock_get_embeddings, mock_search, mock_get_chat):

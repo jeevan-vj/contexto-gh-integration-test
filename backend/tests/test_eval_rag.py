@@ -127,7 +127,7 @@ class TestExtractMetrics:
 
 
 class TestEvalGroundedness:
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
     def test_grounded_answer_with_citations(self, mock_embeddings, mock_search, mock_get_chat):
@@ -170,7 +170,7 @@ class TestEvalGroundedness:
 
 
 class TestEvalCitationPrecision:
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
     def test_hallucinated_citation_ids_rejected(self, mock_embeddings, mock_search, mock_get_chat):
@@ -193,7 +193,7 @@ class TestEvalCitationPrecision:
         assert "doc0.pdf" in citation_sources
         assert len(citations) <= 2
 
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
     def test_mixed_source_types_in_evidence(self, mock_embeddings, mock_search, mock_get_chat):

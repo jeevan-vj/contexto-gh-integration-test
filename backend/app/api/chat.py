@@ -15,6 +15,7 @@ from app.agents.attachments import process_attachments
 from app.agents.graph import get_graph
 from app.api.deps import get_current_user, get_db
 from app.config import get_settings
+from app.llm.factory import get_available_chat_models
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, Tenant
 from app.models.schemas import ChatAttachmentOut, ChatRequest
@@ -24,6 +25,15 @@ from app.security.tenant import enforce_tenant_access
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = get_logger(__name__)
+
+
+@router.get("/llm/models")
+async def list_llm_models(current_user: dict = Depends(get_current_user)) -> list[dict]:
+    """Return available chat LLM models based on configured credentials."""
+    settings = get_settings()
+    models = get_available_chat_models(settings)
+    return models
+
 
 ALLOWED_EXTENSIONS = {
     # Images
@@ -247,6 +257,7 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
             "project_id": payload.project_id,
             "chat_history": chat_history,
             "attachments": processed_attachments,
+            "model_id": payload.model_id,
         },
     )
 

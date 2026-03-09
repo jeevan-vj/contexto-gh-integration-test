@@ -72,6 +72,7 @@ class ChatRequest(BaseModel):
     parent_message_id: int | None = None
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     attachments: list[ChatAttachmentRef] = Field(default_factory=list, max_length=5)
+    model_id: str | None = None
 
 
 class Citation(BaseModel):

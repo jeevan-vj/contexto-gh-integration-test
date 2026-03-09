@@ -470,7 +470,7 @@ class TestMetricsHybridRerank:
 # ---------------------------------------------------------------------------
 
 class TestGraphWithRerank:
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
     def test_graph_includes_rerank_node(self, mock_embed_fn, mock_search, mock_chat):

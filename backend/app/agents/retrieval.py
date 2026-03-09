@@ -1,6 +1,7 @@
 from app.agents.state import AgentState
 from app.config import get_settings
-from app.llm import get_chat_llm, get_embeddings
+from app.llm import get_embeddings
+from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
 from app.vectordb.search import search_chunks
 
@@ -8,7 +9,7 @@ from app.vectordb.search import search_chunks
 logger = get_logger(__name__)
 
 
-def _expand_query_with_context(message: str, chat_history: list[dict], settings) -> str:
+def _expand_query_with_context(message: str, chat_history: list[dict], settings, model_id: str | None = None) -> str:
     """Expand a vague follow-up query using conversation context."""
     if not chat_history:
         return message
@@ -27,7 +28,7 @@ def _expand_query_with_context(message: str, chat_history: list[dict], settings)
         for m in recent_history
     ])
 
-    llm = get_chat_llm(settings, temperature=0)
+    llm = get_chat_llm_for_request(model_id, settings, temperature=0)
     expansion_prompt = f"""Given this conversation history and a follow-up question, rewrite the question to be self-contained and specific for a knowledge base search.
 
 CONVERSATION HISTORY:
@@ -109,7 +110,7 @@ def retrieval_node(state: AgentState) -> AgentState:
     expansion_used = False
 
     if _needs_expansion(original_chunks, settings):
-        expanded_query = _expand_query_with_context(original_query, chat_history, settings)
+        expanded_query = _expand_query_with_context(original_query, chat_history, settings, state.get("model_id"))
         if expanded_query != original_query:
             expanded_vector = embeddings.embed_query(expanded_query)
             expanded_sparse = _make_sparse_query_vector(expanded_query, settings)

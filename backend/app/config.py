@@ -7,20 +7,53 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # LLM provider selection: "openai" or "ollama"
+    # LLM provider: "openai", "ollama", "anthropic", "azure_openai", "bedrock", "gemini", "groq", "generic_openai"
     llm_provider: str = "openai"
     embedding_provider: str = "openai"
 
-    # OpenAI settings
+    # OpenAI
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_whisper_model: str = "whisper-1"
 
-    # Ollama settings (local LLM)
+    # Ollama (local)
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "llama3"
     ollama_embedding_model: str = "nomic-embed-text"
+
+    # Anthropic
+    anthropic_api_key: str = ""
+    anthropic_chat_model: str = "claude-sonnet-4-20250514"
+
+    # Azure OpenAI
+    azure_openai_api_key: str = ""
+    azure_openai_endpoint: str = ""
+    azure_openai_api_version: str = "2024-12-01-preview"
+    azure_openai_chat_deployment: str = ""
+    azure_openai_embedding_deployment: str = ""
+    azure_openai_embedding_model: str = "text-embedding-3-small"
+
+    # AWS Bedrock
+    aws_bedrock_region: str = "us-east-1"
+    aws_bedrock_chat_model: str = "anthropic.claude-sonnet-4-20250514-v1:0"
+    aws_bedrock_embedding_model: str = "amazon.titan-embed-text-v2:0"
+    aws_bedrock_profile: str = ""
+
+    # Google Gemini
+    google_api_key: str = ""
+    gemini_chat_model: str = "gemini-2.0-flash"
+    gemini_embedding_model: str = "models/text-embedding-004"
+
+    # Groq (chat only, no embeddings)
+    groq_api_key: str = ""
+    groq_chat_model: str = "llama-3.3-70b-versatile"
+
+    # Generic OpenAI-compatible (LiteLLM, vLLM, Together, Fireworks, etc.)
+    generic_openai_base_url: str = ""
+    generic_openai_api_key: str = ""
+    generic_openai_chat_model: str = ""
+    generic_openai_embedding_model: str = ""
 
     jwt_secret_key: str = "change_me"
     jwt_algorithm: str = "HS256"

@@ -146,7 +146,7 @@ class TestBuildCitationsFromIds:
 
 class TestSynthesisNodeWithCode:
     @patch("app.agents.synthesis.get_settings")
-    @patch("app.agents.synthesis.get_chat_llm")
+    @patch("app.agents.synthesis.get_chat_llm_for_request")
     def test_synthesis_includes_code_citations(self, mock_llm_factory, mock_settings, source_code_chunks):
         settings = MagicMock()
         settings.rag_allow_general_knowledge = False

@@ -9,12 +9,31 @@ from app.vectordb.client import get_qdrant_client
 logger = get_logger(__name__)
 
 KNOWN_EMBEDDING_DIMENSIONS: dict[str, int] = {
+    # OpenAI / Azure OpenAI
     "text-embedding-3-small": 1536,
     "text-embedding-3-large": 3072,
     "text-embedding-ada-002": 1536,
+    # Ollama
     "nomic-embed-text": 768,
     "mxbai-embed-large": 1024,
     "all-minilm": 384,
+    # AWS Bedrock
+    "amazon.titan-embed-text-v2:0": 1024,
+    "amazon.titan-embed-text-v1": 1536,
+    "cohere.embed-english-v3": 1024,
+    "cohere.embed-multilingual-v3": 1024,
+    # Google Gemini
+    "models/text-embedding-004": 768,
+    "models/embedding-001": 768,
+}
+
+_EMBEDDING_MODEL_FIELD: dict[str, str] = {
+    "openai": "openai_embedding_model",
+    "ollama": "ollama_embedding_model",
+    "azure_openai": "azure_openai_embedding_model",
+    "bedrock": "aws_bedrock_embedding_model",
+    "gemini": "gemini_embedding_model",
+    "generic_openai": "generic_openai_embedding_model",
 }
 
 
@@ -22,14 +41,19 @@ class EmbeddingDimensionMismatchError(Exception):
     """Raised when collection vector size doesn't match embedding model dimension."""
 
 
+def _get_embedding_model_name() -> str:
+    """Resolve the embedding model name from config regardless of provider."""
+    settings = get_settings()
+    field = _EMBEDDING_MODEL_FIELD.get(settings.embedding_provider.lower())
+    if field:
+        return getattr(settings, field, "unknown")
+    return "unknown"
+
+
 def get_embedding_dimension() -> int:
     """Get the vector dimension for the active embedding model."""
     settings = get_settings()
-
-    if settings.embedding_provider.lower() == "openai":
-        model = settings.openai_embedding_model
-    else:
-        model = settings.ollama_embedding_model
+    model = _get_embedding_model_name()
 
     if model in KNOWN_EMBEDDING_DIMENSIONS:
         return KNOWN_EMBEDDING_DIMENSIONS[model]

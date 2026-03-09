@@ -12,6 +12,7 @@ class AgentState(TypedDict, total=False):
     project_id: int | None
     chat_history: list[ChatMessage]
     attachments: list[dict[str, Any]]
+    model_id: str | None
     needs_clarification: bool
     clarification: str
     retrieved_chunks: list[dict[str, Any]]

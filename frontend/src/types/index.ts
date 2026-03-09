@@ -1,6 +1,14 @@
 export type Tenant = { id: number; name: string };
 export type Project = { id: number; tenant_id: number; name: string };
 
+export type ModelOption = {
+  id: string;
+  provider: string;
+  model: string;
+  label: string;
+  is_default: boolean;
+};
+
 export type Citation = {
   source_name: string;
   source_type:

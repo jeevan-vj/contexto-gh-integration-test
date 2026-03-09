@@ -8,11 +8,13 @@ import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { ChatInput } from "@/components/chat/chat-input";
 import { ThreadPanel } from "@/components/chat/thread-panel";
+import { ModelPicker } from "@/components/chat/model-picker";
 import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
-import { uploadChatAttachment } from "@/lib/api-client";
+import { useModelContext } from "@/hooks/use-model-context";
+import { uploadChatAttachment, fetchLLMModels } from "@/lib/api-client";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
 
 interface AttachedFile {
@@ -33,7 +35,14 @@ export function ChatInterface() {
   const { answer, citations, loading, error, chatHistory, confidence, sendMessage, clearHistory, loadHistory } = useChatStream();
   const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
+  const { selectedModelId, setAvailableModels } = useModelContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetchLLMModels()
+      .then(setAvailableModels)
+      .catch(() => {});
+  }, [setAvailableModels]);
 
   useEffect(() => {
     if (currentSession) {
@@ -132,6 +141,7 @@ export function ChatInterface() {
       projectId,
       sessionId,
       attachments: uploadedAttachments,
+      modelId: selectedModelId,
     });
     setPendingUserMessage(null);
     setPendingAttachments([]);
@@ -324,6 +334,9 @@ export function ChatInterface() {
         </div>
 
         <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-main-bg via-main-bg to-transparent px-4 pb-6 pt-10">
+          <div className="mx-auto max-w-3xl mb-2 flex justify-start">
+            <ModelPicker />
+          </div>
           <ChatInput 
             message={message}
             setMessage={setMessage}

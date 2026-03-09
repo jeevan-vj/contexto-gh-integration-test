@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.state import AgentState
 from app.config import Settings, get_settings
-from app.llm import get_chat_llm
+from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
 
 
@@ -347,8 +347,10 @@ def _build_attachment_section(attachments: list[dict]) -> str:
 
 def _invoke_llm(llm, prompt: str, attachments: list[dict], settings) -> str:
     """Invoke the LLM and return raw content string."""
+    from app.llm.factory import VISION_CAPABLE_PROVIDERS
+
     image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
-    if image_attachments and settings.llm_provider == "openai":
+    if image_attachments and settings.llm_provider.lower() in VISION_CAPABLE_PROVIDERS:
         from langchain_core.messages import HumanMessage
 
         message_content: list[dict] = [{"type": "text", "text": prompt}]
@@ -481,7 +483,7 @@ Note: Set "clarification_question" to a helpful follow-up question string when t
 
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
-    llm = get_chat_llm(settings, temperature=0.1)
+    llm = get_chat_llm_for_request(state.get("model_id"), settings, temperature=0.1)
 
     chunks = state.get("retrieved_chunks", [])
     chat_history = state.get("chat_history", [])

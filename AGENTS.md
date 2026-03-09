@@ -175,9 +175,46 @@ START → Gatekeeper → [needs_clarification?]
 
 ```bash
 # LLM Configuration
-LLM_PROVIDER=openai          # or "ollama"
+LLM_PROVIDER=openai                   # "openai", "ollama", "anthropic", "azure_openai", "bedrock", "gemini", "groq", "generic_openai"
+EMBEDDING_PROVIDER=openai             # Same options minus "groq" (no embeddings)
+
+# OpenAI (LLM_PROVIDER=openai)
 OPENAI_API_KEY=sk-xxx
+OPENAI_CHAT_MODEL=gpt-4o-mini
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OLLAMA_BASE_URL=http://localhost:11434
+
+# Anthropic (LLM_PROVIDER=anthropic) — chat only
+ANTHROPIC_API_KEY=sk-ant-xxx
+ANTHROPIC_CHAT_MODEL=claude-sonnet-4-20250514
+
+# Azure OpenAI (LLM_PROVIDER=azure_openai)
+AZURE_OPENAI_API_KEY=xxx
+AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
+AZURE_OPENAI_API_VERSION=2024-12-01-preview
+AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o-mini
+AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-small
+
+# AWS Bedrock (LLM_PROVIDER=bedrock) — uses default AWS credential chain
+AWS_BEDROCK_REGION=us-east-1
+AWS_BEDROCK_CHAT_MODEL=anthropic.claude-sonnet-4-20250514-v1:0
+AWS_BEDROCK_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0
+AWS_BEDROCK_PROFILE=                  # Optional named AWS profile
+
+# Google Gemini (LLM_PROVIDER=gemini)
+GOOGLE_API_KEY=xxx
+GEMINI_CHAT_MODEL=gemini-2.0-flash
+GEMINI_EMBEDDING_MODEL=models/text-embedding-004
+
+# Groq (LLM_PROVIDER=groq) — chat only
+GROQ_API_KEY=gsk-xxx
+GROQ_CHAT_MODEL=llama-3.3-70b-versatile
+
+# Generic OpenAI-compatible (LLM_PROVIDER=generic_openai) — LiteLLM, vLLM, Together, Fireworks, etc.
+GENERIC_OPENAI_BASE_URL=http://localhost:4000/v1
+GENERIC_OPENAI_API_KEY=xxx
+GENERIC_OPENAI_CHAT_MODEL=my-model
+GENERIC_OPENAI_EMBEDDING_MODEL=my-embed
 
 # Database
 DATABASE_URL=postgresql://user:pass@localhost:5432/contexto

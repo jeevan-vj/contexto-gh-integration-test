@@ -21,6 +21,7 @@ type SendMessageArgs = {
   sessionId?: number | null;
   parentMessageId?: number | null;
   attachments?: ChatAttachment[];
+  modelId?: string | null;
 };
 
 type StreamState = {
@@ -91,6 +92,7 @@ export function useChatStream(): StreamState {
           parent_message_id: args.parentMessageId ?? null,
           chat_history: activeSessionId ? [] : chatHistory,
           attachments: attachmentRefs,
+          model_id: args.modelId ?? null,
         }),
       });
 

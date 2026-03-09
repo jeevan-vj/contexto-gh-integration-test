@@ -4,6 +4,7 @@ import type {
   ConnectorCatalogItem,
   ConnectorInstance,
   GitHubRepo,
+  ModelOption,
   SyncLog,
   SyncStatus,
 } from "@/types";
@@ -236,4 +237,8 @@ export async function getGitHubOAuthUrl(
   return apiFetch<{ authorize_url: string }>(
     `/api/connectors/oauth/github/authorize?${params.toString()}`
   );
+}
+
+export async function fetchLLMModels(): Promise<ModelOption[]> {
+  return apiFetch<ModelOption[]>("/api/llm/models");
 }
