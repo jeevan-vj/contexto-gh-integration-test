@@ -20,6 +20,7 @@ class ConnectorDef:
     auth_type: str  # "oauth2" | "api_key" | "token"
     supported_sources: list[str]
     is_featured: bool = False
+    implemented: bool = True  # False = "Coming soon", Connect disabled
     oauth_config: OAuthConfig | None = None
 
 
@@ -38,6 +39,7 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         ),
         supported_sources=["repository", "issues", "pull_requests", "wiki", "discussions", "readme"],
         is_featured=True,
+        implemented=True,
     ),
     "slack": ConnectorDef(
         id="slack",
@@ -49,10 +51,11 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         oauth_config=OAuthConfig(
             authorize_url="https://slack.com/oauth/v2/authorize",
             token_url="https://slack.com/api/oauth.v2.access",
-            scopes=["channels:history", "channels:read"],
+            scopes=["channels:history", "channels:read", "users:read"],
         ),
         supported_sources=["channels", "threads"],
         is_featured=True,
+        implemented=True,
     ),
     "jira": ConnectorDef(
         id="jira",
@@ -61,8 +64,14 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         icon="jira",
         category="project_mgmt",
         auth_type="oauth2",
+        oauth_config=OAuthConfig(
+            authorize_url="https://auth.atlassian.com/authorize",
+            token_url="https://auth.atlassian.com/oauth/token",
+            scopes=["read:jira-work", "read:jira-user"],
+        ),
         supported_sources=["issues", "epics", "boards"],
         is_featured=True,
+        implemented=True,
     ),
     "confluence": ConnectorDef(
         id="confluence",
@@ -71,8 +80,14 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         icon="confluence",
         category="docs",
         auth_type="oauth2",
+        oauth_config=OAuthConfig(
+            authorize_url="https://auth.atlassian.com/authorize",
+            token_url="https://auth.atlassian.com/oauth/token",
+            scopes=["read:confluence-content.all", "read:confluence-space.summary"],
+        ),
         supported_sources=["pages", "spaces"],
         is_featured=True,
+        implemented=True,
     ),
     "notion": ConnectorDef(
         id="notion",
@@ -83,6 +98,7 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         auth_type="oauth2",
         supported_sources=["pages", "databases"],
         is_featured=False,
+        implemented=False,
     ),
     "google_drive": ConnectorDef(
         id="google_drive",
@@ -93,6 +109,7 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
         auth_type="oauth2",
         supported_sources=["documents", "spreadsheets", "presentations"],
         is_featured=False,
+        implemented=False,
     ),
 }
 

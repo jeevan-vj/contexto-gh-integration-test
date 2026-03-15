@@ -63,7 +63,26 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
   const [deleting, setDeleting] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const repos = (instance.config?.repos as string[]) || [];
+  const configSummary = (() => {
+    const c = instance.config || {};
+    if (instance.connector_id === "github") {
+      const repos = (c.repos as string[]) || [];
+      return `${repos.length} ${repos.length === 1 ? "repo" : "repos"}`;
+    }
+    if (instance.connector_id === "slack") {
+      const ch = (c.channels as string[]) || [];
+      return `${ch.length} ${ch.length === 1 ? "channel" : "channels"}`;
+    }
+    if (instance.connector_id === "confluence") {
+      const sp = (c.spaces as string[]) || [];
+      return `${sp.length} ${sp.length === 1 ? "space" : "spaces"}`;
+    }
+    if (instance.connector_id === "jira") {
+      const pr = (c.projects as string[]) || [];
+      return `${pr.length} ${pr.length === 1 ? "project" : "projects"}`;
+    }
+    return "configured";
+  })();
 
   function startPolling() {
     setSyncing(true);
@@ -147,7 +166,7 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
               <StatusBadge status={displayStatus} />
             </div>
             <p className="text-xs text-sidebar-text-muted">
-              {repos.length} {repos.length === 1 ? "repo" : "repos"} &middot; Last sync: {timeAgo(instance.last_sync_at)}
+              {configSummary} &middot; Last sync: {timeAgo(instance.last_sync_at)}
             </p>
             {instance.error_message && !isSyncing && (
               <p className="mt-1 text-xs text-red-400 truncate">{instance.error_message}</p>

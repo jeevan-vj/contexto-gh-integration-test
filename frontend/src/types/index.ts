@@ -20,7 +20,10 @@ export type Citation = {
     | "github_issue"
     | "github_pr"
     | "github_wiki"
-    | "github_discussion";
+    | "github_discussion"
+    | "slack_message"
+    | "confluence_page"
+    | "jira_issue";
   snippet: string;
   source_url?: string | null;
   page?: number | null;
@@ -95,6 +98,26 @@ export interface ConnectorCatalogItem {
   auth_type: string;
   supported_sources: string[];
   is_featured: boolean;
+  implemented?: boolean;
+}
+
+export interface SlackChannel {
+  id: string;
+  name: string;
+  is_private: boolean;
+  num_members: number;
+}
+
+export interface ConfluenceSpace {
+  key: string;
+  name: string;
+  type: string;
+}
+
+export interface JiraProject {
+  key: string;
+  name: string;
+  id: string;
 }
 
 export interface ConnectorInstance {

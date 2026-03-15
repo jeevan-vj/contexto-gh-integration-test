@@ -22,6 +22,7 @@ import httpx
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.ingestion.source_code import ingest_source_directory
 from app.logging import get_logger
+from app.vectordb.delete import delete_chunks_by_repo
 
 logger = get_logger(__name__)
 
@@ -84,6 +85,11 @@ class GitHubSyncer(BaseSyncer):
                 try:
                     if "repository" in source_types:
                         self._report_progress(f"Cloning {repo_short} ({repo_idx}/{total_repos})...", result.items_synced)
+                        delete_chunks_by_repo(
+                            tenant_id=self.tenant_id,
+                            project_id=self.project_id,
+                            repo=repo,
+                        )
                         n = await self._sync_code(repo)
                         result.items_synced += n
 
@@ -144,6 +150,11 @@ class GitHubSyncer(BaseSyncer):
                     result.items_synced += n
 
                 elif event_type == "push":
+                    delete_chunks_by_repo(
+                        tenant_id=self.tenant_id,
+                        project_id=self.project_id,
+                        repo=repo,
+                    )
                     n = await self._sync_code(repo)
                     result.items_synced += n
 
@@ -180,7 +191,7 @@ class GitHubSyncer(BaseSyncer):
                 dir_path=clone_dir / repo_name,
                 tenant_id=self.tenant_id,
                 project_id=self.project_id,
-                repo_name=repo_name,
+                repo_name=repo,
                 source_url_prefix=source_url_prefix,
             )
             logger.info("github_code_synced", repo=repo, chunks=count)
@@ -263,6 +274,16 @@ class GitHubSyncer(BaseSyncer):
             f"**{r.get('user', {}).get('login', 'unknown')}** ({r.get('state', '')}): {r.get('body') or ''}"
             for r in reviews if r.get("body")
         )
+
+        review_comments = await self._get_paginated(
+            client, f"{GITHUB_API}/repos/{repo}/pulls/{number}/comments",
+        )
+        review_comments_text = "\n\n".join(
+            f"**{c.get('user', {}).get('login', 'unknown')}** (on {c.get('path', '?')}:{c.get('line', '?')}): {c.get('body', '')}"
+            for c in review_comments if c.get("body")
+        )
+        if review_comments_text:
+            review_text = f"{review_text}\n\n## Inline review comments\n\n{review_comments_text}" if review_text else f"## Inline review comments\n\n{review_comments_text}"
 
         doc = (
             f"# PR #{number}: {title}\n\n"

@@ -43,12 +43,12 @@ export default function ConnectorsPage() {
     const connected = params.get("connected");
     const instanceId = params.get("instance_id");
 
-    if (connected === "github" && instanceId) {
+    if (connected && instanceId) {
       window.history.replaceState({}, "", "/dashboard/connectors");
       (async () => {
         try {
           const inst = await fetchConnectorInstance(Number(instanceId));
-          setSetupConnectorId("github");
+          setSetupConnectorId(connected);
           setSetupInstance(inst);
           await loadInstances();
         } catch {

@@ -1,0 +1,190 @@
+"""Tests for connector API endpoints."""
+
+import json
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.connectors.crypto import encrypt_auth_data
+from app.models.db import ConnectorInstance, Tenant
+
+
+@pytest.fixture
+def connector_instance(db_session: Session, test_tenant: Tenant) -> ConnectorInstance:
+    enc = encrypt_auth_data({"access_token": "test-token", "token_type": "bearer"})
+    inst = ConnectorInstance(
+        tenant_id=test_tenant.id,
+        project_id=None,
+        connector_id="github",
+        display_name="Test GitHub",
+        status="active",
+        auth_data_encrypted=enc,
+        config_json=json.dumps({"repos": ["owner/repo"], "source_types": ["repository"]}),
+    )
+    db_session.add(inst)
+    db_session.commit()
+    db_session.refresh(inst)
+    return inst
+
+
+class TestConnectorCatalog:
+    def test_list_catalog_returns_connectors(self, client: TestClient):
+        response = client.get("/api/connectors/catalog")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        ids = [c["id"] for c in data]
+        assert "github" in ids
+        assert "slack" in ids
+        assert "jira" in ids
+        assert "confluence" in ids
+
+    def test_list_catalog_includes_implemented_flag(self, client: TestClient):
+        response = client.get("/api/connectors/catalog")
+        assert response.status_code == 200
+        data = response.json()
+        github = next(c for c in data if c["id"] == "github")
+        assert github["implemented"] is True
+        notion = next(c for c in data if c["id"] == "notion")
+        assert notion["implemented"] is False
+
+    def test_list_catalog_filter_by_category(self, client: TestClient):
+        response = client.get("/api/connectors/catalog?category=developer")
+        assert response.status_code == 200
+        data = response.json()
+        assert all(c["category"] == "developer" for c in data)
+
+    def test_list_catalog_search(self, client: TestClient):
+        response = client.get("/api/connectors/catalog?search=slack")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) >= 1
+        assert any("slack" in c["name"].lower() for c in data)
+
+
+class TestConnectorInstances:
+    def test_list_instances_requires_auth(self, client: TestClient):
+        response = client.get("/api/connectors/instances?tenant_id=1")
+        assert response.status_code in (401, 403)
+
+    def test_list_instances(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.get(
+            f"/api/connectors/instances?tenant_id={connector_instance.tenant_id}",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) >= 1
+        assert any(i["id"] == connector_instance.id for i in data)
+
+    def test_get_instance(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.get(
+            f"/api/connectors/instances/{connector_instance.id}",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == connector_instance.id
+        assert data["connector_id"] == "github"
+        assert data["display_name"] == "Test GitHub"
+
+    def test_get_instance_404(
+        self, client: TestClient, auth_headers: dict
+    ):
+        response = client.get("/api/connectors/instances/99999", headers=auth_headers)
+        assert response.status_code == 404
+
+    def test_update_instance(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.patch(
+            f"/api/connectors/instances/{connector_instance.id}",
+            headers=auth_headers,
+            json={"repos": ["owner/repo2"], "source_types": ["issues"]},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["config"]["repos"] == ["owner/repo2"]
+        assert data["config"]["source_types"] == ["issues"]
+
+    def test_update_instance_channels(
+        self, client: TestClient, auth_headers: dict, db_session: Session, test_tenant: Tenant
+    ):
+        enc = encrypt_auth_data({"access_token": "x", "token_type": "bearer"})
+        inst = ConnectorInstance(
+            tenant_id=test_tenant.id,
+            connector_id="slack",
+            display_name="Slack",
+            status="active",
+            auth_data_encrypted=enc,
+            config_json="{}",
+        )
+        db_session.add(inst)
+        db_session.commit()
+        db_session.refresh(inst)
+
+        response = client.patch(
+            f"/api/connectors/instances/{inst.id}",
+            headers=auth_headers,
+            json={"channels": ["C123", "C456"]},
+        )
+        assert response.status_code == 200
+        assert response.json()["config"]["channels"] == ["C123", "C456"]
+
+    def test_delete_instance(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.delete(
+            f"/api/connectors/instances/{connector_instance.id}",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "deleted"
+
+
+class TestConnectorSync:
+    def test_trigger_sync(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.post(
+            f"/api/connectors/instances/{connector_instance.id}/sync",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "sync_started"
+
+    def test_trigger_sync_404(self, client: TestClient, auth_headers: dict):
+        response = client.post(
+            "/api/connectors/instances/99999/sync",
+            headers=auth_headers,
+        )
+        assert response.status_code == 404
+
+
+class TestConnectorLogsAndStatus:
+    def test_list_logs(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.get(
+            f"/api/connectors/instances/{connector_instance.id}/logs",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert isinstance(response.json(), list)
+
+    def test_get_status(
+        self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
+    ):
+        response = client.get(
+            f"/api/connectors/instances/{connector_instance.id}/status",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert "is_syncing" in data

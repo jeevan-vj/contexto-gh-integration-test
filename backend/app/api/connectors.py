@@ -43,6 +43,24 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 
+def _get_oauth_credentials(connector_id: str) -> tuple[str, str]:
+    """Return (client_id, client_secret) for connector. Raises if not configured."""
+    settings = get_settings()
+    if connector_id == "github":
+        cid, csec = settings.github_client_id, settings.github_client_secret
+    elif connector_id == "slack":
+        cid, csec = settings.slack_client_id, settings.slack_client_secret
+    elif connector_id == "jira":
+        cid, csec = settings.jira_client_id, settings.jira_client_secret
+    elif connector_id == "confluence":
+        cid, csec = settings.confluence_client_id, settings.confluence_client_secret
+    else:
+        raise HTTPException(status_code=400, detail=f"OAuth not supported for connector: {connector_id}")
+    if not cid or not csec:
+        raise HTTPException(status_code=500, detail=f"{connector_id.title()} OAuth is not configured")
+    return cid, csec
+
+
 @router.get("/catalog", response_model=list[ConnectorCatalogOut])
 def list_catalog(
     category: str | None = None,
@@ -59,6 +77,7 @@ def list_catalog(
             auth_type=c.auth_type,
             supported_sources=c.supported_sources,
             is_featured=c.is_featured,
+            implemented=c.implemented,
         )
         for c in connectors
     ]
@@ -69,101 +88,175 @@ def list_catalog(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/oauth/github/authorize")
-def github_oauth_authorize(tenant_id: int, project_id: int | None = None):
-    settings = get_settings()
-    if not settings.github_client_id:
-        raise HTTPException(status_code=500, detail="GitHub OAuth is not configured")
+@router.get("/oauth/{connector_id}/authorize")
+def oauth_authorize(
+    connector_id: str,
+    tenant_id: int,
+    project_id: int | None = None,
+):
+    """Generic OAuth authorize — returns authorize_url for any configured connector."""
+    connector_def = get_connector_def(connector_id)
+    if not connector_def or not connector_def.implemented:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    if not connector_def.oauth_config:
+        raise HTTPException(status_code=400, detail="Connector does not use OAuth")
 
-    connector_def = get_connector_def("github")
-    if not connector_def or not connector_def.oauth_config:
-        raise HTTPException(status_code=500, detail="GitHub connector not found")
+    client_id, _ = _get_oauth_credentials(connector_id)
+    settings = get_settings()
+    redirect_uri = settings.connector_oauth_redirect_uri
 
     state_payload = json.dumps({
+        "connector_id": connector_id,
         "tenant_id": tenant_id,
         "project_id": project_id,
         "nonce": secrets.token_urlsafe(16),
     })
 
     scopes = " ".join(connector_def.oauth_config.scopes)
-    authorize_url = (
-        f"{connector_def.oauth_config.authorize_url}"
-        f"?client_id={settings.github_client_id}"
-        f"&redirect_uri={settings.github_oauth_redirect_uri}"
-        f"&scope={scopes}"
-        f"&state={state_payload}"
-    )
+    auth_url = connector_def.oauth_config.authorize_url
+
+    if connector_id in ("jira", "confluence"):
+        authorize_url = (
+            f"{auth_url}"
+            f"?audience=api.atlassian.com"
+            f"&client_id={client_id}"
+            f"&scope={scopes.replace(' ', '%20')}"
+            f"&redirect_uri={redirect_uri}"
+            f"&state={state_payload}"
+            f"&response_type=code"
+            f"&prompt=consent"
+        )
+    else:
+        authorize_url = (
+            f"{auth_url}"
+            f"?client_id={client_id}"
+            f"&redirect_uri={redirect_uri}"
+            f"&scope={scopes}"
+            f"&state={state_payload}"
+        )
 
     return {"authorize_url": authorize_url}
 
 
 @router.get("/oauth/callback")
 async def oauth_callback(code: str, state: str, db: Session = Depends(get_db)):
+    """Unified OAuth callback — routes to connector-specific token exchange."""
     settings = get_settings()
+    redirect_uri = settings.connector_oauth_redirect_uri
 
     try:
         state_data = json.loads(state)
+        connector_id = state_data.get("connector_id", "github")
         tenant_id = state_data["tenant_id"]
         project_id = state_data.get("project_id")
     except (json.JSONDecodeError, KeyError) as exc:
         raise HTTPException(status_code=400, detail="Invalid state parameter") from exc
 
-    connector_def = get_connector_def("github")
+    connector_def = get_connector_def(connector_id)
     if not connector_def or not connector_def.oauth_config:
-        raise HTTPException(status_code=500, detail="GitHub connector not found")
+        raise HTTPException(status_code=500, detail="Connector not found")
 
+    client_id, client_secret = _get_oauth_credentials(connector_id)
+
+    token_data: dict
     async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            connector_def.oauth_config.token_url,
-            data={
-                "client_id": settings.github_client_id,
-                "client_secret": settings.github_client_secret,
-                "code": code,
-                "redirect_uri": settings.github_oauth_redirect_uri,
-            },
-            headers={"Accept": "application/json"},
-        )
+        if connector_id in ("jira", "confluence"):
+            resp = await client.post(
+                connector_def.oauth_config.token_url,
+                json={
+                    "grant_type": "authorization_code",
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                },
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+            )
+        else:
+            resp = await client.post(
+                connector_def.oauth_config.token_url,
+                data={
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                },
+                headers={"Accept": "application/json"},
+            )
 
-    if resp.status_code != 200:
-        logger.error("oauth_token_exchange_failed", status=resp.status_code, body=resp.text[:300])
-        raise HTTPException(status_code=400, detail="Failed to exchange OAuth code")
+        if resp.status_code != 200:
+            logger.error("oauth_token_exchange_failed", connector_id=connector_id, status=resp.status_code, body=resp.text[:300])
+            raise HTTPException(status_code=400, detail="Failed to exchange OAuth code")
 
-    token_data = resp.json()
+        token_data = resp.json()
+
     access_token = token_data.get("access_token")
     if not access_token:
-        raise HTTPException(status_code=400, detail=f"No access token returned: {token_data.get('error', 'unknown')}")
+        raise HTTPException(status_code=400, detail=f"No access token: {token_data.get('error', 'unknown')}")
 
-    async with httpx.AsyncClient() as client:
-        user_resp = await client.get(
-            "https://api.github.com/user",
-            headers={"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"},
-        )
-    gh_user = user_resp.json() if user_resp.status_code == 200 else {}
-    display_name = gh_user.get("login", "GitHub User")
+    display_name, default_config = await _fetch_display_name_and_default_config(
+        connector_id, access_token, token_data
+    )
 
-    encrypted = encrypt_auth_data({"access_token": access_token, "token_type": token_data.get("token_type", "bearer")})
+    auth_payload = {"access_token": access_token, "token_type": token_data.get("token_type", "bearer")}
+    if "refresh_token" in token_data:
+        auth_payload["refresh_token"] = token_data["refresh_token"]
+    encrypted = encrypt_auth_data(auth_payload)
 
     instance = ConnectorInstance(
         tenant_id=tenant_id,
         project_id=project_id,
-        connector_id="github",
+        connector_id=connector_id,
         display_name=display_name,
         status="active",
         auth_data_encrypted=encrypted,
-        config_json=json.dumps({"repos": [], "source_types": ["repository", "issues", "pull_requests", "wiki", "discussions", "readme"]}),
+        config_json=json.dumps(default_config),
     )
     db.add(instance)
     db.commit()
     db.refresh(instance)
 
-    logger.info("connector_created", connector_id="github", instance_id=instance.id, tenant_id=tenant_id)
+    logger.info("connector_created", connector_id=connector_id, instance_id=instance.id, tenant_id=tenant_id)
 
     from fastapi.responses import RedirectResponse
 
     return RedirectResponse(
-        url=f"{settings.frontend_base_url}/dashboard/connectors?connected=github&instance_id={instance.id}",
+        url=f"{settings.frontend_base_url}/dashboard/connectors?connected={connector_id}&instance_id={instance.id}",
         status_code=302,
     )
+
+
+async def _fetch_display_name_and_default_config(
+    connector_id: str, access_token: str, token_data: dict
+) -> tuple[str, dict]:
+    """Fetch user/team display name and return default config for new instance."""
+    if connector_id == "github":
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                "https://api.github.com/user",
+                headers={"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"},
+            )
+        user = r.json() if r.status_code == 200 else {}
+        return user.get("login", "GitHub User"), {
+            "repos": [],
+            "source_types": ["repository", "issues", "pull_requests", "wiki", "discussions", "readme"],
+        }
+
+    if connector_id == "slack":
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                "https://slack.com/api/auth.test",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        data = r.json() if r.status_code == 200 else {}
+        team = data.get("team") or {}
+        team_name = team.get("name", "Workspace") if isinstance(team, dict) else str(team)
+        return f"Slack — {team_name}", {"channels": []}
+
+    if connector_id in ("jira", "confluence"):
+        return f"{connector_id.title()} Workspace", {"spaces": [], "projects": [], "base_url": ""}
+
+    return "Connected", {}
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +325,14 @@ def update_instance(
         cfg["repos"] = payload.repos
     if payload.source_types is not None:
         cfg["source_types"] = payload.source_types
+    if payload.channels is not None:
+        cfg["channels"] = payload.channels
+    if payload.spaces is not None:
+        cfg["spaces"] = payload.spaces
+    if payload.projects is not None:
+        cfg["projects"] = payload.projects
+    if payload.base_url is not None:
+        cfg["base_url"] = payload.base_url
     if payload.enabled is not None:
         inst.status = "active" if payload.enabled else "paused"
 
@@ -431,7 +532,7 @@ def get_sync_status(
 
 
 # ---------------------------------------------------------------------------
-# GitHub repos proxy (for setup wizard)
+# Connector-specific proxies (for setup wizard)
 # ---------------------------------------------------------------------------
 
 
@@ -475,6 +576,114 @@ async def list_github_repos(
             "updated_at": r.get("updated_at"),
         }
         for r in repos
+    ]
+
+
+@router.get("/instances/{instance_id}/channels")
+async def list_slack_channels(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "slack":
+        raise HTTPException(status_code=404, detail="Slack connector instance not found")
+    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+
+    from app.connectors.crypto import decrypt_auth_data
+
+    auth = decrypt_auth_data(inst.auth_data_encrypted)
+    token = auth.get("access_token", "")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            "https://slack.com/api/conversations.list",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"types": "public_channel,private_channel", "limit": 200, "exclude_archived": "true"},
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="Failed to fetch channels from Slack")
+    data = resp.json()
+    if not data.get("ok"):
+        raise HTTPException(status_code=502, detail=data.get("error", "Slack API error"))
+
+    channels = data.get("channels", [])
+    return [
+        {
+            "id": c["id"],
+            "name": c["name"],
+            "is_private": c.get("is_private", False),
+            "num_members": c.get("num_members", 0),
+        }
+        for c in channels
+    ]
+
+
+@router.get("/instances/{instance_id}/spaces")
+async def list_confluence_spaces(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "confluence":
+        raise HTTPException(status_code=404, detail="Confluence connector instance not found")
+    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+
+    from app.connectors.crypto import decrypt_auth_data
+
+    auth = decrypt_auth_data(inst.auth_data_encrypted)
+    token = auth.get("access_token", "")
+    base_url = (inst.config.get("base_url") or "").rstrip("/")
+    if not base_url:
+        raise HTTPException(status_code=400, detail="Confluence base_url not configured")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            f"{base_url}/rest/api/space",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            params={"limit": 100},
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="Failed to fetch spaces from Confluence")
+    data = resp.json()
+    spaces = data if isinstance(data, list) else data.get("results", [])
+    return [
+        {"key": s.get("key", ""), "name": s.get("name", ""), "type": s.get("type", "")}
+        for s in spaces
+    ]
+
+
+@router.get("/instances/{instance_id}/projects")
+async def list_jira_projects(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "jira":
+        raise HTTPException(status_code=404, detail="Jira connector instance not found")
+    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+
+    from app.connectors.crypto import decrypt_auth_data
+
+    auth = decrypt_auth_data(inst.auth_data_encrypted)
+    token = auth.get("access_token", "")
+    base_url = (inst.config.get("base_url") or "").rstrip("/")
+    if not base_url:
+        raise HTTPException(status_code=400, detail="Jira base_url not configured")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            f"{base_url}/rest/api/3/project",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="Failed to fetch projects from Jira")
+    projects = resp.json()
+    return [
+        {"key": p.get("key", ""), "name": p.get("name", ""), "id": p.get("id", "")}
+        for p in projects
     ]
 
 

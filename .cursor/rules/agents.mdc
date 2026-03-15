@@ -81,3 +81,6 @@ final_answer = {
 - Provide fallback responses
 - Log errors with context
 - Never expose internal errors to users
+
+## Reference: 
+Follow https://github.com/onyx-dot-app/onyx as reference application. This is a solid app in prod and we need to get the implmentation standards from this app.

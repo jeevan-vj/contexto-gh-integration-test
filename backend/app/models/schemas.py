@@ -80,6 +80,7 @@ class Citation(BaseModel):
     source_type: Literal[
         "document", "video", "email", "resolved_chat", "source_code",
         "github_issue", "github_pr", "github_wiki", "github_discussion",
+        "slack_message", "confluence_page", "jira_issue",
     ]
     snippet: str
     source_url: str | None = None
@@ -204,6 +205,7 @@ class ConnectorCatalogOut(BaseModel):
     auth_type: str
     supported_sources: list[str]
     is_featured: bool
+    implemented: bool = True
 
 
 class ConnectorInstanceOut(BaseModel):
@@ -233,6 +235,10 @@ class ConnectorCreateRequest(BaseModel):
 class ConnectorConfigUpdate(BaseModel):
     repos: list[str] | None = None
     source_types: list[str] | None = None
+    channels: list[str] | None = None
+    spaces: list[str] | None = None
+    projects: list[str] | None = None
+    base_url: str | None = None
     enabled: bool | None = None
 
 

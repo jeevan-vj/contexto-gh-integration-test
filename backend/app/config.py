@@ -69,15 +69,29 @@ class Settings(BaseSettings):
     storage_type: str = "local"
     local_storage_dir: str = "./uploads"
 
-    backend_cors_origins_str: str = "http://localhost:3000"
+    backend_cors_origins_str: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # GitHub OAuth / Connector settings
+    # Connector OAuth (shared)
+    connector_encryption_key: str = ""  # Fernet key – generate via: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    connector_oauth_redirect_uri: str = "http://localhost:8000/api/connectors/oauth/callback"
+    frontend_base_url: str = "http://localhost:3000"
+
+    # GitHub Connector
     github_client_id: str = ""
     github_client_secret: str = ""
     github_webhook_secret: str = ""
-    connector_encryption_key: str = ""  # Fernet key – generate via: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-    github_oauth_redirect_uri: str = "http://localhost:8000/api/connectors/oauth/callback"
-    frontend_base_url: str = "http://localhost:3000"
+
+    # Slack Connector
+    slack_client_id: str = ""
+    slack_client_secret: str = ""
+
+    # Confluence Connector (OAuth 2.0 or API token)
+    confluence_client_id: str = ""
+    confluence_client_secret: str = ""
+
+    # Jira Connector (OAuth 2.0 or API token)
+    jira_client_id: str = ""
+    jira_client_secret: str = ""
 
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev

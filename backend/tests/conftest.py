@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["JWT_SECRET_KEY"] = "test_secret_key_for_testing"
 os.environ["OPENAI_API_KEY"] = "test-key"
 os.environ["QDRANT_URL"] = "http://localhost:6333"
+os.environ["CONNECTOR_ENCRYPTION_KEY"] = "aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKvjU3kg="
 
 from app.api.deps import get_db
 from app.models.db import Base, Project, Tenant, User

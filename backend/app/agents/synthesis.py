@@ -228,6 +228,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_label = "github_wiki"
         elif source_type == "github_discussion":
             evidence_label = "github_discussion"
+        elif source_type == "slack_message":
+            evidence_label = "slack_message"
+        elif source_type == "confluence_page":
+            evidence_label = "confluence_page"
+        elif source_type == "jira_issue":
+            evidence_label = "jira_issue"
         else:
             evidence_label = "knowledge_base"
 
@@ -261,6 +267,17 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_item["labels"] = meta.get("labels")
             evidence_item["author"] = meta.get("author")
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
+
+        if source_type in ("slack_message", "confluence_page", "jira_issue"):
+            meta = payload.get("metadata", {})
+            evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
+            if source_type == "slack_message":
+                evidence_item["channel_name"] = meta.get("channel_name")
+            elif source_type == "confluence_page":
+                evidence_item["space_key"] = meta.get("space_key")
+            elif source_type == "jira_issue":
+                evidence_item["issue_key"] = meta.get("issue_key")
+                evidence_item["project"] = meta.get("project")
 
         evidence.append(evidence_item)
         chunk_lookup[chunk_id] = evidence_item
@@ -308,6 +325,10 @@ def _build_citations_from_ids(
             citation["pr_number"] = chunk.get("pr_number")
             citation["state"] = chunk.get("state")
             citation["author"] = chunk.get("author")
+
+        if chunk.get("source_type") == "jira_issue":
+            citation["issue_key"] = chunk.get("issue_key")
+            citation["project"] = chunk.get("project")
 
         citations.append(citation)
 

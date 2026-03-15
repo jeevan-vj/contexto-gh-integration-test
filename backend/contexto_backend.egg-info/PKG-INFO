@@ -16,12 +16,21 @@ Requires-Dist: qdrant-client>=1.15.0
 Requires-Dist: langchain>=0.3.27
 Requires-Dist: langchain-openai>=0.3.28
 Requires-Dist: langchain-ollama>=0.3.0
+Requires-Dist: langchain-anthropic>=0.3.0
+Requires-Dist: langchain-google-genai>=2.1.0
+Requires-Dist: langchain-aws>=0.2.0
+Requires-Dist: langchain-groq>=0.3.0
 Requires-Dist: langgraph>=0.6.0
 Requires-Dist: structlog>=24.4.0
 Requires-Dist: pymupdf>=1.26.3
 Requires-Dist: openai>=1.99.9
 Requires-Dist: email-validator>=2.2.0
 Requires-Dist: mcp[cli]>=1.12.0
+Requires-Dist: fastembed>=0.7.0
+Requires-Dist: html2text>=2024.2.26
+Provides-Extra: rerank
+Requires-Dist: cohere>=5.0.0; extra == "rerank"
+Requires-Dist: flashrank>=0.2.0; extra == "rerank"
 Provides-Extra: test
 Requires-Dist: pytest>=8.3.0; extra == "test"
 Requires-Dist: pytest-asyncio>=0.24.0; extra == "test"

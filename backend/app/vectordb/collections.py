@@ -162,7 +162,7 @@ def ensure_collection(vector_size: int | None = None) -> int:
             hybrid=hybrid,
         )
 
-    for field_name in ["tenant_id", "project_id", "source_type", "source_name", "file_path", "created_at"]:
+    for field_name in ["tenant_id", "project_id", "source_type", "source_name", "file_path", "created_at", "repo"]:
         try:
             schema_type = qm.PayloadSchemaType.KEYWORD
             if field_name == "created_at":

@@ -125,6 +125,7 @@ def ingest_source_file(
         source_name=relative_path,
         source_url=source_url,
         chunks=chunks,
+        repo=repo_name,
     )
 
 

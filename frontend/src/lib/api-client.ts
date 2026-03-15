@@ -3,8 +3,11 @@ import type {
   ChatAttachment,
   ConnectorCatalogItem,
   ConnectorInstance,
+  ConfluenceSpace,
   GitHubRepo,
+  JiraProject,
   ModelOption,
+  SlackChannel,
   SyncLog,
   SyncStatus,
 } from "@/types";
@@ -183,7 +186,15 @@ export async function fetchConnectorInstance(
 
 export async function updateConnectorInstance(
   instanceId: number,
-  payload: { repos?: string[]; source_types?: string[]; enabled?: boolean }
+  payload: {
+    repos?: string[];
+    source_types?: string[];
+    channels?: string[];
+    spaces?: string[];
+    projects?: string[];
+    base_url?: string;
+    enabled?: boolean;
+  }
 ): Promise<ConnectorInstance> {
   return apiFetch<ConnectorInstance>(
     `/api/connectors/instances/${instanceId}`,
@@ -228,14 +239,47 @@ export async function fetchGitHubRepos(
   );
 }
 
-export async function getGitHubOAuthUrl(
+export async function getConnectorOAuthUrl(
+  connectorId: string,
   tenantId: number,
   projectId?: number | null
 ): Promise<{ authorize_url: string }> {
   const params = new URLSearchParams({ tenant_id: String(tenantId) });
   if (projectId != null) params.set("project_id", String(projectId));
   return apiFetch<{ authorize_url: string }>(
-    `/api/connectors/oauth/github/authorize?${params.toString()}`
+    `/api/connectors/oauth/${connectorId}/authorize?${params.toString()}`
+  );
+}
+
+/** @deprecated Use getConnectorOAuthUrl("github", ...) */
+export async function getGitHubOAuthUrl(
+  tenantId: number,
+  projectId?: number | null
+): Promise<{ authorize_url: string }> {
+  return getConnectorOAuthUrl("github", tenantId, projectId);
+}
+
+export async function fetchSlackChannels(
+  instanceId: number
+): Promise<SlackChannel[]> {
+  return apiFetch<SlackChannel[]>(
+    `/api/connectors/instances/${instanceId}/channels`
+  );
+}
+
+export async function fetchConfluenceSpaces(
+  instanceId: number
+): Promise<ConfluenceSpace[]> {
+  return apiFetch<ConfluenceSpace[]>(
+    `/api/connectors/instances/${instanceId}/spaces`
+  );
+}
+
+export async function fetchJiraProjects(
+  instanceId: number
+): Promise<JiraProject[]> {
+  return apiFetch<JiraProject[]>(
+    `/api/connectors/instances/${instanceId}/projects`
   );
 }
 

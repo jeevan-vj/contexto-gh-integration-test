@@ -1,0 +1,85 @@
+"""Delete operations for Qdrant vector store."""
+
+from qdrant_client.http import models as qm
+
+from app.config import get_settings
+from app.logging import get_logger
+from app.vectordb.client import get_qdrant_client
+
+logger = get_logger(__name__)
+
+
+def delete_chunks_by_source(
+    *,
+    tenant_id: int,
+    project_id: int,
+    source_name: str,
+    source_type: str | None = None,
+) -> int:
+    """Delete all chunks for a given source_name (and optionally source_type).
+
+    Call before upserting when re-syncing an item (issue, PR, wiki page, etc.)
+    to avoid duplicate/stale content. Returns the number of points deleted.
+    """
+    settings = get_settings()
+    client = get_qdrant_client()
+
+    must_conditions = [
+        qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id))),
+        qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))),
+        qm.FieldCondition(key="source_name", match=qm.MatchValue(value=source_name)),
+    ]
+    if source_type is not None:
+        must_conditions.append(
+            qm.FieldCondition(key="source_type", match=qm.MatchValue(value=source_type))
+        )
+
+    selector = qm.FilterSelector(filter=qm.Filter(must=must_conditions))
+    result = client.delete(
+        collection_name=settings.qdrant_collection,
+        points_selector=selector,
+    )
+    # delete() returns None; we'd need count to know how many. Log for now.
+    logger.info(
+        "chunks_deleted_by_source",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_name=source_name,
+        source_type=source_type,
+    )
+    return 0  # Qdrant delete doesn't return count; caller can assume success
+
+
+def delete_chunks_by_repo(
+    *,
+    tenant_id: int,
+    project_id: int,
+    repo: str,
+) -> int:
+    """Delete all source_code chunks for a given repo.
+
+    Call before full repo sync to remove chunks from deleted/renamed files
+    and ensure a clean re-index. Uses metadata.repo for filtering.
+    """
+    settings = get_settings()
+    client = get_qdrant_client()
+
+    must_conditions = [
+        qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id))),
+        qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))),
+        qm.FieldCondition(key="source_type", match=qm.MatchValue(value="source_code")),
+        qm.FieldCondition(key="repo", match=qm.MatchValue(value=repo)),
+    ]
+
+    selector = qm.FilterSelector(filter=qm.Filter(must=must_conditions))
+    client.delete(
+        collection_name=settings.qdrant_collection,
+        points_selector=selector,
+    )
+    logger.info(
+        "chunks_deleted_by_repo",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        repo=repo,
+    )
+    return 0
