@@ -1,6 +1,7 @@
 import json
 import re
 
+from langgraph.config import get_config
 from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.state import AgentState
@@ -502,6 +503,93 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
 Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification."""
 
 
+CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
+
+
+def _build_synthesis_prompt_streaming(
+    question: str,
+    evidence: list[dict],
+    history_section: str,
+    attachment_section: str,
+    grounding_instruction: str,
+    attachment_instruction: str,
+) -> str:
+    """Build synthesis prompt for streaming mode (plain text answer + delimiter + JSON metadata)."""
+    base = _build_synthesis_prompt(
+        question=question,
+        evidence=evidence,
+        history_section=history_section,
+        attachment_section=attachment_section,
+        grounding_instruction=grounding_instruction,
+        attachment_instruction=attachment_instruction,
+    )
+    return base.replace(
+        """OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
+{{"answer": "your formatted answer here with \\n for newlines", "confidence": 0.9, "citation_ids": ["chunk-id-1", "chunk-id-2"], "has_sufficient_evidence": true, "clarification_question": null}}
+
+Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification.""",
+        f"""OUTPUT FORMAT (for streaming):
+1. First output your answer as plain text (use \\n for newlines, **bold** for headings, • for bullets).
+2. Then output exactly this line on its own: {CITATIONS_JSON_DELIMITER}
+3. Then output a single line of JSON: {{"citation_ids": ["chunk-id-1", "chunk-id-2"], "confidence": 0.9}}
+
+Do NOT output the delimiter or JSON before your answer. The answer text will be streamed to the user first.""",
+    )
+
+
+def _parse_streaming_response(content: str, evidence: list[dict], settings) -> SynthesisOutput | None:
+    """Parse streaming response: answer before delimiter, JSON after. Returns None if delimiter missing."""
+    if CITATIONS_JSON_DELIMITER not in content:
+        return None
+    parts = content.split(CITATIONS_JSON_DELIMITER, 1)
+    answer_part = parts[0].strip()
+    json_part = parts[1].strip() if len(parts) > 1 else ""
+    if not json_part:
+        return None
+    try:
+        raw = json.loads(json_part)
+        if isinstance(raw, dict):
+            raw["answer"] = _clean_answer_text(answer_part)
+            raw["clarification_question"] = raw.get("clarification_question") or _extract_clarification_question(content)
+            return SynthesisOutput(**raw)
+    except (json.JSONDecodeError, ValidationError) as e:
+        logger.warning("synthesis_streaming_json_parse_failed", error=str(e), json_preview=json_part[:200])
+    return None
+
+
+def _invoke_llm_streaming(llm, prompt: str, attachments: list[dict], settings, token_queue) -> str:
+    """Stream LLM response, put each chunk into token_queue, return full content."""
+    from app.llm.factory import VISION_CAPABLE_PROVIDERS
+
+    image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
+    if image_attachments and settings.llm_provider.lower() in VISION_CAPABLE_PROVIDERS:
+        from langchain_core.messages import HumanMessage
+
+        message_content: list[dict] = [{"type": "text", "text": prompt}]
+        for img in image_attachments:
+            ct = img.get("content_type", "image/png")
+            message_content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{ct};base64,{img['base64_data']}"},
+            })
+        message = [HumanMessage(content=message_content)]
+    else:
+        message = prompt
+
+    full_content_parts: list[str] = []
+    try:
+        for chunk in llm.stream(message):
+            text = chunk.content if hasattr(chunk, "content") else str(chunk)
+            if isinstance(text, str) and text:
+                full_content_parts.append(text)
+                token_queue.put(text)
+    finally:
+        token_queue.put(None)
+
+    full = "".join(full_content_parts)
+    return full if isinstance(full, str) else str(full)
+
+
 def synthesis_node(state: AgentState) -> AgentState:
     settings = get_settings()
     llm = get_chat_llm_for_request(state.get("model_id"), settings, temperature=0.1)
@@ -575,17 +663,37 @@ ATTACHMENT HANDLING:
 - For images: describe what you see and answer the user's question about the image
 """
 
-    prompt = _build_synthesis_prompt(
-        question=state["message"],
-        evidence=evidence,
-        history_section=history_section,
-        attachment_section=attachment_section,
-        grounding_instruction=grounding_instruction,
-        attachment_instruction=attachment_instruction,
-    )
+    config = None
+    try:
+        config = get_config()
+    except Exception:
+        pass
+    token_queue = (config or {}).get("configurable", {}).get("token_queue")
 
-    content = _invoke_llm(llm, prompt, attachments, settings)
-    parsed = _parse_synthesis_response(content, evidence, settings)
+    if token_queue:
+        prompt = _build_synthesis_prompt_streaming(
+            question=state["message"],
+            evidence=evidence,
+            history_section=history_section,
+            attachment_section=attachment_section,
+            grounding_instruction=grounding_instruction,
+            attachment_instruction=attachment_instruction,
+        )
+        content = _invoke_llm_streaming(llm, prompt, attachments, settings, token_queue)
+        parsed = _parse_streaming_response(content, evidence, settings)
+        if parsed is None:
+            parsed = _parse_synthesis_response(content, evidence, settings)
+    else:
+        prompt = _build_synthesis_prompt(
+            question=state["message"],
+            evidence=evidence,
+            history_section=history_section,
+            attachment_section=attachment_section,
+            grounding_instruction=grounding_instruction,
+            attachment_instruction=attachment_instruction,
+        )
+        content = _invoke_llm(llm, prompt, attachments, settings)
+        parsed = _parse_synthesis_response(content, evidence, settings)
 
     logger.info(
         "synthesis_llm_response",
@@ -603,6 +711,7 @@ ATTACHMENT HANDLING:
         and chunks
         and settings.rag_synthesis_max_retries > 0
         and not has_attachments
+        and not token_queue
     )
 
     if needs_retry:

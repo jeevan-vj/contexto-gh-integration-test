@@ -258,3 +258,50 @@ class TestChatEndpoint:
 
         last_event = events[-1]
         assert '"type":"done"' in last_event or '"type": "done"' in last_event
+
+    @patch("app.api.chat.get_graph")
+    def test_chat_true_token_streaming_via_queue(
+        self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        """Verify true streaming: when synthesis puts tokens in queue, they stream as received."""
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+
+        def invoke_with_queue(input, config=None):
+            result = {
+                "message": "Test",
+                "tenant_id": test_tenant.id,
+                "needs_clarification": False,
+                "final_answer": {
+                    "answer": "First Second Third",
+                    "confidence": 0.85,
+                    "citations": [],
+                },
+                "node_timings": {"gatekeeper": 1, "retrieve": 10, "rerank": 5, "synthesis": 100},
+            }
+            q = (config or {}).get("configurable", {}).get("token_queue")
+            if q:
+                for word in result["final_answer"]["answer"].split():
+                    q.put(word + " ")
+                q.put(None)
+            return result
+
+        mock_graph.invoke.side_effect = invoke_with_queue
+
+        response = client.post(
+            "/api/chat",
+            json={"message": "Test question", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+        content = response.content.decode("utf-8")
+        events = [line for line in content.split("\n") if line.startswith("data:")]
+        token_events = [e for e in events if '"type": "token"' in e or '"type":"token"' in e]
+        done_events = [e for e in events if '"type": "done"' in e or '"type":"done"' in e]
+
+        assert len(token_events) >= 3
+        assert len(done_events) == 1
+        done_data = json.loads(done_events[0].replace("data: ", ""))
+        assert done_data["payload"]["confidence"] == 0.85
+        assert "node_timings" in done_data["payload"]

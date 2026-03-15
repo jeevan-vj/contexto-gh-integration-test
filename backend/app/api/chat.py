@@ -1,5 +1,6 @@
 import asyncio
 import json
+import queue
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
@@ -153,6 +154,7 @@ def _save_messages_to_session(
 
 
 async def _stream_solution(data: dict, *, node_timings: dict | None = None) -> AsyncGenerator[bytes, None]:
+    """Fallback: stream answer word-by-word (for clarify path or when no tokens received)."""
     answer = data.get("answer", "")
     citations = data.get("citations", [])
     confidence = data.get("confidence", 0.0)
@@ -175,6 +177,83 @@ async def _stream_solution(data: dict, *, node_timings: dict | None = None) -> A
         done_payload["node_timings"] = node_timings
     yield f"data: {json.dumps({'type': 'done', 'payload': done_payload})}\n\n".encode("utf-8")
     logger.info("streaming_complete", token_count=token_count, citation_count=len(citations))
+
+
+async def _stream_chat_response(
+    agent,
+    invoke_input: dict,
+    tenant_names: list[str],
+    db: Session,
+    payload: ChatRequest,
+    current_user: dict,
+    attachments_json_str: str | None,
+) -> AsyncGenerator[bytes, None]:
+    """Stream chat response with true LLM token streaming. Falls back to simulated for clarify path."""
+    token_queue: queue.Queue = queue.Queue()
+    config = {"configurable": {"token_queue": token_queue}}
+
+    task = asyncio.create_task(asyncio.to_thread(agent.invoke, invoke_input, config))
+    received_any_token = False
+
+    try:
+        while True:
+            try:
+                item = await asyncio.to_thread(token_queue.get, True, 0.5)
+            except queue.Empty:
+                if task.done():
+                    result = task.result()
+                    if not received_any_token:
+                        answer = result["final_answer"].get("answer", "")
+                        answer = redact_tenant_leaks(answer, tenant_names)
+                        safe = redact_pii(answer)
+                        for token in safe.split(" "):
+                            payload_bytes = {"type": "token", "payload": {"text": token + " "}}
+                            yield f"data: {json.dumps(payload_bytes)}\n\n".encode("utf-8")
+                    break
+                continue
+
+            if item is None:
+                result = await task
+                break
+
+            received_any_token = True
+            yield f"data: {json.dumps({'type': 'token', 'payload': {'text': item}})}\n\n".encode("utf-8")
+    except Exception as e:
+        logger.error("chat_stream_error", error=str(e), exc_info=True)
+        yield f"data: {json.dumps({'type': 'error', 'payload': {'message': 'Stream failed'}})}\n\n".encode("utf-8")
+        return
+
+    final_answer = result["final_answer"]
+    final_answer["answer"] = redact_tenant_leaks(final_answer.get("answer", ""), tenant_names)
+    citations = final_answer.get("citations", [])
+    confidence = final_answer.get("confidence", 0.0)
+    node_timings = result.get("node_timings")
+
+    for citation in citations:
+        yield f"data: {json.dumps({'type': 'citation', 'payload': citation})}\n\n".encode("utf-8")
+
+    done_payload: dict = {"confidence": confidence}
+    if node_timings:
+        done_payload["node_timings"] = node_timings
+    yield f"data: {json.dumps({'type': 'done', 'payload': done_payload})}\n\n".encode("utf-8")
+
+    if payload.session_id:
+        safe_answer = redact_pii(final_answer["answer"])
+        _save_messages_to_session(
+            db=db,
+            session_id=payload.session_id,
+            user_id=current_user["id"],
+            user_message=payload.message,
+            assistant_message=safe_answer,
+            parent_message_id=payload.parent_message_id,
+            attachments_json=attachments_json_str,
+        )
+
+    logger.info(
+        "chat_response_ready",
+        confidence=confidence,
+        citation_count=len(citations),
+    )
 
 
 @router.post("/chat")
@@ -249,46 +328,25 @@ async def chat(payload: ChatRequest, current_user: dict = Depends(get_current_us
         attachments_json_str = json.dumps([a.model_dump() for a in payload.attachments])
 
     agent = get_graph()
-    result = await asyncio.to_thread(
-        agent.invoke,
-        {
-            "message": payload.message,
-            "tenant_id": payload.tenant_id,
-            "project_id": payload.project_id,
-            "chat_history": chat_history,
-            "attachments": processed_attachments,
-            "model_id": payload.model_id,
-        },
-    )
-
-    tenant_names = db.scalars(select(Tenant.name).where(~Tenant.id.in_(current_user["tenant_ids"]))).all()
-    final_answer = result["final_answer"].get("answer", "")
-    result["final_answer"]["answer"] = redact_tenant_leaks(final_answer, list(tenant_names))
-    
-    # Auto-save messages to session if session_id provided
-    if payload.session_id:
-        safe_answer = redact_pii(result["final_answer"]["answer"])
-        _save_messages_to_session(
-            db=db,
-            session_id=payload.session_id,
-            user_id=current_user["id"],
-            user_message=payload.message,
-            assistant_message=safe_answer,
-            parent_message_id=payload.parent_message_id,
-            attachments_json=attachments_json_str,
-        )
-
-    logger.info(
-        "chat_response_ready",
-        confidence=result["final_answer"].get("confidence"),
-        citation_count=len(result["final_answer"].get("citations", [])),
-    )
-
-    node_timings = result.get("node_timings")
-    if node_timings:
-        logger.info("pipeline_timings", **node_timings)
+    invoke_input = {
+        "message": payload.message,
+        "tenant_id": payload.tenant_id,
+        "project_id": payload.project_id,
+        "chat_history": chat_history,
+        "attachments": processed_attachments,
+        "model_id": payload.model_id,
+    }
+    other_tenant_names = list(db.scalars(select(Tenant.name).where(~Tenant.id.in_(current_user["tenant_ids"]))).all())
 
     return StreamingResponse(
-        _stream_solution(result["final_answer"], node_timings=node_timings),
+        _stream_chat_response(
+            agent=agent,
+            invoke_input=invoke_input,
+            tenant_names=other_tenant_names,
+            db=db,
+            payload=payload,
+            current_user=current_user,
+            attachments_json_str=attachments_json_str,
+        ),
         media_type="text/event-stream",
     )
