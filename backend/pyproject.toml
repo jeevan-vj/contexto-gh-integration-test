@@ -33,6 +33,9 @@ dependencies = [
   "mcp[cli]>=1.12.0",
   "fastembed>=0.7.0",
   "html2text>=2024.2.26",
+  "celery[redis]>=5.4.0",
+  "redis>=5.0.0",
+  "langchain-text-splitters>=1.1.1",
 ]
 
 [project.optional-dependencies]

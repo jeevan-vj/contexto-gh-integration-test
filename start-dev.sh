@@ -29,6 +29,13 @@ until docker-compose -f docker-compose.dev.yml exec -T postgres pg_isready -U co
 done
 echo "✅ Postgres is ready"
 
+# Check if Redis is ready
+until docker-compose -f docker-compose.dev.yml exec -T redis redis-cli ping 2>/dev/null | grep -q PONG; do
+    echo "   Waiting for Redis..."
+    sleep 1
+done
+echo "✅ Redis is ready"
+
 # Start backend in background
 echo "🐍 Starting Backend (FastAPI)..."
 cd backend
@@ -49,6 +56,20 @@ fi
 
 uvicorn app.main:app --reload --port 8000 &
 BACKEND_PID=$!
+
+# Start Celery worker and beat (connector sync)
+# Skip if USE_CELERY=false in project root or backend .env
+if ! (grep -qE "^USE_CELERY=false" ../.env 2>/dev/null || grep -qE "^USE_CELERY=false" .env 2>/dev/null); then
+    echo "🥬 Starting Celery worker..."
+    celery -A app.celery_app worker -l info &
+    CELERY_WORKER_PID=$!
+    echo "⏰ Starting Celery beat..."
+    celery -A app.celery_app beat -l info &
+    CELERY_BEAT_PID=$!
+else
+    CELERY_WORKER_PID=""
+    CELERY_BEAT_PID=""
+fi
 cd ..
 
 # Start frontend in background
@@ -67,6 +88,7 @@ echo "✨ Contexto is running!"
 echo "   Frontend: http://localhost:3000"
 echo "   Backend:  http://localhost:8000"
 echo "   API Docs: http://localhost:8000/docs"
+[ -n "$CELERY_WORKER_PID" ] && echo "   Celery:   worker + beat (connector sync)"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
@@ -76,6 +98,8 @@ cleanup() {
     echo "🛑 Stopping services..."
     kill $BACKEND_PID 2>/dev/null || true
     kill $FRONTEND_PID 2>/dev/null || true
+    [ -n "$CELERY_WORKER_PID" ] && kill $CELERY_WORKER_PID 2>/dev/null || true
+    [ -n "$CELERY_BEAT_PID" ] && kill $CELERY_BEAT_PID 2>/dev/null || true
     docker-compose -f docker-compose.dev.yml down
     echo "👋 Goodbye!"
     exit 0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +20,15 @@ ProgressCallback = Callable[[str, int], None]
 class SyncResult:
     items_synced: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class CheckpointState:
+    """Optional checkpoint for resumable sync (Onyx-style)."""
+
+    last_repo: str = ""
+    last_source_type: str = ""
+    has_more: bool = False
 
 
 class BaseSyncer(ABC):
@@ -55,7 +65,7 @@ class BaseSyncer(ABC):
     async def sync_incremental(self, event_type: str, payload: dict[str, Any]) -> SyncResult:
         """Handle a single webhook event."""
 
-    def _ingest_text(
+    async def _ingest_text(
         self,
         text: str,
         source_name: str,
@@ -69,7 +79,8 @@ class BaseSyncer(ABC):
         chunks_raw = chunk_text(text)
         chunks = [{"text": t, "metadata": extra_metadata or {}} for t in chunks_raw]
 
-        return upsert_chunks(
+        return await asyncio.to_thread(
+            upsert_chunks,
             tenant_id=self.tenant_id,
             project_id=self.project_id,
             source_type=source_type,

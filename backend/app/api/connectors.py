@@ -460,7 +460,17 @@ def trigger_sync(
     if inst.status not in ("active", "error"):
         raise HTTPException(status_code=400, detail=f"Cannot sync instance in '{inst.status}' state")
 
-    background_tasks.add_task(_run_sync_background, instance_id)
+    settings = get_settings()
+    if settings.use_celery:
+        try:
+            from app.background.tasks.connector_sync import sync_connector_instance
+
+            sync_connector_instance.delay(instance_id)
+        except Exception as e:
+            logger.warning("celery_enqueue_failed_fallback", error=str(e))
+            background_tasks.add_task(_run_sync_background, instance_id)
+    else:
+        background_tasks.add_task(_run_sync_background, instance_id)
     return {"status": "sync_started", "instance_id": instance_id}
 
 
@@ -764,8 +774,20 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks, db
     if not matched:
         return {"status": "ignored", "reason": "no matching connector instance"}
 
-    for inst in matched:
-        background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
+    settings = get_settings()
+    if settings.use_celery:
+        try:
+            from app.background.tasks.connector_sync import sync_connector_incremental
+
+            for inst in matched:
+                sync_connector_incremental.delay(inst.id, event_type, payload)
+        except Exception as e:
+            logger.warning("celery_webhook_enqueue_failed_fallback", error=str(e))
+            for inst in matched:
+                background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
+    else:
+        for inst in matched:
+            background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
 
     logger.info("webhook_dispatched", event=event_type, repo=repo_name, instances=len(matched))
     return {"status": "accepted", "event": event_type, "dispatched_to": len(matched)}

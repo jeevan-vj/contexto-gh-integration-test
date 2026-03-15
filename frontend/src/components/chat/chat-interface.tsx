@@ -37,6 +37,7 @@ export function ChatInterface() {
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const { selectedModelId, setAvailableModels } = useModelContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     fetchLLMModels()
@@ -96,6 +97,8 @@ export function ChatInterface() {
     const hasText = message.trim().length > 0;
     const hasFiles = attachedFiles.length > 0;
     if ((!hasText && !hasFiles) || !tenantId) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
 
     const userMessage = message;
     const filesToUpload = [...attachedFiles];
@@ -135,19 +138,23 @@ export function ChatInterface() {
       }
     }
 
-    await sendMessage({
-      message: userMessage || "Please analyze the attached file(s).",
-      tenantId,
-      projectId,
-      sessionId,
-      attachments: uploadedAttachments,
-      modelId: selectedModelId,
-    });
-    setPendingUserMessage(null);
-    setPendingAttachments([]);
+    try {
+      await sendMessage({
+        message: userMessage || "Please analyze the attached file(s).",
+        tenantId,
+        projectId,
+        sessionId,
+        attachments: uploadedAttachments,
+        modelId: selectedModelId,
+      });
+      setPendingUserMessage(null);
+      setPendingAttachments([]);
 
-    if (sessionId) {
-      await refreshCurrentSession();
+      if (sessionId) {
+        await refreshCurrentSession();
+      }
+    } finally {
+      sendingRef.current = false;
     }
   }
 

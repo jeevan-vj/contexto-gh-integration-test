@@ -148,7 +148,17 @@ export function useChatStream(): StreamState {
               citations: currentCitations.length > 0 ? [...currentCitations] : undefined,
               confidence: currentConfidence,
             };
-            setChatHistory((prev) => [...prev, userMessage, assistantMessage]);
+            setChatHistory((prev) => {
+              // Avoid duplicate append (e.g. from double-submit or React batching)
+              const last = prev[prev.length - 1];
+              if (
+                last?.role === "assistant" &&
+                last.content === assistantMessage.content
+              ) {
+                return prev;
+              }
+              return [...prev, userMessage, assistantMessage];
+            });
             return null;
           });
           return [];

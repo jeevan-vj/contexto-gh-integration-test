@@ -111,7 +111,7 @@ class JiraSyncer(BaseSyncer):
                     doc += f"\n\n## Comments\n\n{comments_text}"
 
                 source_url = f"{base_url}/browse/{key}"
-                n = self._ingest_text(
+                n = await self._ingest_text(
                     text=doc,
                     source_name=f"{project_key}/{key}",
                     source_type="jira_issue",

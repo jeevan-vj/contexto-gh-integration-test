@@ -93,6 +93,13 @@ class Settings(BaseSettings):
     jira_client_id: str = ""
     jira_client_secret: str = ""
 
+    # Celery / Redis (connector sync)
+    celery_broker_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:6379/0"
+    use_celery: bool = True
+    sync_interval_hours: int = 6
+    sync_scheduled_enabled: bool = True
+
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev
 

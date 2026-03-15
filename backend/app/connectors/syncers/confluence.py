@@ -109,7 +109,7 @@ class ConfluenceSyncer(BaseSyncer):
                 if not text_content.strip():
                     text_content = title
                 source_url = f"{base_url}/pages/viewpage.action?pageId={page_id}"
-                n = self._ingest_text(
+                n = await self._ingest_text(
                     text=f"# {title}\n\n{text_content}",
                     source_name=f"{space_key}/{title}",
                     source_type="confluence_page",

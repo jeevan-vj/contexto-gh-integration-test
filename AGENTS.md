@@ -381,6 +381,14 @@ External data sources can be connected via OAuth to automatically sync content i
 - **Incremental (webhook)**: GitHub webhook events trigger single-item re-ingestion
 - **Progress reporting**: `BaseSyncer._report_progress()` writes to `SyncLog.status_message` (throttled to 3s) for live frontend polling via `GET /api/connectors/instances/{id}/status`
 
+### Celery / Redis (Onyx-style)
+- **Queue**: Connector sync runs via Celery + Redis when `USE_CELERY=true` (default). Set `USE_CELERY=false` to fall back to FastAPI BackgroundTasks.
+- **Tasks**: `sync_connector_instance`, `sync_connector_incremental`, `check_and_sync_connectors`
+- **Per-repo**: GitHub enqueues one Celery task per repo for parallelism and finer retries
+- **Scheduled**: Celery Beat runs `check_and_sync_connectors` every `SYNC_INTERVAL_HOURS` (default 6h)
+- **Retries**: Tasks use exponential backoff (max 5 retries, backoff up to 600s)
+- **Docker**: `docker-compose up` starts `redis`, `celery-worker`, `celery-beat` alongside backend
+
 ### Known Gotchas
 - PostgreSQL stores naive datetimes; always normalize with `.replace(tzinfo=UTC)` before arithmetic with `datetime.now(UTC)`
 - `SQLAlchemy create_all()` does NOT add new columns to existing tables; use `_ensure_*` backfill functions in `init_db()`

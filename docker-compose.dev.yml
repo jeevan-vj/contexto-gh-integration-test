@@ -6,6 +6,13 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -20,3 +27,4 @@ services:
 volumes:
   qdrant_data:
   postgres_data:
+  redis_data:

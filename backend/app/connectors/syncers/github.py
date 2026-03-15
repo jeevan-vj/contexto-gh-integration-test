@@ -11,6 +11,7 @@ Handles full and incremental sync of:
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import subprocess
 import tempfile
@@ -129,6 +130,60 @@ class GitHubSyncer(BaseSyncer):
         self._report_progress("Sync complete", result.items_synced)
         return result
 
+    async def sync_repo(self, repo: str) -> SyncResult:
+        """Sync a single repo (for per-repo Celery tasks)."""
+        source_types = set(self.config.get("source_types", [
+            "repository", "issues", "pull_requests", "wiki", "discussions", "readme",
+        ]))
+        result = SyncResult()
+        repo_short = repo.split("/")[-1]
+
+        async with httpx.AsyncClient(timeout=60) as client:
+            try:
+                if "repository" in source_types:
+                    self._report_progress(f"Cloning {repo_short}...", result.items_synced)
+                    delete_chunks_by_repo(
+                        tenant_id=self.tenant_id,
+                        project_id=self.project_id,
+                        repo=repo,
+                    )
+                    n = await self._sync_code(repo)
+                    result.items_synced += n
+
+                if "issues" in source_types:
+                    self._report_progress(f"Syncing issues from {repo_short}...", result.items_synced)
+                    n = await self._sync_issues(client, repo)
+                    result.items_synced += n
+
+                if "pull_requests" in source_types:
+                    self._report_progress(f"Syncing PRs from {repo_short}...", result.items_synced)
+                    n = await self._sync_pull_requests(client, repo)
+                    result.items_synced += n
+
+                if "wiki" in source_types:
+                    self._report_progress(f"Syncing wiki from {repo_short}...", result.items_synced)
+                    n = await self._sync_wiki(repo)
+                    result.items_synced += n
+
+                if "discussions" in source_types:
+                    self._report_progress(f"Syncing discussions from {repo_short}...", result.items_synced)
+                    n = await self._sync_discussions(client, repo)
+                    result.items_synced += n
+
+                if "readme" in source_types:
+                    self._report_progress(f"Syncing docs from {repo_short}...", result.items_synced)
+                    n = await self._sync_readme(client, repo)
+                    result.items_synced += n
+
+                self._report_progress(f"Completed {repo_short}", result.items_synced)
+            except Exception as exc:
+                msg = f"{repo}: {exc}"
+                logger.exception("github_sync_repo_error", repo=repo)
+                result.errors.append(msg)
+                self._report_progress(f"Error on {repo_short}: {str(exc)[:80]}", result.items_synced)
+
+        return result
+
     # ------------------------------------------------------------------
     # Incremental (webhook) sync
     # ------------------------------------------------------------------
@@ -187,7 +242,8 @@ class GitHubSyncer(BaseSyncer):
                 return 0
 
             source_url_prefix = f"https://github.com/{repo}/blob/HEAD"
-            count = ingest_source_directory(
+            count = await asyncio.to_thread(
+                ingest_source_directory,
                 dir_path=clone_dir / repo_name,
                 tenant_id=self.tenant_id,
                 project_id=self.project_id,
@@ -233,7 +289,7 @@ class GitHubSyncer(BaseSyncer):
         if comments_text:
             doc += f"\n\n## Comments\n\n{comments_text}"
 
-        return self._ingest_text(
+        return await self._ingest_text(
             text=doc,
             source_name=f"{repo}/issues/{number}",
             source_type="github_issue",
@@ -293,7 +349,7 @@ class GitHubSyncer(BaseSyncer):
         if review_text:
             doc += f"\n\n## Reviews\n\n{review_text}"
 
-        return self._ingest_text(
+        return await self._ingest_text(
             text=doc,
             source_name=f"{repo}/pull/{number}",
             source_type="github_pr",
@@ -332,7 +388,7 @@ class GitHubSyncer(BaseSyncer):
                 if not content.strip():
                     continue
                 page_name = md_file.stem
-                count += self._ingest_text(
+                count += await self._ingest_text(
                     text=content,
                     source_name=f"{repo}/wiki/{page_name}",
                     source_type="github_wiki",
@@ -386,7 +442,7 @@ class GitHubSyncer(BaseSyncer):
             nodes = discussions_data.get("nodes", [])
 
             for disc in nodes:
-                count += self._sync_single_discussion_data(repo, disc)
+                count += await self._sync_single_discussion_data(repo, disc)
 
             page_info = discussions_data.get("pageInfo", {})
             if not page_info.get("hasNextPage"):
@@ -419,9 +475,9 @@ class GitHubSyncer(BaseSyncer):
         disc = data.get("data", {}).get("repository", {}).get("discussion")
         if not disc:
             return 0
-        return self._sync_single_discussion_data(repo, disc)
+        return await self._sync_single_discussion_data(repo, disc)
 
-    def _sync_single_discussion_data(self, repo: str, disc: dict) -> int:
+    async def _sync_single_discussion_data(self, repo: str, disc: dict) -> int:
         number = disc.get("number", 0)
         title = disc.get("title", "")
         body = disc.get("body") or ""
@@ -444,7 +500,7 @@ class GitHubSyncer(BaseSyncer):
                 c_author = (c.get("author") or {}).get("login", "unknown")
                 doc += f"\n**{c_author}**: {c.get('body', '')}\n"
 
-        return self._ingest_text(
+        return await self._ingest_text(
             text=doc,
             source_name=f"{repo}/discussions/{number}",
             source_type="github_discussion",
@@ -465,7 +521,7 @@ class GitHubSyncer(BaseSyncer):
                 headers={**self._headers(), "Accept": "application/vnd.github.raw+json"},
             )
             if resp.status_code == 200:
-                count += self._ingest_text(
+                count += await self._ingest_text(
                     text=resp.text,
                     source_name=f"{repo}/README.md",
                     source_type="document",
@@ -490,7 +546,7 @@ class GitHubSyncer(BaseSyncer):
                         headers=self._headers(),
                     )
                     if file_resp.status_code == 200:
-                        count += self._ingest_text(
+                        count += await self._ingest_text(
                             text=file_resp.text,
                             source_name=f"{repo}/docs/{f['name']}",
                             source_type="document",

@@ -27,23 +27,25 @@ def mock_ingest():
 
 
 class TestBaseSyncer:
-    def test_ingest_text_empty_returns_zero(self, mock_connector_instance, mock_ingest):
+    @pytest.mark.asyncio
+    async def test_ingest_text_empty_returns_zero(self, mock_connector_instance, mock_ingest):
         with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
             with patch("app.connectors.syncers.base.chunk_text", return_value=[]):
                 from app.connectors.syncers.slack import SlackSyncer
 
                 syncer = SlackSyncer(mock_connector_instance)
-                n = syncer._ingest_text("", "source", "slack_message")
+                n = await syncer._ingest_text("", "source", "slack_message")
                 assert n == 0
                 mock_ingest.assert_not_called()
 
-    def test_ingest_text_whitespace_only_returns_zero(self, mock_connector_instance, mock_ingest):
+    @pytest.mark.asyncio
+    async def test_ingest_text_whitespace_only_returns_zero(self, mock_connector_instance, mock_ingest):
         with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
             with patch("app.connectors.syncers.base.chunk_text", return_value=[]):
                 from app.connectors.syncers.slack import SlackSyncer
 
                 syncer = SlackSyncer(mock_connector_instance)
-                n = syncer._ingest_text("   \n  ", "source", "slack_message")
+                n = await syncer._ingest_text("   \n  ", "source", "slack_message")
                 assert n == 0
 
 

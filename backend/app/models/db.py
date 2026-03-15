@@ -119,6 +119,21 @@ class SyncLog(Base):
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
 
+class ConnectorCheckpoint(Base):
+    """Checkpoint for resumable sync (Onyx-style)."""
+
+    __tablename__ = "connector_checkpoints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    connector_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("connector_instances.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    checkpoint_data: Mapped[str] = mapped_column(Text, default="{}")  # JSON: last_repo, last_source_type
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    connector_instance: Mapped[ConnectorInstance] = relationship()
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
@@ -184,6 +199,7 @@ def init_db() -> None:
     _ensure_chat_session_columns()
     _ensure_chat_message_columns()
     _ensure_connector_tables()
+    _ensure_connector_checkpoint()
 
 
 def _ensure_chat_session_columns() -> None:
@@ -228,6 +244,13 @@ def _ensure_connector_tables() -> None:
             with engine.begin() as conn:
                 for s in stmts:
                     conn.execute(text(s))
+
+
+def _ensure_connector_checkpoint() -> None:
+    """Ensure connector_checkpoints table exists."""
+    inspector = inspect(engine)
+    if "connector_checkpoints" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[ConnectorCheckpoint.__table__])
 
 
 def _ensure_chat_message_columns() -> None:

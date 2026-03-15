@@ -31,6 +31,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
   backend:
     build:
       context: ./backend
@@ -41,9 +48,37 @@ services:
     depends_on:
       - qdrant
       - postgres
+      - redis
     volumes:
       - ./backend:/app
       - ./data:/data
+
+  celery-worker:
+    build:
+      context: ./backend
+    env_file:
+      - .env.example
+    command: celery -A app.celery_app worker -l info
+    depends_on:
+      - backend
+      - redis
+      - postgres
+      - qdrant
+    volumes:
+      - ./backend:/app
+      - ./data:/data
+
+  celery-beat:
+    build:
+      context: ./backend
+    env_file:
+      - .env.example
+    command: celery -A app.celery_app beat -l info
+    depends_on:
+      - backend
+      - redis
+    volumes:
+      - ./backend:/app
 
   frontend:
     build:
@@ -62,3 +97,4 @@ volumes:
   ollama_data:
   qdrant_data:
   postgres_data:
+  redis_data:

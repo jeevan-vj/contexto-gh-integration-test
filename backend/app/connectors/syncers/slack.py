@@ -112,7 +112,7 @@ class SlackSyncer(BaseSyncer):
                     full_text += f"\n\n## Thread replies\n\n{thread_text}"
 
                 source_url = f"https://app.slack.com/client/.../C...?msg={ts}"
-                n = self._ingest_text(
+                n = await self._ingest_text(
                     text=full_text,
                     source_name=f"{display}/{ts}",
                     source_type="slack_message",

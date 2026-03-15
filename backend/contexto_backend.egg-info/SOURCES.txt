@@ -1,5 +1,6 @@
 pyproject.toml
 app/__init__.py
+app/celery_app.py
 app/config.py
 app/logging.py
 app/main.py
