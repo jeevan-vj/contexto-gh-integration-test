@@ -1,7 +1,10 @@
-import { MessageSquarePlus, FileText, FileCode, Image as ImageIcon, FileSpreadsheet, Download } from "lucide-react";
+import { MessageSquarePlus, FileText, FileCode, Image as ImageIcon, FileSpreadsheet, Download, RotateCcw, Pencil } from "lucide-react";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
 import { getApiBaseUrl } from "@/lib/api-client";
-import { useEffect, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
+
+import { AgentTrace } from "@/components/chat/agent-trace";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
 
 function FormattedText({ text, onReplyClick, message }: { text: string; onReplyClick?: (message: ChatMessageWithThread, selectedText: string) => void; message: ChatMessageWithThread }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -9,39 +12,36 @@ function FormattedText({ text, onReplyClick, message }: { text: string; onReplyC
   const [buttonPos, setButtonPos] = useState({ top: 0, left: 0 });
   const [selectedText, setSelectedText] = useState("");
 
-  useEffect(() => {
-    const handleSelection = () => {
-      const selection = window.getSelection();
-      if (!selection || selection.isCollapsed || !containerRef.current) {
-        setShowReplyButton(false);
-        return;
-      }
+  const updateSelection = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !containerRef.current) {
+      setShowReplyButton(false);
+      return;
+    }
 
-      // Check if the selection is within this specific message bubble
-      if (containerRef.current.contains(selection.anchorNode) && containerRef.current.contains(selection.focusNode)) {
-        const text = selection.toString().trim();
-        if (text) {
-          const range = selection.getRangeAt(0);
-          const rect = range.getBoundingClientRect();
-          const containerRect = containerRef.current.getBoundingClientRect();
+    if (
+      containerRef.current.contains(selection.anchorNode) &&
+      containerRef.current.contains(selection.focusNode)
+    ) {
+      const selected = selection.toString().trim();
+      if (selected) {
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        const containerRect = containerRef.current.getBoundingClientRect();
 
-          setButtonPos({
-            top: rect.top - containerRect.top - 40, // Position above the selection
-            left: rect.left - containerRect.left + (rect.width / 2) - 16 // Center horizontally
-          });
-          setSelectedText(text);
-          setShowReplyButton(true);
-        } else {
-          setShowReplyButton(false);
-        }
+        setButtonPos({
+          top: rect.top - containerRect.top - 40,
+          left: rect.left - containerRect.left + rect.width / 2 - 16,
+        });
+        setSelectedText(selected);
+        setShowReplyButton(true);
       } else {
         setShowReplyButton(false);
       }
-    };
-
-    document.addEventListener("selectionchange", handleSelection);
-    return () => document.removeEventListener("selectionchange", handleSelection);
-  }, []);
+    } else {
+      setShowReplyButton(false);
+    }
+  };
 
   const handleReplySelected = () => {
     if (onReplyClick && selectedText) {
@@ -51,15 +51,17 @@ function FormattedText({ text, onReplyClick, message }: { text: string; onReplyC
     }
   };
 
-  const lines = text.split("\n");
-  
   return (
-    <div ref={containerRef} className="space-y-1 relative">
-      {/* Floating Reply Button for Text Selection */}
+    <div
+      ref={containerRef}
+      className="relative"
+      onMouseUp={onReplyClick ? updateSelection : undefined}
+      onTouchEnd={onReplyClick ? updateSelection : undefined}
+    >
       {showReplyButton && onReplyClick && (
         <button
           onMouseDown={(e) => {
-            e.preventDefault(); // Prevent selection from clearing before click
+            e.preventDefault();
             handleReplySelected();
           }}
           style={{ top: buttonPos.top, left: buttonPos.left }}
@@ -70,53 +72,7 @@ function FormattedText({ text, onReplyClick, message }: { text: string; onReplyC
           Reply
         </button>
       )}
-
-      {lines.map((line, idx) => {
-        const trimmed = line.trim();
-        
-        if (!trimmed) {
-          return <div key={idx} className="h-2" />;
-        }
-        
-        if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
-          return (
-            <div key={idx} className="font-semibold text-sidebar-text mt-3 mb-1">
-              {trimmed.slice(2, -2)}
-            </div>
-          );
-        }
-        
-        if (trimmed.startsWith("• ") || trimmed.startsWith("- ") || /^\d+\.\s/.test(trimmed)) {
-          const content = trimmed.replace(/^[•\-]\s*/, "").replace(/^\d+\.\s*/, "");
-          const prefix = trimmed.match(/^[•\-]|\d+\./)?.[0] || "•";
-          return (
-            <div key={idx} className="flex gap-2 pl-2">
-              <span className="text-sidebar-muted shrink-0 w-4">{prefix}</span>
-              <span>{content}</span>
-            </div>
-          );
-        }
-        
-        if (trimmed.startsWith("[KB]")) {
-          return (
-            <div key={idx} className="flex gap-2">
-              <span className="text-green-500 font-medium shrink-0">[KB]</span>
-              <span>{trimmed.slice(4).trim()}</span>
-            </div>
-          );
-        }
-        
-        if (trimmed.startsWith("[LLM]")) {
-          return (
-            <div key={idx} className="flex gap-2 mt-2 pt-2 border-t border-sidebar-border/50">
-              <span className="text-blue-400 font-medium shrink-0">[LLM]</span>
-              <span className="text-sidebar-muted">{trimmed.slice(5).trim()}</span>
-            </div>
-          );
-        }
-        
-        return <div key={idx}>{line}</div>;
-      })}
+      <ChatMarkdown text={text} />
     </div>
   );
 }
@@ -201,15 +157,43 @@ function AttachmentStrip({ attachments }: { attachments: ChatAttachment[] }) {
 interface MessageBubbleProps {
   message: ChatMessageWithThread;
   onReplyClick?: (message: ChatMessageWithThread, selectedText?: string) => void;
+  onRegenerate?: (message: ChatMessageWithThread) => void;
+  onEdit?: (message: ChatMessageWithThread) => void;
   isThreadMode?: boolean;
+  isEditing?: boolean;
+  editDraft?: string;
+  onEditDraftChange?: (value: string) => void;
+  onEditSubmit?: () => void;
+  onEditCancel?: () => void;
 }
 
-export function MessageBubble({ message, onReplyClick, isThreadMode = false }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  onReplyClick,
+  onRegenerate,
+  onEdit,
+  isThreadMode = false,
+  isEditing = false,
+  editDraft = "",
+  onEditDraftChange,
+  onEditSubmit,
+  onEditCancel,
+}: MessageBubbleProps) {
   const { role, content, reply_count, attachments } = message;
 
   if (role === "user") {
     return (
       <div className="group relative flex w-full justify-end mb-4">
+        {!isThreadMode && onEdit && message.id && message.id > 0 && !isEditing && (
+          <button
+            type="button"
+            onClick={() => onEdit(message)}
+            className="absolute left-0 -translate-x-full top-1/2 -translate-y-1/2 mr-2 opacity-0 group-hover:opacity-100 transition-all duration-200 ease-out motion-reduce:transition-none bg-sidebar-hover border border-sidebar-border rounded-lg p-1.5 shadow-sm text-sidebar-text-muted hover:text-sidebar-text focus:outline-none focus:ring-2 focus:ring-sidebar-border z-10"
+            title="Edit message"
+          >
+            <Pencil size={16} />
+          </button>
+        )}
         {!isThreadMode && onReplyClick && (
           <button
             onClick={() => onReplyClick(message)}
@@ -225,7 +209,33 @@ export function MessageBubble({ message, onReplyClick, isThreadMode = false }: M
             {attachments && attachments.length > 0 && (
               <AttachmentStrip attachments={attachments} />
             )}
-            <FormattedText text={content} onReplyClick={!isThreadMode ? onReplyClick : undefined} message={message} />
+            {isEditing ? (
+              <div className="space-y-2">
+                <textarea
+                  value={editDraft}
+                  onChange={(e) => onEditDraftChange?.(e.target.value)}
+                  className="w-full min-h-[80px] rounded-lg border border-sidebar-border bg-main-bg px-3 py-2 text-sm text-sidebar-text focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={onEditCancel}
+                    className="text-xs text-sidebar-text-muted hover:text-sidebar-text"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onEditSubmit}
+                    className="rounded-lg bg-blue-600/80 px-3 py-1 text-xs font-medium text-white hover:bg-blue-600"
+                  >
+                    Save & resend
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <FormattedText text={content} onReplyClick={!isThreadMode ? onReplyClick : undefined} message={message} />
+            )}
           </div>
           
           {!isThreadMode && reply_count > 0 && onReplyClick && (
@@ -248,6 +258,24 @@ export function MessageBubble({ message, onReplyClick, isThreadMode = false }: M
       </div>
       <div className="flex-1 space-y-2 overflow-hidden px-1 text-sm text-sidebar-text leading-relaxed">
         <FormattedText text={content} onReplyClick={!isThreadMode ? onReplyClick : undefined} message={message} />
+        {(message.agent_steps?.length || message.verification) && (
+          <AgentTrace
+            steps={message.agent_steps}
+            verification={message.verification}
+            className="mt-2"
+          />
+        )}
+        {!isThreadMode && onRegenerate && message.id && message.id > 0 && (
+          <button
+            type="button"
+            onClick={() => onRegenerate(message)}
+            className="inline-flex items-center gap-1 text-xs text-sidebar-text-muted hover:text-sidebar-text transition-colors"
+            title="Regenerate response"
+          >
+            <RotateCcw size={12} />
+            Regenerate
+          </button>
+        )}
         
         {/* Thread Indicator */}
         {!isThreadMode && reply_count > 0 && onReplyClick && (
@@ -276,4 +304,4 @@ export function MessageBubble({ message, onReplyClick, isThreadMode = false }: M
       )}
     </div>
   );
-}
+});

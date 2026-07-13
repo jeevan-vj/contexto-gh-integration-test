@@ -1,5 +1,5 @@
 export type Tenant = { id: number; name: string };
-export type Project = { id: number; tenant_id: number; name: string };
+export type Project = { id: number; tenant_id: number; name: string; persona_prompt?: string | null };
 
 export type ModelOption = {
   id: string;
@@ -43,13 +43,31 @@ export type Citation = {
 export type DonePayload = {
   confidence?: number;
   node_timings?: Record<string, number>;
+  retrieve_pass?: number;
+  tool_call_count?: number;
+  verification?: Verification;
+  agent_steps?: AgentStep[];
 };
+
+export type StatusPayload = { stage: string; message?: string };
+export type AgentStep = { step: string; detail: string; data?: Record<string, unknown> | null };
+export type Verification = {
+  enabled: boolean;
+  faithfulness: number;
+  supported_claims?: string[];
+  unsupported_claims?: string[];
+  verdict: "grounded" | "partially_grounded" | "ungrounded" | "needs_retry" | "not_enabled";
+};
+
+export type ErrorPayload = { code: string; message: string };
 
 export type StreamEvent =
   | { type: "token"; payload: { text: string } }
   | { type: "citation"; payload: Citation }
   | { type: "done"; payload: DonePayload }
-  | { type: "error"; payload: { message: string } };
+  | { type: "status"; payload: StatusPayload }
+  | { type: "agent_step"; payload: AgentStep }
+  | { type: "error"; payload: ErrorPayload };
 
 export type IngestionJob = {
   id: number;
@@ -79,6 +97,11 @@ export interface ChatMessageWithThread {
   parent_message_id: number | null;
   reply_count: number;
   attachments?: ChatAttachment[];
+  citations?: Citation[];
+  confidence?: number | null;
+  model_id?: string | null;
+  agent_steps?: AgentStep[];
+  verification?: Verification | null;
 }
 
 export interface ThreadState {

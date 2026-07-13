@@ -1,0 +1,263 @@
+# Contexto RAG & Jan-Inspired Improvement Roadmap
+
+Track implementation progress here. Mark items with status: `not_started` | `in_progress` | `done` | `deferred` | `wont_do`.
+
+**References**
+
+- [Jan](https://github.com/janhq/jan) — local chat, OpenAI-compat server, MCP client patterns
+- [Contexto vs Onyx gap analysis](./CONTEXTO_VS_ONYX_GAP_ANALYSIS.md) — enterprise RAG benchmark
+- Completed work: Jan-inspired chat resilience + `/v1/chat/completions` (see git history / prior plan)
+
+**Legend**
+
+| Status | Meaning |
+|--------|---------|
+| ⬜ `not_started` | Not begun |
+| 🟡 `in_progress` | Active work |
+| ✅ `done` | Shipped and verified |
+| ⏸ `deferred` | Postponed with reason |
+| 🚫 `wont_do` | Explicitly out of scope |
+
+---
+
+## 0. Completed baseline (do not re-implement)
+
+| ID | Item | Status | Notes |
+|----|------|--------|-------|
+| B1 | SSE v2 (`status`, structured `error`, `token`, `citation`, `done`) | ✅ `done` | [`backend/app/api/chat.py`](../backend/app/api/chat.py) |
+| B2 | Clarify fast-path (skip full graph) | ✅ `done` | Gatekeeper precheck in chat API |
+| B3 | Stream cancel (client disconnect + AbortController + Stop UI) | ✅ `done` | Backend + [`use-chat-stream.ts`](../frontend/src/hooks/use-chat-stream.ts) |
+| B4 | Shared SSE parser + markdown streaming | ✅ `done` | [`chat-stream-client.ts`](../frontend/src/lib/chat-stream-client.ts), `react-markdown` |
+| B5 | Persist citations/confidence/model on messages | ✅ `done` | `ChatMessageDB` columns + sessions API |
+| B6 | OpenAI-compat `POST /v1/chat/completions` | ✅ `done` | [`openai_compat.py`](../backend/app/api/openai_compat.py) |
+| B7 | Tenant API keys (`ctxo_…`) | ✅ `done` | [`api_keys.py`](../backend/app/api/api_keys.py) |
+| B8 | Docs: Jan inbound LLM + outbound API | ✅ `done` | [`AGENTS.md`](../AGENTS.md), [`.env.example`](../.env.example) |
+| B9 | Chat UI responsiveness (rAF batching, pinned scroll, memoized markdown) | ✅ `done` | [`use-chat-stream.ts`](../frontend/src/hooks/use-chat-stream.ts), [`chat-interface.tsx`](../frontend/src/components/chat/chat-interface.tsx) |
+| B10 | Synthesis JSON leak fix (Ollama ignores streaming format) | ✅ `done` | [`synthesis.py`](../backend/app/agents/synthesis.py), [`assistant-answer.ts`](../frontend/src/lib/assistant-answer.ts) |
+
+---
+
+## 1. Jan-inspired product & integration
+
+*Jan is a chat shell + local API + MCP — not an enterprise RAG reference. Adopt UX and interoperability, not llama.cpp/Tauri.*
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| J1 | **Per-project / per-tenant assistants** (custom system prompt / persona) | P1 | ✅ `done` | | `projects.persona_prompt` + [`PersonaSettings`](../frontend/src/components/layout/persona-settings.tsx) |
+| J2 | **Model & embedding health in UI** | P1 | ✅ `done` | | [`LlmStatusBanner`](../frontend/src/components/layout/llm-status-banner.tsx) + `/api/llm/status` |
+| J3 | **“Index built with model X” banner** | P1 | ✅ `done` | | Index mismatch/info banner in dashboard layout |
+| J4 | **Chat “agent mode”** (tool loop: search / ask / optional list docs) | P2 | ✅ `done` | | Research mode → `agent_tools` node (`search_knowledge`, `get_document` hints) |
+| J5 | **MCP auth** (API keys / OAuth, no bare `tenant_id`) | P2 | ✅ `done` | | `MCP_REQUIRE_API_KEY` + `CONTEXTO_API_KEY` env; [`app/mcp/auth.py`](../backend/app/mcp/auth.py) |
+| J6 | **Connector “extension” contract** | P3 | ✅ `done` | | [`docs/CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md) |
+| J7 | **Air-gapped deployment guide** | P2 | ✅ `done` | | [`docs/AIR_GAPPED_DEPLOYMENT.md`](./AIR_GAPPED_DEPLOYMENT.md) |
+| J8 | **Jan UI parity** (regenerate, edit message, branch) | P3 | ✅ `done` | | Regenerate/edit in [`message-bubble.tsx`](../frontend/src/components/chat/message-bubble.tsx); session branch via chat API |
+
+**Explicitly out of scope (Jan-shaped, not Contexto-shaped)**
+
+| ID | Item | Status | Reason |
+|----|------|--------|--------|
+| JX1 | Rebuild as Tauri desktop app | 🚫 `wont_do` | Contexto is multi-tenant web RAG |
+| JX2 | Replace Qdrant with Jan/llama.cpp stack | 🚫 `wont_do` | Different product layer |
+
+---
+
+## 2. Embeddings & vector index
+
+*Structural approach is correct: same `get_embeddings()` for ingest and query, separate from chat LLM. Improve ops, chunking, and retrieval features.*
+
+### 2.1 Architecture assessment (reference only)
+
+| Check | Current state | Verdict |
+|-------|---------------|---------|
+| Ingest uses `embed_documents` | [`upsert_chunks`](../backend/app/ingestion/common.py) | ✅ Correct |
+| Query uses `embed_query` | [`retrieval_node`](../backend/app/agents/retrieval.py) | ✅ Correct |
+| Chat LLM ≠ embedding model | `llm_provider` vs `embedding_provider` | ✅ Correct |
+| Collection dimension guard | [`ensure_collection`](../backend/app/vectordb/collections.py) | ✅ Correct |
+| Delete-before-upsert per source | `delete_chunks_by_source` | ✅ Correct |
+| Jan `generic_openai` for chat only | User must configure embed provider separately | ⚠️ Document (J7, E1) |
+
+### 2.2 Implementation backlog
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| E1 | **Embedding ops doc** (model change → full re-index) | P1 | ✅ `done` | | [`docs/EMBEDDING_OPS.md`](./EMBEDDING_OPS.md) |
+| E2 | **Store embedding model version on tenant/project** | P1 | ✅ `done` | | `tenants.index_embedding_*` + update on `upsert_chunks` |
+| E3 | **Re-index job** (re-embed all sources for tenant) | P2 | ✅ `done` | | `POST/GET /api/ingest/reindex`; Celery `process_reindex_job` |
+| E4 | **Query embedding cache** | P3 | ✅ `done` | | [`embedding_cache.py`](../backend/app/llm/embedding_cache.py) wraps `embed_query` in `get_embeddings()` |
+| E5 | **Async embed workers for large ingest** | P2 | ✅ `done` | | `ASYNC_INGEST_*`; Celery `process_document_ingest`; status `queued` |
+| E6 | **Probe embeddings in `/health` or `/api/llm/models`** | P1 | ✅ `done` | | `GET /api/llm/status` + `GET /api/llm/index-metadata/{tenant_id}` |
+| E7 | **Validate Jan does not serve embeddings** | P2 | ✅ `done` | | Documented in [`EMBEDDING_OPS.md`](./EMBEDDING_OPS.md) |
+
+### 2.3 Chunking & ingest quality
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| C1 | **Align chunk sizes** (900 vs 1500 inconsistency) | P1 | ✅ `done` | | `rag_chunk_size` / `rag_chunk_overlap` in config + ingest |
+| C2 | **Contextual retrieval** (prepend doc/section title to chunk text) | P1 | ✅ `done` | | [`app/ingestion/contextual.py`](../backend/app/ingestion/contextual.py); embed prefix, raw `chunk_text` |
+| C3 | **Multipass / parent-child chunks** | P3 | ✅ `done` | | `rag_parent_child_chunks_enabled`; summary chunks in [`chunking.py`](../backend/app/ingestion/chunking.py) |
+| C4 | **More document formats** (DOCX, HTML, PPTX) | P2 | ✅ `done` | | HTML, DOCX, PPTX in [`documents.py`](../backend/app/ingestion/documents.py) |
+| C5 | **Sentence-aware chunker** | P3 | ✅ `done` | | `RAG_CHUNK_STRATEGY=sentence` in [`chunking.py`](../backend/app/ingestion/chunking.py) |
+
+---
+
+## 3. Retrieval stack (hybrid, KG, rerank)
+
+*Features exist but default **off** in [`config.py`](../backend/app/config.py). Turning them on in staging and measuring is higher leverage than new code.*
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| R1 | **Enable hybrid search in staging** | P0 | ✅ `done` | | `RAG_PROFILE=staging`; run `migrate_hybrid.py` if needed |
+| R2 | **Enable reranker in staging** | P0 | ✅ `done` | | Via staging profile; see [`RAG_TUNING.md`](./RAG_TUNING.md) |
+| R3 | **Enable KG in staging** | P1 | ✅ `done` | | Staging profile enables KG; enqueue gated on `rag_kg_enabled` |
+| R4 | **Golden-set eval harness** | P0 | ✅ `done` | | [`golden_eval_cases.json`](../backend/data/golden_eval_cases.json), `run_golden_eval.py` |
+| R5 | **Tune `rag_score_threshold` / top_k** | P1 | ✅ `done` | | Baselines in [`RAG_TUNING.md`](./RAG_TUNING.md) |
+| R6 | **Production feature-flag profile** | P1 | ✅ `done` | | `RAG_PROFILE=production` in `app/rag/profile.py` |
+
+---
+
+## 4. Agentic RAG (graph evolution)
+
+*Today: fixed DAG `gatekeeper → retrieve → rerank → synthesis`. Correct for governed Q&A; not a multi-step agent loop.*
+
+### 4.1 Current vs target
+
+| Pattern | Contexto today | Target option |
+|---------|----------------|---------------|
+| Fixed pipeline | ✅ Yes | Keep as default mode |
+| Query expansion (2nd embed+search) | ✅ Heuristic in retrieval | Keep |
+| LLM-driven multi-step retrieve | ❌ No | Bounded loop (A2) |
+| Tool-calling (MCP parity in chat) | ❌ MCP external only | Agent mode (J4) |
+| Self-grade evidence → re-retrieve | ❌ No | Grade node (A2) |
+
+### 4.2 Implementation backlog
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| A1 | **Design doc: agent modes** (`pipeline` vs `agentic`) | P1 | ✅ `done` | | [`docs/AGENT_MODES.md`](./AGENT_MODES.md) |
+| A2 | **`grade_evidence` node** + conditional re-retrieve (max 2) | P1 | ✅ `done` | | `grade_evidence_node` + `rag_max_retrieve_passes`; on in staging |
+| A3 | **Planner node** (optional query decomposition) | P2 | ✅ `done` | | `planner` node; research + `RAG_PLANNER_ENABLED`; RRF merge in retrieve |
+| A4 | **Tool definitions in graph** (`search_knowledge`, `get_document`) | P2 | ✅ `done` | | [`knowledge_tools.py`](../backend/app/rag/knowledge_tools.py) + `agent_tools` node |
+| A5 | **Synthesis-only final step** (no tool answer without citations) | P1 | ✅ `done` | | Grade loop always routes to `synthesis`; no bypass |
+| A6 | **UI toggle: Pipeline / Research mode** | P2 | ✅ `done` | | Chat **Research mode** checkbox → `research_mode` + grade loop |
+| A7 | **Metrics: retrieve iterations, tool calls** | P2 | ✅ `done` | | `retrieve_pass`, `tool_call_count` on SSE `done`; `node_timings` |
+
+**Anti-patterns to avoid**
+
+- Unbounded ReAct loops (cost + latency + citation drift)
+- Letting the model answer without passing through synthesis + citation mapping
+- Tool calls without `enforce_tenant_access` on every search
+
+---
+
+## 5. Platform, security & ops (from gap analysis)
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| P1 | **Authenticate `GET /ingest/status/{job_id}`** | P1 | ✅ `done` | | JWT + `enforce_tenant_access`; tests in `test_api_ingest_status_auth.py` |
+| P2 | **Structured errors (`ContextoError` + codes)** | P2 | ✅ `done` | | [`app/errors.py`](../backend/app/errors.py) + FastAPI handler |
+| P3 | **Rate limiting** (chat + API keys) | P2 | ✅ `done` | | Per-tenant `/api/chat` + OpenAI-compat; `RATE_LIMIT_*` |
+| P4 | **GitHub Actions CI** (pytest + vitest + e2e) | P1 | ✅ `done` | | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
+| P5 | **OIDC / SSO** | P3 | ✅ `done` | | [`docs/OIDC_SSO.md`](./OIDC_SSO.md); `/api/auth/oidc/*` + login SSO button |
+| P6 | **RBAC** (curator/admin) | P3 | ✅ `done` | | `user_tenants.role`; ingest=curator+; admin APIs; `PATCH .../members/{id}/role` |
+
+---
+
+## 6. Suggested implementation waves
+
+### Wave 1 — Measure before building (1–2 weeks)
+
+| Order | IDs | Goal |
+|-------|-----|------|
+| 1 | R1, R2, R4 | Turn on hybrid + rerank; run golden eval |
+| 2 | R5, R6 | Tune thresholds; production flag profile |
+| 3 | E6, J3, E1 | Embedding health + ops documentation |
+
+### Wave 2 — Retrieval quality (2–3 weeks)
+
+| Order | IDs | Goal |
+|-------|-----|------|
+| 1 | C1, C2 | Chunk consistency + contextual retrieval |
+| 2 | R3 | KG on in staging; eval impact |
+| 3 | A1, A2, A5 | Bounded agentic re-retrieve |
+
+### Wave 3 — Product & integration (3–4 weeks)
+
+| Order | IDs | Goal |
+|-------|-----|------|
+| 1 | J1, J2, J7 | Personas + health UI + air-gap guide |
+| 2 | J4, J5, A4 | Agent mode + MCP auth alignment |
+| 3 | E3, E5 | Re-index + async embed (if scale requires) |
+
+### Wave 4 — Enterprise hardening
+
+| Order | IDs | Goal |
+|-------|-----|------|
+| 1 | P1, P4 | Security + CI |
+| 2 | P2, P3 | Errors + rate limits |
+| 3 | C4, P5, P6 | Formats + authz (as needed) |
+
+---
+
+## 7. Progress summary (update weekly)
+
+| Area | Total | Done | In progress | Not started |
+|------|-------|------|-------------|-------------|
+| Baseline (B*) | 10 | 10 | 0 | 0 |
+| Jan (J*) | 8 | 8 | 0 | 0 |
+| Embeddings (E*) | 7 | 6 | 0 | 1 |
+| Chunking (C*) | 5 | 5 | 0 | 0 |
+| Retrieval (R*) | 6 | 6 | 0 | 0 |
+| Agentic (A*) | 7 | 7 | 0 | 0 |
+| Platform (P*) | 6 | 6 | 0 | 0 |
+| **Backlog total** | **39** | **39** | **0** | **0** |
+
+*Baseline B1–B10 already done; backlog counts only open work.*
+
+---
+
+## 8. How to update this doc
+
+1. Pick an ID (e.g. `R1`).
+2. Set **Status** in the table to `in_progress` while working.
+3. On merge, set to `done` and add a **Notes** column link (PR, commit, or doc).
+4. Refresh **§7 Progress summary** counts.
+5. Optional: add a dated changelog subsection below.
+
+### Changelog
+
+| Date | Change |
+|------|--------|
+| 2026-06-04 | Initial roadmap from Jan/RAG/embeddings/agentic review |
+| 2026-06-04 | Wave 1 TDD: R4/R6, E1/E2/E6/E7, C1, P1, R1/R2/R5; J3 API only |
+| 2026-06-04 | Wave 1 complete: R3, J2/J3 UI banners, KG enqueue tests, duplicate `kg.py` fix |
+| 2026-06-04 | Wave 2: C2 contextual retrieval, A1 doc, A2 grade_evidence loop, A5 enforced |
+| 2026-06-04 | Wave 3: J1 personas, J7 air-gap, J5 MCP auth, A6 research mode UI |
+| 2026-06-04 | Wave 3/4: J4/A4 agent_tools, A7 metrics, E3 reindex, P4 CI |
+| 2026-06-04 | Wave 4: P2/P3 errors+rate limit, E5 async ingest, C4 HTML/DOCX, A3 planner, J6 connector doc |
+| 2026-06-04 | E4 embedding cache, C4 PPTX, J8 regenerate/edit UI + session branch API |
+| 2026-06-04 | Roadmap complete: C3/C5 chunking, P5 OIDC, P6 RBAC |
+| 2026-06-04 | Post-roadmap: chat UI perf (B9), synthesis JSON streaming filter (B10), Ollama model-match fix, `RAG_KG_ENABLED` dev guidance |
+| 2026-07-13 | VA1 shipped: verified agent loop (`verify` node), LLM grader rewrite, SSE `agent_step`, groundedness UI/persistence |
+
+---
+
+## 9. Verified Agent Loop (VA1)
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| VA1 | **Claim-verified agent loop + reasoning trace** | P0 | ✅ `done` | | LLM grade rewrite + verify node with bounded re-retrieve; SSE `agent_step`; UI groundedness panel; persisted `agent_trace_json`; tests in backend + vitest |
+
+---
+
+## 10. Quick decision log
+
+Record trade-offs here so future work stays consistent.
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-06-04 | Default graph stays **pipeline**, not full ReAct | Predictable citations, tenant safety, lower cost |
+| 2026-06-04 | Jan used for **interop + UX**, Onyx for **RAG depth** | Jan is not a KB/RAG product |
+| 2026-06-04 | Embeddings: fix **chunking + ops** before new embed providers | Same-model ingest/query already correct |
+| 2026-06-04 | Filter synthesis JSON at stream time, not only at parse time | Ollama models ignore delimiter format; tokens were leaking to UI |
+| 2026-06-04 | Frontend `normalizeAssistantAnswer()` as defense-in-depth | Cleans legacy JSON in history + live bubble |
+| | | |

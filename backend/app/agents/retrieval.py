@@ -60,6 +60,23 @@ def _merge_and_dedupe_chunks(chunks_list: list[list[dict]]) -> list[dict]:
     return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
 
 
+def _rrf_merge(chunks_list: list[list[dict]], k: int = 60) -> list[dict]:
+    """Reciprocal Rank Fusion: merge rankings with RRF score = sum(1/(k+rank))."""
+    scores: dict[str, float] = {}
+    for chunks in chunks_list:
+        for rank, chunk in enumerate(chunks, start=1):
+            cid = chunk["id"]
+            scores[cid] = scores.get(cid, 0) + 1 / (k + rank)
+
+    seen: dict[str, dict] = {}
+    for chunks in chunks_list:
+        for chunk in chunks:
+            cid = chunk["id"]
+            if cid not in seen:
+                seen[cid] = {**chunk, "score": scores.get(cid, 0)}
+    return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
+
+
 def _needs_expansion(chunks: list[dict], settings) -> bool:
     """Quality gate: decide whether initial retrieval is strong enough or needs expansion."""
     if len(chunks) < settings.rag_expansion_min_chunks:
@@ -81,37 +98,63 @@ def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     chat_history = state.get("chat_history", [])
     hybrid = settings.rag_hybrid_search_enabled
+    retrieve_pass = state.get("retrieve_pass", 0) + 1
+    state["retrieve_pass"] = retrieve_pass
+    force_expansion = bool(state.get("force_query_expansion"))
+
     logger.info(
         "retrieval_started",
         tenant_id=state["tenant_id"],
         project_id=state.get("project_id"),
         history_length=len(chat_history),
         hybrid=hybrid,
+        retrieve_pass=retrieve_pass,
+        force_expansion=force_expansion,
     )
 
     original_query = state["message"]
+    rewritten_query = state.get("rewritten_query")
+    retrieval_query = rewritten_query.strip() if isinstance(rewritten_query, str) and rewritten_query.strip() else original_query
+    sub_queries = state.get("sub_queries")
+    search_queries = sub_queries if sub_queries else [retrieval_query]
     embeddings = get_embeddings(settings)
-    original_vector = embeddings.embed_query(original_query)
-    original_sparse = _make_sparse_query_vector(original_query, settings)
 
     retrieval_limit = settings.rag_top_k
     if settings.rag_reranker_enabled:
         retrieval_limit = settings.rag_rerank_top_k * settings.rag_rerank_candidate_multiplier
 
-    original_chunks = search_chunks(
-        query_vector=original_vector,
-        tenant_id=state["tenant_id"],
-        project_id=state.get("project_id"),
-        sparse_vector=original_sparse,
-        limit=retrieval_limit,
-    )
+    all_chunk_lists: list[list[dict]] = []
+    for query in search_queries:
+        query_vector = embeddings.embed_query(query)
+        sparse_vector = _make_sparse_query_vector(query, settings)
+        all_chunk_lists.append(
+            search_chunks(
+                query_vector=query_vector,
+                tenant_id=state["tenant_id"],
+                project_id=state.get("project_id"),
+                sparse_vector=sparse_vector,
+                limit=retrieval_limit,
+            )
+        )
 
-    all_chunk_lists = [original_chunks]
+    original_vector = embeddings.embed_query(retrieval_query)
+    original_sparse = _make_sparse_query_vector(retrieval_query, settings)
+    if sub_queries and retrieval_query not in sub_queries:
+        original_chunks = search_chunks(
+            query_vector=original_vector,
+            tenant_id=state["tenant_id"],
+            project_id=state.get("project_id"),
+            sparse_vector=original_sparse,
+            limit=retrieval_limit,
+        )
+        all_chunk_lists.append(original_chunks)
+
+    primary_chunks = _merge_and_dedupe_chunks(all_chunk_lists) if all_chunk_lists else []
     expansion_used = False
 
-    if _needs_expansion(original_chunks, settings):
-        expanded_query = _expand_query_with_context(original_query, chat_history, settings, state.get("model_id"))
-        if expanded_query != original_query:
+    if force_expansion or _needs_expansion(primary_chunks, settings):
+        expanded_query = _expand_query_with_context(retrieval_query, chat_history, settings, state.get("model_id"))
+        if expanded_query != retrieval_query:
             expanded_vector = embeddings.embed_query(expanded_query)
             expanded_sparse = _make_sparse_query_vector(expanded_query, settings)
             expanded_chunks = search_chunks(
@@ -124,8 +167,27 @@ def retrieval_node(state: AgentState) -> AgentState:
             all_chunk_lists.append(expanded_chunks)
             expansion_used = True
 
-    merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)
-    final_chunks = merged_chunks[:retrieval_limit]
+    if settings.rag_kg_enabled:
+        try:
+            from app.kg.search import search_chunks_via_graph
+
+            kg_chunks = search_chunks_via_graph(
+                query=retrieval_query,
+                tenant_id=state["tenant_id"],
+                project_id=state.get("project_id"),
+                limit=retrieval_limit,
+                settings=settings,
+            )
+            if kg_chunks:
+                all_chunk_lists.append(kg_chunks)
+        except Exception as e:
+            logger.warning("kg_search_failed", error=str(e))
+
+    if len(all_chunk_lists) > 1:
+        merged_chunks = _rrf_merge(all_chunk_lists)[:retrieval_limit]
+    else:
+        merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)[:retrieval_limit]
+    final_chunks = merged_chunks
 
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0
@@ -137,7 +199,8 @@ def retrieval_node(state: AgentState) -> AgentState:
         chunk_count=len(final_chunks),
         top_score=top_score,
         insufficient_evidence=state["insufficient_evidence"],
-        search_query=original_query[:50],
+        search_query=retrieval_query[:50],
+        rewritten_query_used=retrieval_query != original_query,
         expansion_used=expansion_used,
         hybrid=hybrid,
     )

@@ -110,24 +110,35 @@ class TestChatEndpoint:
         assert "[REDACTED]" in content
 
     @patch("app.api.chat.get_graph")
-    def test_chat_clarification_response(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+    def test_chat_clarify_fast_path_skips_graph(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        """Gatekeeper clarify fast-path must not invoke the full LangGraph pipeline."""
+        response = client.post(
+            "/api/chat",
+            json={"message": "help", "tenant_id": test_tenant.id},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        mock_compile.assert_not_called()
+        content = response.content.decode("utf-8")
+        assert '"type": "status"' in content or '"type":"status"' in content
+        assert '"type": "token"' in content or '"type":"token"' in content
+        assert "clarify" in content.lower()
+
+    @patch("app.api.chat.get_graph")
+    def test_chat_sse_error_event_on_invoke_failure(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
-        mock_graph.invoke.return_value = {
-            "message": "hi",
-            "tenant_id": test_tenant.id,
-            "needs_clarification": True,
-            "final_answer": {"answer": "Can you clarify your question?", "confidence": 1.0, "citations": []},
-        }
+        mock_graph.invoke.side_effect = RuntimeError("boom")
 
         response = client.post(
             "/api/chat",
-            json={"message": "hi there friend", "tenant_id": test_tenant.id},
+            json={"message": "What is the refund policy?", "tenant_id": test_tenant.id},
             headers=auth_headers,
         )
         assert response.status_code == 200
         content = response.content.decode("utf-8")
-        assert "clarify" in content.lower()
+        assert '"type": "error"' in content or '"type":"error"' in content
+        assert "STREAM_FAILED" in content
 
     @patch("app.api.chat.get_graph")
     def test_chat_done_event(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
@@ -241,7 +252,7 @@ class TestChatEndpoint:
 
         response = client.post(
             "/api/chat",
-            json={"message": "Test question", "tenant_id": test_tenant.id},
+            json={"message": "Test question here", "tenant_id": test_tenant.id},
             headers=auth_headers,
         )
 
@@ -279,18 +290,35 @@ class TestChatEndpoint:
                 },
                 "node_timings": {"gatekeeper": 1, "retrieve": 10, "rerank": 5, "synthesis": 100},
             }
-            q = (config or {}).get("configurable", {}).get("token_queue")
+            q = (config or {}).get("configurable", {}).get("stream_queue") or (config or {}).get("configurable", {}).get("token_queue")
             if q:
+                q.put(
+                    {
+                        "event": "agent_step",
+                        "step": "verify",
+                        "detail": "Removed unsupported claim",
+                        "data": {"faithfulness": 0.88},
+                    }
+                )
                 for word in result["final_answer"]["answer"].split():
                     q.put(word + " ")
                 q.put(None)
+            result["verification"] = {
+                "enabled": True,
+                "faithfulness": 0.88,
+                "unsupported_claims": [],
+                "verdict": "grounded",
+            }
+            result["agent_steps"] = [
+                {"step": "verify", "detail": "Removed unsupported claim", "data": {"faithfulness": 0.88}}
+            ]
             return result
 
         mock_graph.invoke.side_effect = invoke_with_queue
 
         response = client.post(
             "/api/chat",
-            json={"message": "Test question", "tenant_id": test_tenant.id},
+            json={"message": "Test question here please", "tenant_id": test_tenant.id},
             headers=auth_headers,
         )
         assert response.status_code == 200
@@ -298,10 +326,16 @@ class TestChatEndpoint:
         content = response.content.decode("utf-8")
         events = [line for line in content.split("\n") if line.startswith("data:")]
         token_events = [e for e in events if '"type": "token"' in e or '"type":"token"' in e]
+        agent_step_events = [e for e in events if '"type": "agent_step"' in e or '"type":"agent_step"' in e]
         done_events = [e for e in events if '"type": "done"' in e or '"type":"done"' in e]
 
         assert len(token_events) >= 3
+        assert len(agent_step_events) == 1
         assert len(done_events) == 1
+        step_data = json.loads(agent_step_events[0].replace("data: ", ""))
+        assert step_data["payload"]["step"] == "verify"
         done_data = json.loads(done_events[0].replace("data: ", ""))
         assert done_data["payload"]["confidence"] == 0.85
         assert "node_timings" in done_data["payload"]
+        assert done_data["payload"]["verification"]["faithfulness"] == 0.88
+        assert done_data["payload"]["agent_steps"][0]["step"] == "verify"

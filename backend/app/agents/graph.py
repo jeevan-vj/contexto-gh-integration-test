@@ -1,12 +1,18 @@
 import time
 
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.gatekeeper import gatekeeper_node
+from app.agents.stream_events import emit_status, get_stream_queue
+from app.agents.agent_tools import agent_tools_node, route_after_retrieve_with_tools
+from app.agents.grade_evidence import grade_evidence_node, route_after_grade
+from app.agents.planner import planner_node, route_after_planner
 from app.agents.rerank import rerank_node
 from app.agents.retrieval import retrieval_node
 from app.agents.state import AgentState
 from app.agents.synthesis import synthesis_node
+from app.agents.verify import route_after_verify, verify_node
 from app.logging import get_logger
 
 logger = get_logger(__name__)
@@ -30,6 +36,7 @@ def _safe_node(name: str, fn):
     def wrapper(state: AgentState) -> AgentState:
         timings = dict(state.get("node_timings") or {})
         start = time.perf_counter()
+        emit_status(get_stream_queue(get_config()), name)
         try:
             result = fn(state)
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
@@ -53,22 +60,19 @@ def _safe_node(name: str, fn):
 def _route_after_gatekeeper(state: AgentState) -> str:
     if state.get("error_node"):
         return "end_on_error"
-    return "clarify" if state.get("needs_clarification") else "retrieve"
+    return "clarify" if state.get("needs_clarification") else "planner"
 
 
-def _route_after_retrieve(state: AgentState) -> str:
-    if state.get("error_node"):
-        return "end_on_error"
-    return "rerank"
 
 
 def _route_after_rerank(state: AgentState) -> str:
     if state.get("error_node"):
         return "end_on_error"
-    return "synthesis"
+    return "grade"
 
 
 def _clarify_node(state: AgentState) -> AgentState:
+    emit_status(get_stream_queue(get_config()), "clarify")
     state["final_answer"] = {
         "answer": state.get("clarification", "Can you clarify your question?"),
         "confidence": 1.0,
@@ -85,9 +89,13 @@ def _noop_end(state: AgentState) -> AgentState:
 def compile_graph():
     graph = StateGraph(AgentState)
     graph.add_node("gatekeeper", _safe_node("gatekeeper", gatekeeper_node))
+    graph.add_node("planner", _safe_node("planner", planner_node))
     graph.add_node("retrieve", _safe_node("retrieve", retrieval_node))
+    graph.add_node("agent_tools", _safe_node("agent_tools", agent_tools_node))
     graph.add_node("rerank", _safe_node("rerank", rerank_node))
+    graph.add_node("grade", _safe_node("grade", grade_evidence_node))
     graph.add_node("synthesis", _safe_node("synthesis", synthesis_node))
+    graph.add_node("verify", _safe_node("verify", verify_node))
     graph.add_node("clarify", _clarify_node)
     graph.add_node("end_on_error", _noop_end)
 
@@ -95,20 +103,36 @@ def compile_graph():
     graph.add_conditional_edges(
         "gatekeeper",
         _route_after_gatekeeper,
-        {"clarify": "clarify", "retrieve": "retrieve", "end_on_error": "end_on_error"},
+        {"clarify": "clarify", "planner": "planner", "end_on_error": "end_on_error"},
+    )
+    graph.add_conditional_edges(
+        "planner",
+        route_after_planner,
+        {"retrieve": "retrieve", "end_on_error": "end_on_error"},
     )
     graph.add_conditional_edges(
         "retrieve",
-        _route_after_retrieve,
-        {"rerank": "rerank", "end_on_error": "end_on_error"},
+        route_after_retrieve_with_tools,
+        {"agent_tools": "agent_tools", "end_on_error": "end_on_error"},
     )
+    graph.add_edge("agent_tools", "rerank")
     graph.add_conditional_edges(
         "rerank",
         _route_after_rerank,
-        {"synthesis": "synthesis", "end_on_error": "end_on_error"},
+        {"grade": "grade", "end_on_error": "end_on_error"},
+    )
+    graph.add_conditional_edges(
+        "grade",
+        route_after_grade,
+        {"retrieve": "retrieve", "synthesis": "synthesis", "end_on_error": "end_on_error"},
     )
     graph.add_edge("clarify", END)
-    graph.add_edge("synthesis", END)
+    graph.add_conditional_edges(
+        "verify",
+        route_after_verify,
+        {"retrieve": "retrieve", "end": END, "end_on_error": "end_on_error"},
+    )
+    graph.add_edge("synthesis", "verify")
     graph.add_edge("end_on_error", END)
     return graph.compile()
 

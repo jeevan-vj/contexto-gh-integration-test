@@ -22,3 +22,17 @@ class AgentState(TypedDict, total=False):
     error_node: str | None
     hybrid_search_used: bool
     rerank_used: bool
+    rerank_degraded: bool
+    retrieve_pass: int
+    evidence_weak: bool
+    force_query_expansion: bool
+    persona_prompt: str | None
+    research_mode: bool
+    tool_call_count: int
+    sub_queries: list[str] | None
+    rewritten_query: str | None
+    grade_result: dict[str, Any] | None
+    verification: dict[str, Any]
+    verify_pass: int
+    verification_needs_retry: bool
+    agent_steps: list[dict[str, Any]]

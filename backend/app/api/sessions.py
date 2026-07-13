@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -11,10 +12,11 @@ from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import (
     ChatSessionDetailOut,
     ChatSessionOut,
+    Citation,
     CreateChatSessionRequest,
     UpdateChatSessionRequest,
     ThreadOut,
-    ChatMessageOut
+    ChatMessageOut,
 )
 from sqlalchemy import func, orm
 from app.security.tenant import enforce_tenant_access
@@ -22,6 +24,42 @@ from app.security.tenant import enforce_tenant_access
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = get_logger(__name__)
+
+
+def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
+    citations: list[Citation] = []
+    if msg.citations_json:
+        try:
+            raw = json.loads(msg.citations_json)
+            citations = [Citation.model_validate(c) for c in raw if isinstance(c, dict)]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+    agent_steps: list[dict] = []
+    verification: dict | None = None
+    if msg.agent_trace_json:
+        try:
+            trace = json.loads(msg.agent_trace_json)
+            if isinstance(trace, dict):
+                if isinstance(trace.get("agent_steps"), list):
+                    agent_steps = [step for step in trace["agent_steps"] if isinstance(step, dict)]
+                if isinstance(trace.get("verification"), dict):
+                    verification = trace["verification"]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+    return ChatMessageOut(
+        id=msg.id,
+        role=msg.role,  # type: ignore[arg-type]
+        content=msg.content,
+        created_at=msg.created_at,
+        parent_message_id=msg.parent_message_id,
+        reply_count=reply_count,
+        attachments=msg.attachments,
+        citations=citations,
+        confidence=msg.confidence,
+        model_id=msg.model_id,
+        agent_steps=agent_steps,
+        verification=verification,
+    )
 
 
 @router.post("", response_model=ChatSessionOut, status_code=status.HTTP_201_CREATED)
@@ -106,9 +144,7 @@ def get_session(
     
     message_outs = []
     for msg, count in messages_with_counts:
-        msg_out = ChatMessageOut.model_validate(msg)
-        msg_out.reply_count = count
-        message_outs.append(msg_out)
+        message_outs.append(_message_to_out(msg, reply_count=count or 0))
         
     session_out = ChatSessionDetailOut.model_validate(session)
     session_out.messages = message_outs
@@ -205,6 +241,6 @@ def get_thread(
     ).all()
 
     return ThreadOut(
-        parent_message=ChatMessageOut.model_validate(parent_message),
-        replies=[ChatMessageOut.model_validate(reply) for reply in replies]
+        parent_message=_message_to_out(parent_message),
+        replies=[_message_to_out(reply) for reply in replies],
     )

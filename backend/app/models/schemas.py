@@ -23,12 +23,14 @@ class AuthResponse(BaseModel):
 class TenantOut(BaseModel):
     id: int
     name: str
+    role: str | None = None
 
 
 class ProjectOut(BaseModel):
     id: int
     tenant_id: int
     name: str
+    persona_prompt: str | None = None
 
 
 class CreateTenantRequest(BaseModel):
@@ -39,10 +41,25 @@ class CreateProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
 
+class UpdateProjectRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    persona_prompt: str | None = Field(default=None, max_length=8000)
+
+
 class MeResponse(BaseModel):
     id: int
     email: EmailStr
     tenants: list[TenantOut]
+    tenant_roles: dict[int, str] = Field(default_factory=dict)
+
+
+class OidcConfigOut(BaseModel):
+    enabled: bool
+    login_url: str | None = None
+
+
+class UpdateMemberRoleRequest(BaseModel):
+    role: Literal["member", "curator", "admin"]
 
 
 class ChatMessage(BaseModel):
@@ -73,6 +90,10 @@ class ChatRequest(BaseModel):
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     attachments: list[ChatAttachmentRef] = Field(default_factory=list, max_length=5)
     model_id: str | None = None
+    research_mode: bool = False
+    regenerate_assistant_message_id: int | None = None
+    edit_user_message_id: int | None = None
+    skip_user_message_save: bool = False
 
 
 class Citation(BaseModel):
@@ -113,6 +134,28 @@ class IngestionStatusOut(BaseModel):
     source_type: str
 
 
+class TriggerKgExtractionRequest(BaseModel):
+    tenant_id: int
+    project_id: int
+    source_name: str = Field(min_length=1)
+    source_type: str = Field(min_length=1)
+
+
+class KgExtractionOut(BaseModel):
+    status: str
+    chunks_processed: int = 0
+    entities_created: int = 0
+    relations_created: int = 0
+
+
+class ReindexStatusOut(BaseModel):
+    job_id: int
+    status: str
+    sources_total: int = 0
+    sources_done: int = 0
+    error_message: str | None = None
+
+
 class IngestionJobOut(BaseModel):
     id: int
     tenant_id: int
@@ -128,11 +171,25 @@ class IngestionJobOut(BaseModel):
 
 
 class StreamEvent(BaseModel):
-    type: Literal["token", "citation", "done", "error"]
+    type: Literal["token", "citation", "done", "error", "status", "agent_step"]
     payload: dict[str, Any]
 
 
 # Chat Session schemas
+class AgentStepOut(BaseModel):
+    step: str
+    detail: str
+    data: dict[str, Any] | None = None
+
+
+class VerificationOut(BaseModel):
+    enabled: bool
+    faithfulness: float
+    supported_claims: list[str] = Field(default_factory=list)
+    unsupported_claims: list[str] = Field(default_factory=list)
+    verdict: str
+
+
 class ChatMessageOut(BaseModel):
     id: int
     role: Literal["user", "assistant"]
@@ -141,6 +198,11 @@ class ChatMessageOut(BaseModel):
     parent_message_id: int | None = None
     reply_count: int = 0
     attachments: list[ChatAttachmentRef] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    confidence: float | None = None
+    model_id: str | None = None
+    agent_steps: list[AgentStepOut] = Field(default_factory=list)
+    verification: VerificationOut | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

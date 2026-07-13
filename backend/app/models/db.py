@@ -21,6 +21,7 @@ user_tenants = Table(
     Base.metadata,
     Column("user_id", ForeignKey("users.id"), primary_key=True),
     Column("tenant_id", ForeignKey("tenants.id"), primary_key=True),
+    Column("role", String(32), nullable=False, server_default="member"),
 )
 
 
@@ -40,6 +41,10 @@ class Tenant(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(255), unique=True)
+    persona_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    index_embedding_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    index_embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    index_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     users: Mapped[list[User]] = relationship(secondary=user_tenants, back_populates="tenants")
@@ -52,9 +57,24 @@ class Project(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
+    persona_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
+
+
+class ReindexJob(Base):
+    __tablename__ = "reindex_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="queued")
+    sources_total: Mapped[int] = mapped_column(Integer, default=0)
+    sources_done: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class IngestionJob(Base):
@@ -134,6 +154,25 @@ class ConnectorCheckpoint(Base):
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
 
+class ApiKey(Base):
+    """Tenant-scoped API key for OpenAI-compatible and automation access."""
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="default")
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    key_prefix: Mapped[str] = mapped_column(String(32))
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    tenant: Mapped["Tenant"] = relationship()
+    project: Mapped["Project | None"] = relationship()
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
@@ -166,6 +205,11 @@ class ChatMessageDB(Base):
     role: Mapped[str] = mapped_column(String(16))  # "user" or "assistant"
     content: Mapped[str] = mapped_column(String(65535))
     attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    node_timings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    agent_trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
@@ -194,12 +238,122 @@ class ChatMessageDB(Base):
     )
 
 
+class KgEntity(Base):
+    """Normalized knowledge graph entity."""
+
+    __tablename__ = "kg_entities"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(512), index=True)
+    type: Mapped[str] = mapped_column(String(64))  # PERSON, ORGANIZATION, CONCEPT, etc.
+    canonical_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # cluster id
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class KgRelation(Base):
+    """Knowledge graph edge between entities."""
+
+    __tablename__ = "kg_relations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    source_entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
+    target_entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
+    relation_type: Mapped[str] = mapped_column(String(128))
+    source_chunk_id: Mapped[str] = mapped_column(String(64), index=True)  # Qdrant point id
+    source_name: Mapped[str] = mapped_column(String(255), index=True)  # for delete-by-source
+    source_type: Mapped[str] = mapped_column(String(32), index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class KgEntityChunk(Base):
+    """Entity-to-chunk link for graph-to-chunk lookup."""
+
+    __tablename__ = "kg_entity_chunks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
+    chunk_id: Mapped[str] = mapped_column(String(64), index=True)  # Qdrant point id
+    source_name: Mapped[str] = mapped_column(String(255), index=True)  # for delete-by-source
+    source_type: Mapped[str] = mapped_column(String(32), index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_chat_session_columns()
     _ensure_chat_message_columns()
+    _ensure_tenant_index_columns()
+    _ensure_persona_columns()
+    _ensure_api_keys_table()
     _ensure_connector_tables()
     _ensure_connector_checkpoint()
+    _ensure_kg_tables()
+    _ensure_reindex_jobs_table()
+    _ensure_user_tenant_role_column()
+
+
+def _ensure_user_tenant_role_column() -> None:
+    inspector = inspect(engine)
+    try:
+        columns = {column["name"] for column in inspector.get_columns("user_tenants")}
+    except Exception:
+        return
+    if "role" in columns:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE user_tenants ADD COLUMN role VARCHAR(32) DEFAULT 'member'"))
+        conn.execute(text("UPDATE user_tenants SET role = 'admin' WHERE role IS NULL OR role = 'member'"))
+
+
+def _ensure_tenant_index_columns() -> None:
+    inspector = inspect(engine)
+    try:
+        columns = {column["name"] for column in inspector.get_columns("tenants")}
+    except Exception:
+        return
+
+    statements: list[str] = []
+    if "index_embedding_provider" not in columns:
+        statements.append("ALTER TABLE tenants ADD COLUMN index_embedding_provider VARCHAR(32)")
+    if "index_embedding_model" not in columns:
+        statements.append("ALTER TABLE tenants ADD COLUMN index_embedding_model VARCHAR(128)")
+    if "index_updated_at" not in columns:
+        datetime_type = "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME"
+        statements.append(f"ALTER TABLE tenants ADD COLUMN index_updated_at {datetime_type}")
+
+    if not statements:
+        return
+
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+
+def _ensure_persona_columns() -> None:
+    inspector = inspect(engine)
+    for table, column, ddl in [
+        ("tenants", "persona_prompt", "ALTER TABLE tenants ADD COLUMN persona_prompt TEXT"),
+        ("projects", "persona_prompt", "ALTER TABLE projects ADD COLUMN persona_prompt TEXT"),
+    ]:
+        try:
+            columns = {c["name"] for c in inspector.get_columns(table)}
+        except Exception:
+            continue
+        if column not in columns:
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+
+
+def _ensure_api_keys_table() -> None:
+    inspector = inspect(engine)
+    if "api_keys" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[ApiKey.__table__])
 
 
 def _ensure_chat_session_columns() -> None:
@@ -253,6 +407,37 @@ def _ensure_connector_checkpoint() -> None:
         Base.metadata.create_all(bind=engine, tables=[ConnectorCheckpoint.__table__])
 
 
+def _ensure_reindex_jobs_table() -> None:
+    inspector = inspect(engine)
+    if "reindex_jobs" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[ReindexJob.__table__])
+
+
+def _ensure_kg_tables() -> None:
+    """Ensure knowledge graph tables exist with all columns."""
+    inspector = inspect(engine)
+    existing = inspector.get_table_names()
+    kg_tables = [KgEntity.__table__, KgRelation.__table__, KgEntityChunk.__table__]
+    for table in kg_tables:
+        if table.name not in existing:
+            Base.metadata.create_all(bind=engine, tables=[table])
+
+    # Backfill source_name, source_type for delete-by-source
+    for tbl_name, cols in [("kg_relations", ["source_name", "source_type"]), ("kg_entity_chunks", ["source_name", "source_type"])]:
+        if tbl_name not in existing:
+            continue
+        columns = {c["name"] for c in inspector.get_columns(tbl_name)}
+        stmts: list[str] = []
+        if "source_name" not in columns:
+            stmts.append(f"ALTER TABLE {tbl_name} ADD COLUMN source_name VARCHAR(255)")
+        if "source_type" not in columns:
+            stmts.append(f"ALTER TABLE {tbl_name} ADD COLUMN source_type VARCHAR(32)")
+        if stmts:
+            with engine.begin() as conn:
+                for s in stmts:
+                    conn.execute(text(s))
+
+
 def _ensure_chat_message_columns() -> None:
     """Backfill newly introduced ChatMessageDB columns for existing databases."""
     inspector = inspect(engine)
@@ -264,6 +449,16 @@ def _ensure_chat_message_columns() -> None:
     statements: list[str] = []
     if "attachments_json" not in columns:
         statements.append("ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT")
+    if "citations_json" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN citations_json TEXT")
+    if "confidence" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN confidence FLOAT")
+    if "model_id" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN model_id VARCHAR(128)")
+    if "node_timings_json" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN node_timings_json TEXT")
+    if "agent_trace_json" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN agent_trace_json TEXT")
 
     if not statements:
         return

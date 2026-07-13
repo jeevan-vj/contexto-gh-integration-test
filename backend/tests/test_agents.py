@@ -7,6 +7,7 @@ from app.agents.graph import _clarify_node, _route_after_gatekeeper, _route_afte
 from app.agents.rerank import rerank_node
 from app.agents.retrieval import retrieval_node, _merge_and_dedupe_chunks
 from app.agents.state import AgentState
+from app.agents.verify import route_after_verify
 from app.agents.synthesis import (
     synthesis_node,
     _build_evidence_with_ids,
@@ -354,17 +355,19 @@ class TestGraphRouting:
         state: AgentState = {"message": "hi", "tenant_id": 1, "needs_clarification": True}
         assert _route_after_gatekeeper(state) == "clarify"
 
-    def test_routes_to_retrieve_when_valid(self):
+    def test_routes_to_planner_when_valid(self):
         state: AgentState = {"message": "Valid question", "tenant_id": 1, "needs_clarification": False}
-        assert _route_after_gatekeeper(state) == "retrieve"
+        assert _route_after_gatekeeper(state) == "planner"
 
-    def test_routes_to_retrieve_when_not_set(self):
+    def test_routes_to_planner_when_not_set(self):
         state: AgentState = {"message": "Question", "tenant_id": 1}
-        assert _route_after_gatekeeper(state) == "retrieve"
+        assert _route_after_gatekeeper(state) == "planner"
 
 
 class TestClarifyNode:
-    def test_returns_clarification_message(self):
+    @patch("app.agents.graph.get_stream_queue", return_value=None)
+    @patch("app.agents.graph.get_config", return_value={})
+    def test_returns_clarification_message(self, _cfg, _queue):
         state: AgentState = {"message": "hi", "tenant_id": 1, "clarification": "Please be more specific."}
         result = _clarify_node(state)
 
@@ -372,7 +375,9 @@ class TestClarifyNode:
         assert result["final_answer"]["confidence"] == 1.0
         assert result["final_answer"]["citations"] == []
 
-    def test_default_clarification(self):
+    @patch("app.agents.graph.get_stream_queue", return_value=None)
+    @patch("app.agents.graph.get_config", return_value={})
+    def test_default_clarification(self, _cfg, _queue):
         state: AgentState = {"message": "hi", "tenant_id": 1}
         result = _clarify_node(state)
 
@@ -424,13 +429,23 @@ class TestRerankNode:
         assert len(result["retrieved_chunks"]) == 2
         assert result["retrieved_chunks"][0]["id"] == "2"
 
-    def test_route_after_rerank_to_synthesis(self):
+    def test_route_after_rerank_to_grade(self):
         state: AgentState = {"message": "test", "tenant_id": 1}
-        assert _route_after_rerank(state) == "synthesis"
+        assert _route_after_rerank(state) == "grade"
 
     def test_route_after_rerank_error(self):
         state: AgentState = {"message": "test", "tenant_id": 1, "error_node": "rerank"}
         assert _route_after_rerank(state) == "end_on_error"
+
+
+class TestVerifyRouting:
+    def test_route_after_verify_to_retrieve(self):
+        state: AgentState = {"verification_needs_retry": True}
+        assert route_after_verify(state) == "retrieve"
+
+    def test_route_after_verify_to_end(self):
+        state: AgentState = {"verification_needs_retry": False}
+        assert route_after_verify(state) == "end"
 
 
 class TestCompiledGraph:
@@ -439,9 +454,11 @@ class TestCompiledGraph:
         assert graph is not None
 
     @patch("app.agents.synthesis.get_chat_llm_for_request")
+    @patch("app.agents.verify.get_settings")
+    @patch("app.agents.verify.get_chat_llm_for_request")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
-    def test_full_flow_valid_query(self, mock_get_embeddings, mock_search, mock_get_chat):
+    def test_full_flow_valid_query(self, mock_get_embeddings, mock_search, mock_verify_llm, mock_verify_settings, mock_get_chat):
         mock_embeddings_instance = MagicMock()
         mock_get_embeddings.return_value = mock_embeddings_instance
         mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
@@ -455,6 +472,16 @@ class TestCompiledGraph:
         mock_response = MagicMock()
         mock_response.content = '{"answer": "Configure OAuth2.", "confidence": 0.9, "citation_ids": ["chunk-1"], "has_sufficient_evidence": true}'
         mock_llm.invoke.return_value = mock_response
+        mock_verify_settings.return_value = MagicMock(
+            rag_verify_enabled=True,
+            rag_verify_faithfulness_threshold=0.6,
+            rag_max_verify_passes=1,
+        )
+        mock_verify_llm_instance = MagicMock()
+        mock_verify_llm.return_value = mock_verify_llm_instance
+        mock_verify_llm_instance.invoke.return_value = MagicMock(
+            content='{"faithfulness": 1.0, "supported": ["Configure OAuth2."], "unsupported": []}'
+        )
 
         graph = compile_graph()
         result = graph.invoke({"message": "How do I configure authentication?", "tenant_id": 1, "project_id": 1})
@@ -462,6 +489,7 @@ class TestCompiledGraph:
         assert result["needs_clarification"] is False
         assert "final_answer" in result
         assert result["final_answer"]["answer"] == "Configure OAuth2."
+        assert result["verification"]["faithfulness"] == 1.0
 
     def test_full_flow_clarification_needed(self):
         graph = compile_graph()

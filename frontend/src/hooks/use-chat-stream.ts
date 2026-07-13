@@ -1,17 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
+import { readChatSseStream } from "@/lib/chat-stream-client";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
-import type { ChatAttachment, Citation, DonePayload, StreamEvent } from "@/types";
+import type { AgentStep, ChatAttachment, Citation, ChatMessageWithThread, Verification } from "@/types";
 
 export type ChatMessage = {
+  id?: number;
   role: "user" | "assistant";
   content: string;
   attachments?: ChatAttachment[];
   citations?: Citation[];
   confidence?: number | null;
+  agent_steps?: AgentStep[];
+  verification?: Verification | null;
+  parent_message_id?: number | null;
+  reply_count?: number;
+  created_at?: string;
 };
 
 type SendMessageArgs = {
@@ -22,6 +30,11 @@ type SendMessageArgs = {
   parentMessageId?: number | null;
   attachments?: ChatAttachment[];
   modelId?: string | null;
+  researchMode?: boolean;
+  regenerateAssistantMessageId?: number | null;
+  editUserMessageId?: number | null;
+  /** Replace in-memory history before send (regenerate/edit without waiting for refresh). */
+  historyOverride?: ChatMessage[];
 };
 
 type StreamState = {
@@ -29,14 +42,18 @@ type StreamState = {
   citations: Citation[];
   loading: boolean;
   error: string;
+  statusMessage: string;
   chatHistory: ChatMessage[];
   sessionId: number | null;
   confidence: number | null;
+  agentSteps: AgentStep[];
+  verification: Verification | null;
   sendMessage: (args: SendMessageArgs) => Promise<void>;
   sendThreadReply: (args: SendMessageArgs) => Promise<void>;
+  stopGeneration: () => void;
   clearHistory: () => void;
   setSessionId: (id: number | null) => void;
-  loadHistory: (messages: ChatMessage[]) => void;
+  loadHistory: (messages: ChatMessage[] | ChatMessageWithThread[]) => void;
 };
 
 export function useChatStream(): StreamState {
@@ -44,37 +61,131 @@ export function useChatStream(): StreamState {
   const [citations, setCitations] = useState<Citation[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [confidence, setConfidence] = useState<number | null>(null);
+  const [agentSteps, setAgentSteps] = useState<AgentStep[]>([]);
+  const [verification, setVerification] = useState<Verification | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const bufferRef = useRef("");
+  const rafRef = useRef<number | null>(null);
+
+  const cancelTokenFlush = useCallback(() => {
+    if (rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const flushTokenBuffer = useCallback(() => {
+    rafRef.current = null;
+    const chunk = bufferRef.current;
+    if (!chunk) return;
+    bufferRef.current = "";
+    setAnswer((prev) => prev + chunk);
+  }, []);
+
+  const flushTokenBufferSync = useCallback(() => {
+    cancelTokenFlush();
+    flushTokenBuffer();
+  }, [cancelTokenFlush, flushTokenBuffer]);
+
+  const scheduleTokenFlush = useCallback(() => {
+    if (rafRef.current == null) {
+      rafRef.current = requestAnimationFrame(flushTokenBuffer);
+    }
+  }, [flushTokenBuffer]);
+
+  useEffect(() => {
+    return () => {
+      cancelTokenFlush();
+      abortRef.current?.abort();
+    };
+  }, [cancelTokenFlush]);
 
   function clearHistory() {
     setChatHistory([]);
     setAnswer("");
     setCitations([]);
+    setStatusMessage("");
+    setAgentSteps([]);
+    setVerification(null);
   }
 
-  function loadHistory(messages: ChatMessage[]) {
-    setChatHistory(messages);
+  function loadHistory(messages: ChatMessage[] | ChatMessageWithThread[]) {
+    const mapped: ChatMessage[] = messages.map((m) => ({
+      id: "id" in m ? m.id : undefined,
+      role: m.role,
+      content: normalizeAssistantAnswer(m.content),
+      attachments: "attachments" in m ? m.attachments : undefined,
+      citations: "citations" in m && m.citations?.length ? m.citations : undefined,
+      confidence: "confidence" in m ? m.confidence : undefined,
+      agent_steps: "agent_steps" in m ? m.agent_steps : undefined,
+      verification: "verification" in m ? (m.verification ?? null) : undefined,
+      parent_message_id: "parent_message_id" in m ? m.parent_message_id : undefined,
+      reply_count: "reply_count" in m ? m.reply_count : undefined,
+      created_at: "created_at" in m ? m.created_at : undefined,
+    }));
+    setChatHistory(mapped);
     setAnswer("");
     setCitations([]);
+    setStatusMessage("");
+    setAgentSteps([]);
+    setVerification(null);
   }
 
+  const stopGeneration = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    flushTokenBufferSync();
+    setLoading(false);
+    setStatusMessage("");
+  }, [flushTokenBufferSync]);
+
   async function sendMessage(args: SendMessageArgs) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    cancelTokenFlush();
+    bufferRef.current = "";
+
     setLoading(true);
     setError("");
     setAnswer("");
     setCitations([]);
     setConfidence(null);
+    setAgentSteps([]);
+    setVerification(null);
+    setStatusMessage("");
 
-    const userMessage: ChatMessage = { role: "user", content: args.message, attachments: args.attachments };
+    if (args.historyOverride) {
+      setChatHistory(args.historyOverride);
+    }
+
+    const userMessage: ChatMessage = {
+      role: "user",
+      content: args.message,
+      attachments: args.attachments,
+    };
     const activeSessionId = args.sessionId ?? sessionId;
+    const skipUserInHistory = Boolean(
+      args.regenerateAssistantMessageId || args.editUserMessageId
+    );
 
     const attachmentRefs = (args.attachments ?? []).map((a) => ({
       url: a.url,
       filename: a.filename,
       content_type: a.content_type,
     }));
+
+    let fullAnswer = "";
+    let streamCitations: Citation[] = [];
+    let streamConfidence: number | null = null;
+    let streamVerification: Verification | null = null;
+    let streamAgentSteps: AgentStep[] = [];
+    let streamError: string | null = null;
 
     try {
       const token = getToken();
@@ -93,84 +204,100 @@ export function useChatStream(): StreamState {
           chat_history: activeSessionId ? [] : chatHistory,
           attachments: attachmentRefs,
           model_id: args.modelId ?? null,
+          research_mode: args.researchMode ?? false,
+          regenerate_assistant_message_id: args.regenerateAssistantMessageId ?? null,
+          edit_user_message_id: args.editUserMessageId ?? null,
         }),
+        signal: controller.signal,
       });
 
-      if (!response.ok || !response.body) {
-        setError("Failed to stream response");
+      await readChatSseStream(
+        response,
+        {
+          onToken: (text) => {
+            fullAnswer += text;
+            bufferRef.current += text;
+            scheduleTokenFlush();
+          },
+          onCitation: (citation) => {
+            streamCitations = [...streamCitations, citation];
+            setCitations(streamCitations);
+          },
+          onDone: (payload) => {
+            if (payload.confidence != null) {
+              streamConfidence = payload.confidence;
+              setConfidence(payload.confidence);
+            }
+            if (payload.verification) {
+              streamVerification = payload.verification;
+              setVerification(payload.verification);
+            }
+            if (payload.agent_steps) {
+              streamAgentSteps = payload.agent_steps;
+              setAgentSteps(payload.agent_steps);
+            }
+            setStatusMessage("");
+          },
+          onAgentStep: (payload) => {
+            streamAgentSteps = [...streamAgentSteps, payload];
+            setAgentSteps(streamAgentSteps);
+          },
+          onStatus: (payload) => {
+            setStatusMessage(payload.message ?? payload.stage);
+          },
+          onError: (payload) => {
+            streamError = payload.message || payload.code;
+            setError(streamError);
+            setStatusMessage("");
+          },
+          onParseWarning: (line, err) => {
+            console.warn("SSE parse warning", line, err);
+          },
+        },
+        controller.signal
+      );
+
+      if (streamError) {
         return;
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      let fullAnswer = "";
-      
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-
-        for (const eventChunk of events) {
-          const line = eventChunk.split("\n").find((x) => x.startsWith("data: "));
-          if (!line) continue;
-          const payload = line.replace("data: ", "");
-
-          try {
-            const event = JSON.parse(payload) as StreamEvent;
-            if (event.type === "token") {
-              fullAnswer += event.payload.text;
-              setAnswer((prev) => prev + event.payload.text);
-            } else if (event.type === "citation") {
-              setCitations((prev) => [...prev, event.payload]);
-            } else if (event.type === "done") {
-              const doneData = event.payload as DonePayload;
-              if (doneData.confidence != null) {
-                setConfidence(doneData.confidence);
-              }
-            }
-          } catch {
-          }
-        }
-      }
-      
-      // After streaming completes, commit messages to history with citations preserved
       if (fullAnswer) {
-        setCitations((currentCitations) => {
-          setConfidence((currentConfidence) => {
-            const assistantMessage: ChatMessage = {
-              role: "assistant",
-              content: fullAnswer.trim(),
-              citations: currentCitations.length > 0 ? [...currentCitations] : undefined,
-              confidence: currentConfidence,
-            };
-            setChatHistory((prev) => {
-              // Avoid duplicate append (e.g. from double-submit or React batching)
-              const last = prev[prev.length - 1];
-              if (
-                last?.role === "assistant" &&
-                last.content === assistantMessage.content
-              ) {
-                return prev;
-              }
-              return [...prev, userMessage, assistantMessage];
-            });
-            return null;
-          });
-          return [];
+        const normalizedAnswer = normalizeAssistantAnswer(fullAnswer).trim();
+        const assistantMessage: ChatMessage = {
+          role: "assistant",
+          content: normalizedAnswer,
+          citations: streamCitations.length > 0 ? streamCitations : undefined,
+          confidence: streamConfidence,
+          agent_steps: streamAgentSteps.length > 0 ? streamAgentSteps : undefined,
+          verification: streamVerification,
+        };
+        setChatHistory((prev) => {
+          const last = prev[prev.length - 1];
+          if (last?.role === "assistant" && last.content === assistantMessage.content) {
+            return prev;
+          }
+          if (skipUserInHistory) {
+            return [...prev, assistantMessage];
+          }
+          return [...prev, userMessage, assistantMessage];
         });
         setAnswer("");
-      } else {
+        setCitations([]);
+      } else if (!skipUserInHistory) {
         setChatHistory((prev) => [...prev, userMessage]);
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
+      flushTokenBufferSync();
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setLoading(false);
+      setStatusMessage("");
     }
   }
 
@@ -178,16 +305,20 @@ export function useChatStream(): StreamState {
     return sendMessage(args);
   }
 
-  return { 
-    answer, 
-    citations, 
-    loading, 
-    error, 
-    chatHistory, 
+  return {
+    answer,
+    citations,
+    loading,
+    error,
+    statusMessage,
+    chatHistory,
     sessionId,
     confidence,
-    sendMessage, 
+    agentSteps,
+    verification,
+    sendMessage,
     sendThreadReply,
+    stopGeneration,
     clearHistory,
     setSessionId,
     loadHistory,

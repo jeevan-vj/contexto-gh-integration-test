@@ -103,6 +103,57 @@ class Settings(BaseSettings):
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev
 
+    # RAG profile: default | staging | production (see app/rag/profile.py)
+    rag_profile: str = "default"
+
+    # Chunking (unified across document + code ingest)
+    rag_chunk_size: int = 900
+    rag_chunk_overlap: int = 150
+    rag_chunk_strategy: str = "recursive"  # recursive | sentence
+    rag_parent_child_chunks_enabled: bool = False
+    rag_parent_summary_max_chars: int = 280
+    rag_contextual_retrieval_enabled: bool = False
+
+    # Bounded agentic re-retrieve (A2)
+    rag_grade_evidence_enabled: bool = False
+    rag_llm_grade_enabled: bool = False
+    rag_grade_score_threshold: float = 0.4
+    rag_max_retrieve_passes: int = 2
+    rag_agent_tools_enabled: bool = False
+    rag_max_tool_calls: int = 2
+    rag_verify_enabled: bool = False
+    rag_verify_faithfulness_threshold: float = 0.6
+    rag_max_verify_passes: int = 1
+
+    # MCP server (J5): require CONTEXTO_API_KEY env matching tenant_id on tools
+    mcp_require_api_key: bool = False
+
+    # Platform (P3): per-tenant rate limits
+    rate_limit_enabled: bool = True
+    rate_limit_chat_per_minute: int = 30
+
+    # Async document ingest (E5)
+    async_ingest_enabled: bool = False
+    async_ingest_min_bytes: int = 2_000_000
+
+    # Query planner (A3)
+    rag_planner_enabled: bool = False
+    rag_planner_max_queries: int = 3
+
+    # Query embedding cache (E4)
+    embedding_cache_enabled: bool = True
+    embedding_cache_ttl_seconds: int = 300
+    embedding_cache_max_entries: int = 512
+
+    # OIDC / SSO (P5)
+    oidc_enabled: bool = False
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = "http://localhost:8000/api/auth/oidc/callback"
+    oidc_default_tenant_id: int | None = None
+    oidc_scopes: str = "openid email profile"
+
     # Strict RAG configuration
     rag_score_threshold: float = 0.35
     rag_top_k: int = 8
@@ -126,6 +177,13 @@ class Settings(BaseSettings):
     rag_dense_prefetch_limit: int = 20
     rag_sparse_prefetch_limit: int = 20
 
+    # Knowledge Graph
+    rag_kg_enabled: bool = False
+    kg_test_endpoint_enabled: bool = False  # Enables POST /api/ingest/trigger-kg-extraction for E2E testing
+    kg_extract_max_chunks_per_source: int = 1  # Onyx: chunk 0 only
+    kg_max_traversal_hops: int = 2
+    kg_entity_types: str = "PERSON,ORGANIZATION,CONCEPT,PRODUCT,LOCATION,EVENT"
+
     # Re-ranking
     rag_reranker_enabled: bool = False
     rag_reranker_provider: str = "flashrank"  # "cohere" or "flashrank"
@@ -141,4 +199,6 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    from app.rag.profile import apply_rag_profile
+
+    return apply_rag_profile(Settings())

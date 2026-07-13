@@ -1,15 +1,20 @@
 import { getToken } from "@/lib/auth";
+import type { IndexMetadata, LlmStatusResponse } from "@/lib/llm-health";
 import type {
+  AgentStep,
   ChatAttachment,
+  Citation,
   ConnectorCatalogItem,
   ConnectorInstance,
   ConfluenceSpace,
   GitHubRepo,
   JiraProject,
   ModelOption,
+  Project,
   SlackChannel,
   SyncLog,
   SyncStatus,
+  Verification,
 } from "@/types";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
@@ -81,6 +86,11 @@ export interface ChatMessageDB {
   parent_message_id?: number | null;
   reply_count?: number;
   attachments?: ChatAttachment[];
+  citations?: Citation[];
+  confidence?: number | null;
+  model_id?: string | null;
+  agent_steps?: AgentStep[];
+  verification?: Verification | null;
 }
 
 export interface ChatSessionDetail extends ChatSession {
@@ -286,3 +296,23 @@ export async function fetchJiraProjects(
 export async function fetchLLMModels(): Promise<ModelOption[]> {
   return apiFetch<ModelOption[]>("/api/llm/models");
 }
+
+export async function fetchLlmStatus(): Promise<LlmStatusResponse> {
+  return apiFetch<LlmStatusResponse>("/api/llm/status");
+}
+
+export async function fetchTenantIndexMetadata(tenantId: number): Promise<IndexMetadata> {
+  return apiFetch<IndexMetadata>(`/api/llm/index-metadata/${tenantId}`);
+}
+
+export async function updateProjectPersona(
+  tenantId: number,
+  projectId: number,
+  personaPrompt: string
+): Promise<Project> {
+  return apiFetch<Project>(`/api/tenants/${tenantId}/projects/${projectId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ persona_prompt: personaPrompt }),
+  });
+}
+
