@@ -4,12 +4,24 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
+from app.connectors.delta import (
+    compute_hash,
+    get_cursor,
+    get_item_hash,
+    list_unseen,
+    purge_item,
+    record_item,
+    save_cursor,
+    touch_item,
+)
 from app.connectors.crypto import decrypt_auth_data
 from app.ingestion.common import chunk_text, upsert_chunks
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
+from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
 
@@ -88,3 +100,84 @@ class BaseSyncer(ABC):
             source_url=source_url,
             chunks=chunks,
         )
+
+    def _get_delta_cursor(self) -> datetime | None:
+        return get_cursor(self.instance)
+
+    async def _save_delta_cursor(self, cursor_dt: datetime) -> None:
+        await asyncio.to_thread(save_cursor, self.instance.id, cursor_dt)
+
+    async def _ingest_if_changed(
+        self,
+        *,
+        source_name: str,
+        source_type: str,
+        text: str,
+        source_url: str = "",
+        extra_metadata: dict | None = None,
+        external_updated_at: datetime | None = None,
+        seen_at: datetime | None = None,
+    ) -> int:
+        if not text or not text.strip():
+            return 0
+
+        current_hash = compute_hash(text)
+        existing_hash = await asyncio.to_thread(
+            get_item_hash,
+            connector_instance_id=self.instance.id,
+            source_name=source_name,
+            source_type=source_type,
+        )
+        if existing_hash == current_hash:
+            await asyncio.to_thread(
+                touch_item,
+                connector_instance_id=self.instance.id,
+                source_name=source_name,
+                source_type=source_type,
+                seen_at=seen_at,
+                external_updated_at=external_updated_at,
+            )
+            return 0
+
+        indexed = await self._ingest_text(
+            text=text,
+            source_name=source_name,
+            source_type=source_type,
+            source_url=source_url,
+            extra_metadata=extra_metadata,
+        )
+        await asyncio.to_thread(
+            record_item,
+            connector_instance_id=self.instance.id,
+            source_name=source_name,
+            source_type=source_type,
+            content_hash=current_hash,
+            external_updated_at=external_updated_at,
+            seen_at=seen_at,
+        )
+        return indexed
+
+    async def _reconcile_deletes(self, *, run_started_at: datetime, source_type: str | None = None) -> int:
+        unseen = await asyncio.to_thread(
+            list_unseen,
+            connector_instance_id=self.instance.id,
+            run_started_at=run_started_at,
+            source_type=source_type,
+        )
+        removed = 0
+        for item in unseen:
+            await asyncio.to_thread(
+                delete_chunks_by_source,
+                tenant_id=self.tenant_id,
+                project_id=self.project_id,
+                source_name=item.source_name,
+                source_type=item.source_type,
+            )
+            await asyncio.to_thread(
+                purge_item,
+                connector_instance_id=self.instance.id,
+                source_name=item.source_name,
+                source_type=item.source_type,
+            )
+            removed += 1
+        return removed

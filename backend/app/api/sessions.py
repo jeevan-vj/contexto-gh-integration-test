@@ -36,10 +36,16 @@ def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
             pass
     agent_steps: list[dict] = []
     verification: dict | None = None
+    agent_mode: str | None = None
+    mode_summary: dict | None = None
     if msg.agent_trace_json:
         try:
             trace = json.loads(msg.agent_trace_json)
             if isinstance(trace, dict):
+                if isinstance(trace.get("agent_mode"), str):
+                    agent_mode = trace["agent_mode"]
+                if isinstance(trace.get("mode_summary"), dict):
+                    mode_summary = trace["mode_summary"]
                 if isinstance(trace.get("agent_steps"), list):
                     agent_steps = [step for step in trace["agent_steps"] if isinstance(step, dict)]
                 if isinstance(trace.get("verification"), dict):
@@ -57,6 +63,8 @@ def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
         citations=citations,
         confidence=msg.confidence,
         model_id=msg.model_id,
+        agent_mode=agent_mode,
+        mode_summary=mode_summary,
         agent_steps=agent_steps,
         verification=verification,
     )

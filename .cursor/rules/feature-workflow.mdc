@@ -1,0 +1,49 @@
+---
+description: Features must be spec-driven and built test-first (TDD)
+alwaysApply: true
+---
+
+# Feature Workflow: Spec-Driven + TDD
+
+Every non-trivial feature or behavior change follows this order. Do not jump to implementation.
+
+## 1. Spec first
+
+Before writing code, produce a short spec and get alignment:
+
+- **Problem / user story**: what and why.
+- **Acceptance criteria**: bullet list of observable, testable outcomes.
+- **API / contract**: endpoints, request/response schemas, SSE events, or function signatures.
+- **Edge cases & failure modes**: auth, tenant isolation, empty/invalid input, provider errors.
+- **Out of scope**: what this change deliberately does not do.
+
+For backlog items, tie the spec to a roadmap ID (see `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`) and set its status to `in_progress`.
+
+## 2. Tests before implementation (Red)
+
+Write failing tests that encode the acceptance criteria **before** the implementation:
+
+- Backend: `pytest` in `backend/tests/` (follow `testing.mdc`).
+- Frontend: `vitest` unit tests; Playwright e2e for user flows.
+- Each acceptance-criterion bullet maps to at least one test.
+- Include the negative cases: 401/403, 422, tenant-isolation, provider failure.
+
+Run them and confirm they fail for the right reason.
+
+## 3. Implement (Green)
+
+Write the minimum code to make the tests pass. No speculative features not covered by a test.
+
+## 4. Refactor + verify
+
+- Refactor with tests green.
+- Run the full relevant suite (`pytest -v`, `npm run test`, e2e if user-facing).
+- Fix lints (`ReadLints`) on touched files.
+- Update the roadmap status to `done` with a notes link.
+
+## Rules
+
+- ❌ No feature code merged without tests that would fail if the behavior regressed.
+- ❌ No "I'll add tests later." Tests are part of the change, in the same diff.
+- ✅ If a bug is found, first write a failing test reproducing it, then fix.
+- ✅ Keep the spec in the PR description or a `docs/` note so intent is reviewable.

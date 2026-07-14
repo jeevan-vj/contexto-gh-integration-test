@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from langgraph.config import get_config
 
+from app.agents.modes import get_agent_mode_from_state, get_mode_capabilities
 from app.agents.state import AgentState
 from app.agents.stream_events import emit_agent_step, get_stream_queue
 from app.config import get_settings
@@ -15,7 +16,7 @@ logger = get_logger(__name__)
 
 
 def _planner_enabled(state: AgentState, settings) -> bool:
-    return bool(state.get("research_mode") and settings.rag_planner_enabled)
+    return get_mode_capabilities(state, settings)["planner_enabled"]
 
 
 def decompose_queries(
@@ -69,6 +70,8 @@ def planner_node(state: AgentState) -> AgentState:
         "planner",
         f"Decomposed into {len(sub_queries)} search quer{'y' if len(sub_queries) == 1 else 'ies'}",
         {"queries": sub_queries},
+        mode=get_agent_mode_from_state(state),
+        step_kind="planning",
     )
     return state
 

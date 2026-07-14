@@ -7,6 +7,7 @@ import re
 
 from langgraph.config import get_config
 
+from app.agents.modes import get_agent_mode_from_state, get_mode_capabilities
 from app.agents.state import AgentState
 from app.agents.stream_events import emit_agent_step, get_stream_queue
 from app.config import get_settings
@@ -31,13 +32,11 @@ def _is_weak_evidence(chunks: list[dict], settings) -> bool:
 
 
 def _grade_enabled(state: AgentState, settings) -> bool:
-    return bool(settings.rag_grade_evidence_enabled or state.get("research_mode"))
+    return get_mode_capabilities(state, settings)["grade_enabled"]
 
 
 def _llm_grade_enabled(state: AgentState, settings) -> bool:
-    if not _grade_enabled(state, settings):
-        return False
-    return bool(getattr(settings, "rag_llm_grade_enabled", False) or state.get("research_mode"))
+    return get_mode_capabilities(state, settings)["llm_grade_enabled"]
 
 
 def _extract_json(text: str) -> dict:
@@ -165,6 +164,8 @@ def grade_evidence_node(state: AgentState) -> AgentState:
             "rewritten_query": state.get("rewritten_query"),
             "mode": state.get("grade_result", {}).get("mode"),
         },
+        mode=get_agent_mode_from_state(state),
+        step_kind="grading",
     )
     return state
 

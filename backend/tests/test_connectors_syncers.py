@@ -1,6 +1,6 @@
 """Tests for connector syncers."""
 
-import json
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -47,6 +47,40 @@ class TestBaseSyncer:
                 syncer = SlackSyncer(mock_connector_instance)
                 n = await syncer._ingest_text("   \n  ", "source", "slack_message")
                 assert n == 0
+
+    @pytest.mark.asyncio
+    async def test_ingest_if_changed_skips_unchanged_content(self, mock_connector_instance):
+        class DummySyncer(BaseSyncer):
+            async def sync(self) -> SyncResult:
+                return SyncResult()
+
+            async def sync_incremental(self, event_type: str, payload: dict) -> SyncResult:
+                return SyncResult()
+
+        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
+            with patch("app.connectors.syncers.base.get_item_hash", side_effect=[None, "hash-a"]) as mock_hash:
+                with patch("app.connectors.syncers.base.compute_hash", return_value="hash-a"):
+                    with patch("app.connectors.syncers.base.record_item") as mock_record:
+                        with patch("app.connectors.syncers.base.touch_item") as mock_touch:
+                            syncer = DummySyncer(mock_connector_instance)
+                            syncer._ingest_text = AsyncMock(return_value=2)  # type: ignore[method-assign]
+
+                            first = await syncer._ingest_if_changed(
+                                source_name="demo/1",
+                                source_type="jira_issue",
+                                text="hello",
+                            )
+                            second = await syncer._ingest_if_changed(
+                                source_name="demo/1",
+                                source_type="jira_issue",
+                                text="hello",
+                            )
+
+        assert first == 2
+        assert second == 0
+        assert mock_hash.call_count == 2
+        mock_record.assert_called_once()
+        mock_touch.assert_called_once()
 
 
 class TestSlackSyncer:
@@ -160,6 +194,54 @@ class TestJiraSyncer:
             with pytest.raises(ValueError, match="base_url"):
                 await syncer.sync()
 
+    def test_build_jql_with_cursor(self):
+        inst = MagicMock(spec=ConnectorInstance)
+        inst.tenant_id = 1
+        inst.project_id = 0
+        inst.config = {}
+        inst.auth_data_encrypted = "x"
+        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
+            from app.connectors.syncers.jira import JiraSyncer
+
+            syncer = JiraSyncer(inst)
+            q = syncer._build_jql("CORE", datetime(2026, 1, 2, 3, 4))
+            assert 'project = "CORE"' in q
+            assert 'updated >=' in q
+            assert "ORDER BY updated ASC" in q
+
+
+class TestAzureAndSharePointSyncers:
+    @pytest.mark.asyncio
+    async def test_azure_sync_empty_projects_returns_early(self):
+        inst = MagicMock(spec=ConnectorInstance)
+        inst.tenant_id = 1
+        inst.project_id = 0
+        inst.id = 1
+        inst.config = {"projects": []}
+        inst.auth_data_encrypted = "x"
+        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
+            from app.connectors.syncers.azure_devops import AzureDevOpsSyncer
+
+            syncer = AzureDevOpsSyncer(inst)
+            result = await syncer.sync()
+            assert result.items_synced == 0
+
+    @pytest.mark.asyncio
+    async def test_sharepoint_sync_empty_sites_returns_early(self):
+        inst = MagicMock(spec=ConnectorInstance)
+        inst.tenant_id = 1
+        inst.project_id = 0
+        inst.id = 1
+        inst.sync_cursor = None
+        inst.config = {"sites": []}
+        inst.auth_data_encrypted = "x"
+        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
+            from app.connectors.syncers.sharepoint import SharePointSyncer
+
+            syncer = SharePointSyncer(inst)
+            result = await syncer.sync()
+            assert result.items_synced == 0
+
 
 class TestGetSyncer:
     def test_get_syncer_github(self):
@@ -178,6 +260,22 @@ class TestGetSyncer:
 
         syncer = get_syncer(inst)
         assert syncer.__class__.__name__ == "SlackSyncer"
+
+    def test_get_syncer_azure_devops(self):
+        inst = MagicMock()
+        inst.connector_id = "azure_devops"
+        from app.connectors.syncers import get_syncer
+
+        syncer = get_syncer(inst)
+        assert syncer.__class__.__name__ == "AzureDevOpsSyncer"
+
+    def test_get_syncer_sharepoint(self):
+        inst = MagicMock()
+        inst.connector_id = "sharepoint"
+        from app.connectors.syncers import get_syncer
+
+        syncer = get_syncer(inst)
+        assert syncer.__class__.__name__ == "SharePointSyncer"
 
     def test_get_syncer_unknown_raises(self):
         inst = MagicMock()

@@ -1,0 +1,14 @@
+---
+description: Workflow for adding or changing Contexto agent modes
+globs: backend/app/agents/**/*.py,backend/app/api/chat.py,backend/app/models/schemas.py,frontend/src/components/chat/**/*.tsx,frontend/src/hooks/use-agent-mode-context.ts,frontend/src/types/index.ts,docs/AGENT_MODES.md
+alwaysApply: false
+---
+
+# Agent Mode Workflow
+
+- Keep the mode contract synchronized across backend mode definitions, API schemas, frontend union types, picker UI, result rendering, tests, and `docs/AGENT_MODES.md`.
+- Start with the mode's purpose, acceptance output, capability flags, SSE metadata, and failure behavior.
+- Preserve the shared graph invariants: bounded retrieve/verify retries, tenant/project-scoped retrieval, and synthesis as the final answer generator.
+- Add or update tests that mirror existing mode coverage: normalization, request payload, SSE/done metadata, mode-specific output shape, and frontend rendering.
+- Do not add action/write tools to the RAG graph unless the feature explicitly includes permissions, audit logs, tenant isolation, and provider failure handling.
+- For headless automation use cases, avoid clarification-only behavior unless the automation can persist the question for human follow-up.

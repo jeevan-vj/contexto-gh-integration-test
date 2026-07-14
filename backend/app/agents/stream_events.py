@@ -14,6 +14,15 @@ STATUS_MESSAGES: dict[str, str] = {
     "grade": "Checking evidence quality…",
     "synthesis": "Generating answer…",
     "verify": "Verifying groundedness…",
+    "mode_router": "Preparing mode-specific output…",
+    "mode_passthrough": "Finalizing response…",
+    "triage": "Collecting required incident details…",
+    "root_cause": "Analyzing root-cause hypotheses…",
+    "fix_plan": "Building remediation plan…",
+    "knowledge_gap": "Detecting missing knowledge…",
+    "policy_compliance": "Applying policy-only guardrails…",
+    "incident_commander": "Composing incident command brief…",
+    "onboarding_tutor": "Preparing onboarding lesson…",
     "clarify": "Preparing clarification…",
 }
 
@@ -43,6 +52,9 @@ def emit_agent_step(
     step: str,
     detail: str,
     data: dict | None = None,
+    *,
+    mode: str | None = None,
+    step_kind: str | None = None,
 ) -> None:
     if stream_queue is None:
         return
@@ -52,6 +64,8 @@ def emit_agent_step(
             "step": step,
             "detail": detail,
             "data": data,
+            "mode": mode,
+            "step_kind": step_kind,
         }
     )
 

@@ -1,3 +1,4 @@
+from app.agents.modes import get_mode_capabilities
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.llm import get_embeddings
@@ -7,6 +8,7 @@ from app.vectordb.search import search_chunks
 
 
 logger = get_logger(__name__)
+POLICY_SOURCE_KEYWORDS = ("policy", "compliance", "handbook", "sop", "standard")
 
 
 def _expand_query_with_context(message: str, chat_history: list[dict], settings, model_id: str | None = None) -> str:
@@ -86,6 +88,22 @@ def _needs_expansion(chunks: list[dict], settings) -> bool:
     return False
 
 
+def _filter_policy_chunks(chunks: list[dict]) -> list[dict]:
+    filtered: list[dict] = []
+    for chunk in chunks:
+        payload = chunk.get("payload", {})
+        source_name = str(payload.get("source_name", "")).lower()
+        source_type = str(payload.get("source_type", "")).lower()
+        if any(keyword in source_name for keyword in POLICY_SOURCE_KEYWORDS):
+            filtered.append(chunk)
+            continue
+        if source_type in {"confluence_page", "jira_issue"} and any(
+            keyword in str(payload.get("chunk_text", "")).lower() for keyword in ("policy", "must", "shall", "required")
+        ):
+            filtered.append(chunk)
+    return filtered
+
+
 def _make_sparse_query_vector(query: str, settings):
     """Generate sparse query vector when hybrid search is enabled, or return None."""
     if not settings.rag_hybrid_search_enabled:
@@ -96,6 +114,7 @@ def _make_sparse_query_vector(query: str, settings):
 
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
+    capabilities = get_mode_capabilities(state, settings)
     chat_history = state.get("chat_history", [])
     hybrid = settings.rag_hybrid_search_enabled
     retrieve_pass = state.get("retrieve_pass", 0) + 1
@@ -188,6 +207,8 @@ def retrieval_node(state: AgentState) -> AgentState:
     else:
         merged_chunks = _merge_and_dedupe_chunks(all_chunk_lists)[:retrieval_limit]
     final_chunks = merged_chunks
+    if capabilities["strict_policy"]:
+        final_chunks = _filter_policy_chunks(final_chunks)
 
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0

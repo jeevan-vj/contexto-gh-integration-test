@@ -3,10 +3,12 @@
 import { FormEvent, useState, useRef, useEffect, useCallback } from "react";
 import { MessageSquare, FileText, CheckCircle2, Brain } from "lucide-react";
 
+import { AgentModePicker } from "@/components/chat/agent-mode-picker";
 import { CitationCard } from "@/components/chat/citation-card";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { AgentTrace } from "@/components/chat/agent-trace";
+import { ModeResultPanel } from "@/components/chat/mode-result-panel";
 import { ChatInput } from "@/components/chat/chat-input";
 import { ThreadPanel } from "@/components/chat/thread-panel";
 import { ModelPicker } from "@/components/chat/model-picker";
@@ -15,6 +17,7 @@ import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
 import { useModelContext } from "@/hooks/use-model-context";
+import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
 import { uploadChatAttachment, fetchLLMModels } from "@/lib/api-client";
 import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
@@ -33,7 +36,6 @@ export function ChatInterface() {
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [resolving, setResolving] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
-  const [researchMode, setResearchMode] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -45,6 +47,8 @@ export function ChatInterface() {
     statusMessage,
     chatHistory,
     confidence,
+    agentMode,
+    modeSummary,
     agentSteps,
     verification,
     sendMessage,
@@ -55,6 +59,7 @@ export function ChatInterface() {
   const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const { selectedModelId, setAvailableModels } = useModelContext();
+  const { selectedAgentMode } = useAgentModeContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isPinnedRef = useRef(true);
   const sendingRef = useRef(false);
@@ -72,11 +77,13 @@ export function ChatInterface() {
         role: m.role,
         content: m.content,
         created_at: m.created_at,
-        parent_message_id: m.parent_message_id,
-        reply_count: m.reply_count,
+        parent_message_id: m.parent_message_id ?? null,
+        reply_count: m.reply_count ?? 0,
         attachments: m.attachments,
         citations: m.citations,
         confidence: m.confidence,
+        agent_mode: m.agent_mode,
+        mode_summary: m.mode_summary,
         agent_steps: m.agent_steps,
         verification: m.verification,
       }));
@@ -181,7 +188,7 @@ export function ChatInterface() {
         sessionId,
         attachments: uploadedAttachments,
         modelId: selectedModelId,
-        researchMode,
+        agentMode: selectedAgentMode,
       });
       setPendingUserMessage(null);
       setPendingAttachments([]);
@@ -222,7 +229,7 @@ export function ChatInterface() {
         projectId,
         sessionId,
         modelId: selectedModelId,
-        researchMode,
+        agentMode: selectedAgentMode,
         historyOverride,
         regenerateAssistantMessageId:
           sessionId && msg.id && msg.id > 0 ? msg.id : null,
@@ -257,7 +264,7 @@ export function ChatInterface() {
         projectId,
         sessionId,
         modelId: selectedModelId,
-        researchMode,
+        agentMode: selectedAgentMode,
         historyOverride,
         editUserMessageId:
           sessionId && editingMessageId > 0 ? editingMessageId : null,
@@ -435,6 +442,7 @@ export function ChatInterface() {
                           verification={verification}
                         />
                       )}
+                      <ModeResultPanel mode={agentMode} summary={modeSummary} />
 
                       {citations.length > 0 && (
                         <div className="mt-4">
@@ -474,15 +482,7 @@ export function ChatInterface() {
           <div className="mx-auto max-w-3xl mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <ModelPicker />
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-sidebar-text-muted">
-                <input
-                  type="checkbox"
-                  checked={researchMode}
-                  onChange={(e) => setResearchMode(e.target.checked)}
-                  className="rounded border-sidebar-border"
-                />
-                Research mode
-              </label>
+              <AgentModePicker />
             </div>
             {loading && (
               <button

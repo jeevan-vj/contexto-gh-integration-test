@@ -1,8 +1,14 @@
 from pathlib import Path
 
 import fitz
+import html2text
 
 from app.ingestion.common import chunk_text, upsert_chunks
+from app.ingestion.contextual import infer_markdown_section
+
+
+def supported_document_suffixes() -> set[str]:
+    return {".pdf", ".md", ".markdown", ".txt", ".html", ".htm", ".docx", ".pptx"}
 
 
 def _extract_pdf(path: Path) -> list[tuple[int, str]]:
@@ -19,8 +25,45 @@ def _extract_markdown(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def ingest_document_file(*, file_path: Path, tenant_id: int, project_id: int, source_url: str) -> int:
+def _extract_html(path: Path) -> str:
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    return html2text.html2text(raw)
+
+
+def _extract_docx(path: Path) -> str:
+    from docx import Document
+
+    doc = Document(path)
+    paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    return "\n\n".join(paragraphs)
+
+
+def _extract_pptx(path: Path) -> str:
+    from pptx import Presentation
+
+    prs = Presentation(path)
+    parts: list[str] = []
+    for slide_num, slide in enumerate(prs.slides, start=1):
+        texts: list[str] = []
+        for shape in slide.shapes:
+            if hasattr(shape, "text") and shape.text.strip():
+                texts.append(shape.text.strip())
+        if texts:
+            parts.append(f"Slide {slide_num}\n" + "\n".join(texts))
+    return "\n\n".join(parts)
+
+
+def ingest_document_file(
+    *,
+    file_path: Path,
+    tenant_id: int,
+    project_id: int,
+    source_url: str,
+    source_name: str | None = None,
+    source_type: str = "document",
+) -> int:
     suffix = file_path.suffix.lower()
+    name = source_name if source_name is not None else file_path.name
     chunk_items: list[dict] = []
 
     if suffix == ".pdf":
@@ -30,15 +73,32 @@ def ingest_document_file(*, file_path: Path, tenant_id: int, project_id: int, so
     elif suffix in {".md", ".markdown", ".txt"}:
         content = _extract_markdown(file_path)
         for chunk in chunk_text(content):
+            meta: dict = {}
+            if suffix in {".md", ".markdown"}:
+                section = infer_markdown_section(content, chunk)
+                if section:
+                    meta["section_title"] = section
+            chunk_items.append({"text": chunk, "metadata": meta})
+    elif suffix in {".html", ".htm"}:
+        content = _extract_html(file_path)
+        for chunk in chunk_text(content):
+            chunk_items.append({"text": chunk, "metadata": {}})
+    elif suffix == ".docx":
+        content = _extract_docx(file_path)
+        for chunk in chunk_text(content):
+            chunk_items.append({"text": chunk, "metadata": {}})
+    elif suffix == ".pptx":
+        content = _extract_pptx(file_path)
+        for chunk in chunk_text(content):
             chunk_items.append({"text": chunk, "metadata": {}})
     else:
-        raise ValueError("Unsupported document format")
+        raise ValueError(f"Unsupported document format: {suffix}")
 
     return upsert_chunks(
         tenant_id=tenant_id,
         project_id=project_id,
-        source_type="document",
-        source_name=file_path.name,
+        source_type=source_type,
+        source_name=name,
         source_url=source_url,
         chunks=chunk_items,
     )

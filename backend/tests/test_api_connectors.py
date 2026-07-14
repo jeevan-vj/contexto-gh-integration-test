@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.connectors.crypto import encrypt_auth_data
+from app.connectors.crypto import decrypt_auth_data, encrypt_auth_data
 from app.models.db import ConnectorInstance, Tenant
 
 
@@ -146,6 +146,68 @@ class TestConnectorInstances:
         )
         assert response.status_code == 200
         assert response.json()["status"] == "deleted"
+
+    def test_create_token_instance_success(
+        self, client: TestClient, auth_headers: dict, test_tenant: Tenant, db_session: Session
+    ):
+        payload = {
+            "connector_id": "azure_devops",
+            "tenant_id": test_tenant.id,
+            "display_name": "Azure DevOps Team",
+            "token": "ado-test-pat",
+            "config": {"organization": "my-org", "projects": ["Core"]},
+        }
+        response = client.post("/api/connectors/instances", headers=auth_headers, json=payload)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["connector_id"] == "azure_devops"
+        assert data["display_name"] == "Azure DevOps Team"
+        assert data["config"]["organization"] == "my-org"
+
+        inst = db_session.get(ConnectorInstance, data["id"])
+        assert inst is not None
+        auth = decrypt_auth_data(inst.auth_data_encrypted)
+        assert auth["access_token"] == "ado-test-pat"
+
+    def test_create_api_key_instance_success(
+        self, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        payload = {
+            "connector_id": "sharepoint",
+            "tenant_id": test_tenant.id,
+            "display_name": "SharePoint KB",
+            "credentials": {"auth_mode": "app_credentials"},
+            "config": {"sites": ["https://contoso.sharepoint.com/sites/eng"]},
+        }
+        response = client.post("/api/connectors/instances", headers=auth_headers, json=payload)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["connector_id"] == "sharepoint"
+        assert data["config"]["sites"] == ["https://contoso.sharepoint.com/sites/eng"]
+
+    def test_create_instance_forbidden_other_tenant(
+        self, client: TestClient, auth_headers: dict, other_tenant: Tenant
+    ):
+        payload = {
+            "connector_id": "azure_devops",
+            "tenant_id": other_tenant.id,
+            "token": "ado-test-pat",
+            "config": {"organization": "my-org", "projects": ["Core"]},
+        }
+        response = client.post("/api/connectors/instances", headers=auth_headers, json=payload)
+        assert response.status_code == 403
+
+    def test_create_instance_rejects_oauth_connectors(
+        self, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        payload = {
+            "connector_id": "github",
+            "tenant_id": test_tenant.id,
+            "token": "gh-token",
+            "config": {},
+        }
+        response = client.post("/api/connectors/instances", headers=auth_headers, json=payload)
+        assert response.status_code == 400
 
 
 class TestConnectorSync:

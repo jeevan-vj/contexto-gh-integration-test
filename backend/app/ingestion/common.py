@@ -1,18 +1,34 @@
 import uuid
 from datetime import UTC, datetime
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client.http import models as qm
 
 from app.config import get_settings
+from app.ingestion.chunking import (
+    chunk_text_recursive,
+    chunk_text_sentence,
+    expand_parent_child_chunks,
+)
 from app.llm import get_embeddings
+from app.llm.health import _embedding_model_name
+from app.models.db import SessionLocal, Tenant
 from app.vectordb.client import get_qdrant_client
 from app.vectordb.delete import delete_chunks_by_source
 
 
 def chunk_text(text: str) -> list[str]:
-    splitter = RecursiveCharacterTextSplitter(chunk_size=900, chunk_overlap=150)
-    return [chunk for chunk in splitter.split_text(text) if chunk.strip()]
+    settings = get_settings()
+    if settings.rag_chunk_strategy == "sentence":
+        return chunk_text_sentence(
+            text,
+            chunk_size=settings.rag_chunk_size,
+            chunk_overlap=settings.rag_chunk_overlap,
+        )
+    return chunk_text_recursive(
+        text,
+        chunk_size=settings.rag_chunk_size,
+        chunk_overlap=settings.rag_chunk_overlap,
+    )
 
 
 def upsert_chunks(
@@ -33,16 +49,38 @@ def upsert_chunks(
         source_type=source_type,
     )
     settings = get_settings()
+    chunks = expand_parent_child_chunks(
+        chunks,
+        enabled=settings.rag_parent_child_chunks_enabled,
+        summary_max_chars=settings.rag_parent_summary_max_chars,
+    )
     embeddings_model = get_embeddings(settings)
 
-    texts = [item["text"] for item in chunks]
-    dense_vectors = embeddings_model.embed_documents(texts)
+    from app.ingestion.contextual import build_context_prefix, contextualize_for_embedding
+
+    embed_texts: list[str] = []
+    for item in chunks:
+        raw = item["text"]
+        if settings.rag_contextual_retrieval_enabled:
+            meta = item.get("metadata", {})
+            prefix = build_context_prefix(
+                source_name=source_name,
+                source_type=source_type,
+                metadata=meta,
+                page=item.get("page"),
+                section_title=meta.get("section_title"),
+            )
+            embed_texts.append(contextualize_for_embedding(raw, prefix))
+        else:
+            embed_texts.append(raw)
+
+    dense_vectors = embeddings_model.embed_documents(embed_texts)
 
     hybrid = settings.rag_hybrid_search_enabled
     sparse_vectors = None
     if hybrid:
         from app.vectordb.sparse import embed_sparse
-        sparse_vectors = embed_sparse(texts)
+        sparse_vectors = embed_sparse(embed_texts)
 
     points: list[qm.PointStruct] = []
     now = int(datetime.now(UTC).timestamp())
@@ -80,4 +118,39 @@ def upsert_chunks(
 
     client = get_qdrant_client()
     client.upsert(collection_name=settings.qdrant_collection, points=points)
+
+    _update_tenant_index_metadata(tenant_id, settings)
+
+    if settings.rag_kg_enabled and settings.use_celery:
+        try:
+            from app.background.tasks.kg import process_kg_extraction
+
+            process_kg_extraction.delay(
+                tenant_id=tenant_id,
+                project_id=project_id,
+                source_name=source_name,
+                source_type=source_type,
+            )
+        except Exception as e:
+            from app.logging import get_logger
+
+            get_logger(__name__).warning("kg_enqueue_failed", error=str(e))
+
     return len(points)
+
+
+def _update_tenant_index_metadata(tenant_id: int, settings) -> None:
+    """Record which embedding model last wrote this tenant's index (E2/J3)."""
+    from sqlalchemy import select
+
+    db = SessionLocal()
+    try:
+        tenant = db.scalar(select(Tenant).where(Tenant.id == tenant_id))
+        if tenant is None:
+            return
+        tenant.index_embedding_provider = settings.embedding_provider
+        tenant.index_embedding_model = _embedding_model_name(settings)
+        tenant.index_updated_at = datetime.now(UTC).replace(tzinfo=None)
+        db.commit()
+    finally:
+        db.close()

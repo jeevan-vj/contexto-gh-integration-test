@@ -191,6 +191,27 @@ class TestRerankProviders:
             query="test query", chunks=chunks, top_k=3, settings=mock_settings.return_value
         )
 
+    @patch("app.agents.rerank.rerank_chunks", side_effect=RuntimeError("model download failed"))
+    @patch("app.agents.rerank.get_settings")
+    def test_rerank_node_degrades_gracefully_on_error(self, mock_settings, mock_rerank):
+        """A reranker failure (e.g. model download / API error) must not crash the
+        pipeline — it should fall back to the original retrieved chunks."""
+        mock_settings.return_value = MagicMock(
+            rag_reranker_enabled=True,
+            rag_reranker_provider="flashrank",
+            rag_rerank_top_k=3,
+        )
+        chunks = self._make_chunks(5)
+
+        state: AgentState = {"message": "q", "tenant_id": 1, "retrieved_chunks": chunks}
+        result = rerank_node(state)
+
+        assert result["rerank_used"] is False
+        assert result["rerank_degraded"] is True
+        # Original chunks and their order are preserved for synthesis.
+        assert result["retrieved_chunks"] == chunks
+        assert result.get("insufficient_evidence") is not True
+
 
 # ---------------------------------------------------------------------------
 # Collection setup
@@ -270,14 +291,18 @@ class TestCollectionHybridSetup:
 # ---------------------------------------------------------------------------
 
 class TestIngestionDualVectors:
+    @patch("app.ingestion.common._update_tenant_index_metadata")
     @patch("app.ingestion.common.get_qdrant_client")
     @patch("app.ingestion.common.get_embeddings")
     @patch("app.ingestion.common.get_settings")
-    def test_single_vector_when_hybrid_disabled(self, mock_settings, mock_embeddings_fn, mock_client_fn):
+    def test_single_vector_when_hybrid_disabled(
+        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta
+    ):
         from app.ingestion.common import upsert_chunks
 
         settings = MagicMock()
         settings.rag_hybrid_search_enabled = False
+        settings.rag_kg_enabled = False
         settings.qdrant_collection = "test"
         mock_settings.return_value = settings
 
@@ -297,14 +322,18 @@ class TestIngestionDualVectors:
         points = client.upsert.call_args[1]["points"]
         assert isinstance(points[0].vector, list)
 
+    @patch("app.ingestion.common._update_tenant_index_metadata")
     @patch("app.ingestion.common.get_qdrant_client")
     @patch("app.ingestion.common.get_embeddings")
     @patch("app.ingestion.common.get_settings")
-    def test_named_vectors_when_hybrid_enabled(self, mock_settings, mock_embeddings_fn, mock_client_fn):
+    def test_named_vectors_when_hybrid_enabled(
+        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta
+    ):
         from app.ingestion.common import upsert_chunks
 
         settings = MagicMock()
         settings.rag_hybrid_search_enabled = True
+        settings.rag_kg_enabled = False
         settings.qdrant_collection = "test"
         mock_settings.return_value = settings
 

@@ -5,6 +5,7 @@ import { memo, useRef, useState } from "react";
 
 import { AgentTrace } from "@/components/chat/agent-trace";
 import { ChatMarkdown } from "@/components/chat/chat-markdown";
+import { ModeResultPanel } from "@/components/chat/mode-result-panel";
 
 function FormattedText({ text, onReplyClick, message }: { text: string; onReplyClick?: (message: ChatMessageWithThread, selectedText: string) => void; message: ChatMessageWithThread }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -265,6 +266,7 @@ export const MessageBubble = memo(function MessageBubble({
             className="mt-2"
           />
         )}
+        <ModeResultPanel mode={message.agent_mode} summary={message.mode_summary} />
         {!isThreadMode && onRegenerate && message.id && message.id > 0 && (
           <button
             type="button"

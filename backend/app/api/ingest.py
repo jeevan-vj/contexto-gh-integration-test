@@ -7,19 +7,39 @@ from pathlib import Path
 
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from app.config import get_settings
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.errors import ContextoError
+from app.ingestion.async_ingest import should_queue_async_ingest
 from app.ingestion.documents import ingest_document_file
 from app.ingestion.email import ingest_email_file
 from app.ingestion.source_code import ingest_source_directory
 from app.ingestion.video import ingest_video_file
 from app.logging import get_logger
-from app.models.db import IngestionJob
-from app.models.schemas import GitIngestRequest, IngestionJobOut, IngestionStatusOut
+from app.models.db import IngestionJob, ReindexJob
+from app.models.schemas import (
+    GitIngestRequest,
+    IngestionJobOut,
+    IngestionStatusOut,
+    KgExtractionOut,
+    ReindexStatusOut,
+    TriggerKgExtractionRequest,
+)
+from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
 from app.storage import get_storage_provider
+
+
+def _require_ingest_role(tenant_id: int, current_user: dict) -> None:
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    enforce_tenant_role(
+        tenant_id=tenant_id,
+        tenant_roles=current_user.get("tenant_roles", {}),
+        minimum_role=INGEST_MINIMUM_ROLE,
+    )
 
 GIT_CLONE_TIMEOUT_SECONDS = 120
 
@@ -44,23 +64,54 @@ def ingest_documents(
     db: Session = Depends(get_db),
 ) -> IngestionStatusOut:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_ingest_role(tenant_id, current_user)
     path = _write_temp_file(file)
     filename = file.filename or path.name
-    job = IngestionJob(tenant_id=tenant_id, project_id=project_id, source_type="document", source_name=filename, status="running")
+    file_size = path.stat().st_size
+    settings = get_settings()
+    queue_async = should_queue_async_ingest(file_size_bytes=file_size, settings=settings)
+    job = IngestionJob(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_type="document",
+        source_name=filename,
+        status="queued" if queue_async else "running",
+    )
     db.add(job)
     db.commit()
     db.refresh(job)
-    logger.info("ingestion_started", job_id=job.id, source_type="document", source_name=job.source_name)
+    logger.info("ingestion_started", job_id=job.id, source_type="document", source_name=job.source_name, queued=queue_async)
 
     try:
         storage = get_storage_provider()
         source_url = storage.save(tenant_id, project_id, filename, path)
         job.source_url = source_url
         job.storage_provider = storage.provider_name
-        chunk_count = ingest_document_file(file_path=path, tenant_id=tenant_id, project_id=project_id, source_url=source_url)
+        db.commit()
+
+        if queue_async and settings.use_celery:
+            from app.background.tasks.ingest import process_document_ingest
+
+            process_document_ingest.delay(job.id)
+            logger.info("ingestion_queued", job_id=job.id)
+            return IngestionStatusOut(
+                job_id=job.id,
+                status=job.status,
+                source_name=job.source_name,
+                source_type=job.source_type,
+            )
+
+        chunk_count = ingest_document_file(
+            file_path=path,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            source_url=source_url,
+            source_name=filename,
+        )
         job.status = "completed"
         logger.info("ingestion_completed", job_id=job.id, source_type="document", chunk_count=chunk_count)
+    except ContextoError:
+        raise
     except Exception as exc:
         job.status = "failed"
         logger.exception("ingestion_failed", job_id=job.id, source_type="document")
@@ -82,7 +133,7 @@ def ingest_videos(
     db: Session = Depends(get_db),
 ) -> IngestionStatusOut:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_ingest_role(tenant_id, current_user)
     path = _write_temp_file(file)
     filename = file.filename or path.name
     job = IngestionJob(tenant_id=tenant_id, project_id=project_id, source_type="video", source_name=filename, status="running")
@@ -120,7 +171,7 @@ def ingest_emails(
     db: Session = Depends(get_db),
 ) -> IngestionStatusOut:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_ingest_role(tenant_id, current_user)
     path = _write_temp_file(file)
     filename = file.filename or path.name
     job = IngestionJob(tenant_id=tenant_id, project_id=project_id, source_type="email", source_name=filename, status="running")
@@ -159,7 +210,7 @@ def ingest_source_code(
     db: Session = Depends(get_db),
 ) -> IngestionStatusOut:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_ingest_role(tenant_id, current_user)
 
     filename = file.filename or "source.zip"
     if not filename.endswith(".zip"):
@@ -301,6 +352,36 @@ def ingest_source_code_git(
     return IngestionStatusOut(job_id=job.id, status=job.status, source_name=job.source_name, source_type=job.source_type)
 
 
+@router.post("/trigger-kg-extraction", response_model=KgExtractionOut)
+def trigger_kg_extraction(
+    payload: TriggerKgExtractionRequest,
+    current_user: dict = Depends(get_current_user),
+) -> KgExtractionOut:
+    """Trigger synchronous KG extraction for a source. For E2E testing when Celery is not used.
+
+    Requires KG_TEST_ENDPOINT_ENABLED=true in config.
+    """
+    settings = get_settings()
+    if not settings.kg_test_endpoint_enabled:
+        raise HTTPException(status_code=404, detail="Endpoint not enabled")
+    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+
+    from app.background.tasks.kg import process_kg_extraction_sync
+
+    result = process_kg_extraction_sync(
+        tenant_id=payload.tenant_id,
+        project_id=payload.project_id,
+        source_name=payload.source_name,
+        source_type=payload.source_type,
+    )
+    return KgExtractionOut(
+        status=result["status"],
+        chunks_processed=result.get("chunks_processed", 0),
+        entities_created=result.get("entities_created", 0),
+        relations_created=result.get("relations_created", 0),
+    )
+
+
 @router.get("/jobs", response_model=list[IngestionJobOut])
 def list_ingestion_jobs(
     tenant_id: int,
@@ -310,7 +391,7 @@ def list_ingestion_jobs(
 ) -> list[IngestionJobOut]:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
     logger.info("list_ingestion_jobs_request", tenant_id=tenant_id, project_id=project_id)
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_ingest_role(tenant_id, current_user)
     query = select(IngestionJob).where(IngestionJob.tenant_id == tenant_id)
     if project_id:
         query = query.where(IngestionJob.project_id == project_id)
@@ -321,11 +402,69 @@ def list_ingestion_jobs(
 
 
 @router.get("/status/{job_id}", response_model=IngestionStatusOut)
-def ingestion_status(job_id: int, db: Session = Depends(get_db)) -> IngestionStatusOut:
-    logger.info("ingestion_status_request", job_id=job_id)
+def ingestion_status(
+    job_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IngestionStatusOut:
+    logger.info("ingestion_status_request", job_id=job_id, user_id=current_user["id"])
     job = db.scalar(select(IngestionJob).where(IngestionJob.id == job_id))
     if job is None:
         logger.warning("ingestion_status_not_found", job_id=job_id)
         raise HTTPException(status_code=404, detail="Job not found")
+    enforce_tenant_access(job.tenant_id, current_user["tenant_ids"])
     logger.info("ingestion_status_response", job_id=job.id, status=job.status)
     return IngestionStatusOut(job_id=job.id, status=job.status, source_name=job.source_name, source_type=job.source_type)
+
+
+@router.post("/reindex", response_model=ReindexStatusOut)
+def trigger_reindex(
+    tenant_id: int,
+    project_id: int | None = None,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReindexStatusOut:
+    """Queue re-embed of all completed document sources for a tenant/project (E3)."""
+    _require_ingest_role(tenant_id, current_user)
+    job = ReindexJob(tenant_id=tenant_id, project_id=project_id, status="queued")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    settings = get_settings()
+    if settings.use_celery:
+        from app.background.tasks.reindex import process_reindex_job
+
+        process_reindex_job.delay(job.id)
+    else:
+        from app.ingestion.reindex import run_reindex_sync
+
+        run_reindex_sync(job.id)
+        db.refresh(job)
+
+    return ReindexStatusOut(
+        job_id=job.id,
+        status=job.status,
+        sources_total=job.sources_total,
+        sources_done=job.sources_done,
+        error_message=job.error_message,
+    )
+
+
+@router.get("/reindex/{job_id}", response_model=ReindexStatusOut)
+def reindex_status(
+    job_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReindexStatusOut:
+    job = db.scalar(select(ReindexJob).where(ReindexJob.id == job_id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Reindex job not found")
+    enforce_tenant_access(job.tenant_id, current_user["tenant_ids"])
+    return ReindexStatusOut(
+        job_id=job.id,
+        status=job.status,
+        sources_total=job.sources_total,
+        sources_done=job.sources_done,
+        error_message=job.error_message,
+    )

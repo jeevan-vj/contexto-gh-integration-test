@@ -1,0 +1,15 @@
+---
+description: Security workflow for tenant isolation, credentials, API keys, and webhooks
+globs: backend/app/api/**/*.py,backend/app/security/**/*.py,backend/app/models/**/*.py,backend/app/connectors/**/*.py,backend/app/mcp/**/*.py,backend/app/vectordb/**/*.py,backend/tests/**/*.py
+alwaysApply: false
+---
+
+# Tenant Security Workflow
+
+- Every tenant-scoped API, DB query, vector search, document access, connector action, and MCP request must enforce tenant access explicitly.
+- Add negative tests for `401`, `403`, validation failures, cross-tenant access, missing project access, and revoked/invalid credentials.
+- API keys must remain tenant-scoped, hashed or encrypted as appropriate, redacted in logs, and never returned after creation except as an initial secret.
+- OAuth/PAT/provider credentials must use the existing Fernet-encrypted connector storage path; never log raw tokens or write them to docs/tests.
+- Webhooks must verify signatures before processing and should fail closed on missing or malformed signatures.
+- Background tasks must re-check tenant/resource ownership instead of trusting queued payloads.
+- For security-sensitive changes, run or request a security review before finalizing the slice.

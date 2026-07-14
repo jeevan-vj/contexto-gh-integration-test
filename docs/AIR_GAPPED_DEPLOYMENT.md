@@ -1,0 +1,106 @@
+# Air-Gapped Deployment Guide (J7)
+
+Run Contexto without cloud LLM or embedding APIs — suitable for on-prem support KBs with **Ollama** (chat + embeddings) or **Jan** (chat only via OpenAI-compatible API).
+
+## Architecture
+
+| Component | Air-gap option |
+|-----------|----------------|
+| Chat LLM | Ollama, Jan (`generic_openai`), or local vLLM |
+| Embeddings | **Must** be separate from Jan chat — use Ollama `nomic-embed-text` or another local embed endpoint |
+| Vector DB | Qdrant (docker-compose) |
+| App DB | PostgreSQL (docker-compose) |
+| Workers | Celery + Redis (optional; set `USE_CELERY=false` for minimal installs) |
+
+Jan’s default OpenAI-compatible server on port **1337** serves **chat completions only**. Do not point `EMBEDDING_PROVIDER=generic_openai` at Jan unless you run a dedicated embedding model there.
+
+## Minimal `.env` (no cloud keys)
+
+```bash
+# Chat
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+OPENAI_CHAT_MODEL=llama3.2
+
+# Embeddings (same host, different model)
+EMBEDDING_PROVIDER=ollama
+OPENAI_EMBEDDING_MODEL=nomic-embed-text
+
+# Infra
+DATABASE_URL=postgresql://contexto:contexto@localhost:5432/contexto
+QDRANT_URL=http://localhost:6333
+JWT_SECRET_KEY=<generate-local-secret>
+CONNECTOR_ENCRYPTION_KEY=<fernet-key>
+
+# RAG (after ingest + optional migrate_hybrid.py)
+RAG_PROFILE=staging
+USE_CELERY=true
+```
+
+## Jan as chat-only client
+
+Point Jan (or any OpenAI-compat client) **inbound** to Contexto:
+
+```bash
+# Contexto outbound API for Jan "custom provider"
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+# Create tenant API key: POST /api/tenants/{id}/api-keys
+```
+
+Jan **outbound** (local model):
+
+```bash
+LLM_PROVIDER=generic_openai
+GENERIC_OPENAI_BASE_URL=http://localhost:1337/v1
+GENERIC_OPENAI_CHAT_MODEL=<jan-model-id>
+EMBEDDING_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+OPENAI_EMBEDDING_MODEL=nomic-embed-text
+```
+
+## MCP in locked-down environments
+
+Enable tenant-scoped MCP auth:
+
+```bash
+MCP_REQUIRE_API_KEY=true
+```
+
+In `.cursor/mcp.json` (or IDE MCP config):
+
+```json
+{
+  "mcpServers": {
+    "contexto": {
+      "command": "python",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "./backend",
+      "env": {
+        "CONTEXTO_API_KEY": "ctxo_<your-tenant-key>"
+      }
+    }
+  }
+}
+```
+
+Tools pass `tenant_id` that must match the API key’s tenant.
+
+## Bootstrap checklist
+
+1. `docker-compose up -d` (Postgres, Qdrant, Redis, workers)
+2. `cd backend && uvicorn app.main:app --reload`
+3. Register/login, create tenant + project
+4. Ingest KB (`data/ecommerce-kb/` sample or connectors disabled)
+5. `GET /api/llm/status` — chat + embedding probes green
+6. `GET /api/llm/index-metadata/{tenant_id}` — index model matches embed config
+7. Chat smoke test; optional `python scripts/run_golden_eval.py`
+
+## Model change / re-index
+
+See [`EMBEDDING_OPS.md`](./EMBEDDING_OPS.md). Changing `EMBEDDING_PROVIDER` or model requires **full re-ingest** (re-index job E3 is planned).
+
+## Security notes
+
+- No outbound connector sync without explicit OAuth/network policy
+- Rotate `JWT_SECRET_KEY` and API keys per environment
+- Keep `AUTH_DISABLED=false` outside local dev

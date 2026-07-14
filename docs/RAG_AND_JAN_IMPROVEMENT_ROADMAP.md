@@ -238,6 +238,8 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-06-04 | Roadmap complete: C3/C5 chunking, P5 OIDC, P6 RBAC |
 | 2026-06-04 | Post-roadmap: chat UI perf (B9), synthesis JSON streaming filter (B10), Ollama model-match fix, `RAG_KG_ENABLED` dev guidance |
 | 2026-07-13 | VA1 shipped: verified agent loop (`verify` node), LLM grader rewrite, SSE `agent_step`, groundedness UI/persistence |
+| 2026-07-13 | Multi-mode platform shipped: `agent_mode`, mode router nodes, strict policy mode, knowledge-gap/fix-plan/incident/tutor outputs, mode-aware SSE/UI |
+| 2026-07-14 | Connector delta architecture shipped: `ConnectorSyncItem` ledger, PAT/API-key instance creation, Jira/Confluence cursor polling retrofit, Azure DevOps + SharePoint syncers, and frontend token setup flows. Decision record documented in `docs/CONNECTOR_EXTENSION.md`. |
 
 ---
 
@@ -249,7 +251,23 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 
 ---
 
-## 10. Quick decision log
+## 10. Multi-mode agent platform
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| MM1 | Agent mode platform (`agent_mode`, resolver, UI picker, backcompat) | P0 | ✅ `done` | | `agent_mode` request/state, centralized mode capabilities, mode picker replacing research checkbox |
+| MM2 | SSE mode contract (`agent_step.mode`, `done.agent_mode`) | P0 | ✅ `done` | | Non-breaking payload extensions in backend + parser/hooks |
+| MM3 | Triage mode | P1 | ✅ `done` | | Structured follow-up questions before deep retrieval |
+| MM4 | Root-cause mode | P1 | ✅ `done` | | `root_causes[]` output in mode summary |
+| MM5 | Fix-plan mode | P1 | ✅ `done` | | `fix_steps`, `risk_level`, `rollback_plan`, `test_plan` |
+| MM6 | Knowledge-gap mode | P1 | ✅ `done` | | `missing_topics`, `candidate_sources`, `ingestion_tasks` |
+| MM7 | Policy/compliance mode | P1 | ✅ `done` | | strict policy retrieval filtering + insufficient evidence fallback |
+| MM8 | Incident commander mode | P2 | ✅ `done` | | timeline + hypotheses + 30 minute plan + status draft |
+| MM9 | Onboarding tutor mode | P2 | ✅ `done` | | lesson plan + quiz + recommended docs |
+
+---
+
+## 11. Quick decision log
 
 Record trade-offs here so future work stays consistent.
 
@@ -260,4 +278,6 @@ Record trade-offs here so future work stays consistent.
 | 2026-06-04 | Embeddings: fix **chunking + ops** before new embed providers | Same-model ingest/query already correct |
 | 2026-06-04 | Filter synthesis JSON at stream time, not only at parse time | Ollama models ignore delimiter format; tokens were leaking to UI |
 | 2026-06-04 | Frontend `normalizeAssistantAnswer()` as defense-in-depth | Cleans legacy JSON in history + live bubble |
+| 2026-07-13 | Replaced boolean `research_mode` UX with `agent_mode` picker (kept API backcompat) | Supports multiple bounded operating modes without branching API surface |
+| 2026-07-14 | Chose connector delta ledger (`ConnectorSyncItem`) + delete-by-source semantics over deterministic vector IDs | Lower migration risk, compatible with existing upsert/delete pipeline, still supports hash-skip + reconciliation |
 | | | |

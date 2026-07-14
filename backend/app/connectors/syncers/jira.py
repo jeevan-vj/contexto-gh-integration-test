@@ -5,6 +5,7 @@ Fetches issues via Jira REST API search (JQL). Ingestes summary, description, an
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -35,9 +36,12 @@ class JiraSyncer(BaseSyncer):
             self._report_progress("No projects configured", 0)
             return SyncResult()
 
+        run_started_at = datetime.utcnow()
+        cursor = self._get_delta_cursor()
         base_url = self._base_url()
         result = SyncResult()
         total = len(projects)
+        max_updated_at = cursor
 
         async with httpx.AsyncClient(timeout=60) as client:
             for idx, project_key in enumerate(projects, 1):
@@ -46,14 +50,26 @@ class JiraSyncer(BaseSyncer):
                         f"Syncing project {project_key} ({idx}/{total})...",
                         result.items_synced,
                     )
-                    n = await self._sync_project(client, base_url, project_key)
+                    n, project_max_updated = await self._sync_project(
+                        client=client,
+                        base_url=base_url,
+                        project_key=project_key,
+                        updated_since=cursor,
+                        seen_at=run_started_at,
+                    )
                     result.items_synced += n
+                    if project_max_updated and (max_updated_at is None or project_max_updated > max_updated_at):
+                        max_updated_at = project_max_updated
                 except Exception as exc:
                     msg = f"{project_key}: {exc}"
                     logger.exception("jira_sync_project_error", project_key=project_key)
                     result.errors.append(msg)
                     self._report_progress(f"Error on {project_key}: {str(exc)[:80]}", result.items_synced)
 
+        removed = await self._reconcile_deletes(run_started_at=run_started_at, source_type="jira_issue")
+        if removed:
+            self._report_progress(f"Removed {removed} deleted Jira issues", result.items_synced)
+        await self._save_delta_cursor(max_updated_at or run_started_at)
         self._report_progress("Sync complete", result.items_synced)
         return result
 
@@ -62,14 +78,20 @@ class JiraSyncer(BaseSyncer):
         return result
 
     async def _sync_project(
-        self, client: httpx.AsyncClient, base_url: str, project_key: str
-    ) -> int:
+        self,
+        client: httpx.AsyncClient,
+        base_url: str,
+        project_key: str,
+        updated_since: datetime | None,
+        seen_at: datetime,
+    ) -> tuple[int, datetime | None]:
         count = 0
         start_at = 0
         max_results = 50
+        max_updated_at = updated_since
 
         while True:
-            jql = f'project = "{project_key}" ORDER BY updated DESC'
+            jql = self._build_jql(project_key, updated_since)
             resp = await client.post(
                 f"{base_url}/rest/api/3/search",
                 headers=self._headers(),
@@ -103,6 +125,9 @@ class JiraSyncer(BaseSyncer):
 
                 status = (fields.get("status") or {}).get("name", "")
                 assignee = (fields.get("assignee") or {}).get("displayName", "")
+                updated_at = _parse_jira_datetime(fields.get("updated"))
+                if updated_at and (max_updated_at is None or updated_at > max_updated_at):
+                    max_updated_at = updated_at
 
                 comments_text = await self._fetch_comments(client, base_url, key)
 
@@ -111,7 +136,7 @@ class JiraSyncer(BaseSyncer):
                     doc += f"\n\n## Comments\n\n{comments_text}"
 
                 source_url = f"{base_url}/browse/{key}"
-                n = await self._ingest_text(
+                n = await self._ingest_if_changed(
                     text=doc,
                     source_name=f"{project_key}/{key}",
                     source_type="jira_issue",
@@ -122,6 +147,8 @@ class JiraSyncer(BaseSyncer):
                         "status": status,
                         "assignee": assignee,
                     },
+                    external_updated_at=updated_at,
+                    seen_at=seen_at,
                 )
                 count += n
 
@@ -130,7 +157,13 @@ class JiraSyncer(BaseSyncer):
             start_at += max_results
 
         logger.info("jira_project_synced", project_key=project_key, count=count)
-        return count
+        return count, max_updated_at
+
+    def _build_jql(self, project_key: str, updated_since: datetime | None) -> str:
+        clauses = [f'project = "{project_key}"']
+        if updated_since:
+            clauses.append(f'updated >= "{updated_since.strftime("%Y/%m/%d %H:%M")}"')
+        return " AND ".join(clauses) + " ORDER BY updated ASC"
 
     async def _fetch_comments(
         self, client: httpx.AsyncClient, base_url: str, issue_key: str
@@ -167,3 +200,17 @@ def _extract_adf_text(content: list) -> str:
         elif "content" in node:
             parts.append(_extract_adf_text(node["content"]))
     return " ".join(parts).strip()
+
+
+def _parse_jira_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            return datetime.strptime(value, fmt).astimezone(UTC).replace(tzinfo=None)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC).replace(tzinfo=None)
+    except ValueError:
+        return None

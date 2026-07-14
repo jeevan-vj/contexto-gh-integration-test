@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { setToken } from "@/lib/auth";
 
@@ -9,9 +9,28 @@ const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [oidcLoginUrl, setOidcLoginUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = searchParams.get("token");
+    if (token) {
+      setToken(token);
+      router.replace("/dashboard");
+      return;
+    }
+    fetch(`${apiBase}/api/auth/oidc/config`)
+      .then((r) => r.json())
+      .then((data: { enabled?: boolean; login_url?: string }) => {
+        if (data.enabled && data.login_url) {
+          setOidcLoginUrl(`${apiBase}${data.login_url}`);
+        }
+      })
+      .catch(() => {});
+  }, [searchParams, router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -41,6 +60,14 @@ export default function LoginPage() {
         <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <button className="w-full rounded bg-slate-900 px-4 py-2 text-sm text-white" type="submit">Sign in</button>
       </form>
+      {oidcLoginUrl ? (
+        <a
+          href={oidcLoginUrl}
+          className="mt-3 block w-full rounded border border-slate-300 px-4 py-2 text-center text-sm text-slate-700 hover:bg-slate-50"
+        >
+          Sign in with SSO
+        </a>
+      ) : null}
       {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
     </main>
   );

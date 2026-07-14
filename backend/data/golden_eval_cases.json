@@ -1,0 +1,112 @@
+[
+  {
+    "id": "pay-1",
+    "query": "What are known payment gateway timeout issues?",
+    "expected_source_substrings": ["payment", "gateway"]
+  },
+  {
+    "id": "pay-2",
+    "query": "How do I troubleshoot payment gateway declined transactions?",
+    "expected_source_substrings": ["payment", "gateway"]
+  },
+  {
+    "id": "pay-3",
+    "query": "Payment gateway webhook retry configuration",
+    "expected_source_substrings": ["payment", "webhook"]
+  },
+  {
+    "id": "order-1",
+    "query": "Order management cancel order workflow",
+    "expected_source_substrings": ["order"]
+  },
+  {
+    "id": "order-2",
+    "query": "How does partial shipment work in order management?",
+    "expected_source_substrings": ["order", "shipment"]
+  },
+  {
+    "id": "order-3",
+    "query": "Order status stuck in processing known issues",
+    "expected_source_substrings": ["order", "processing"]
+  },
+  {
+    "id": "inv-1",
+    "query": "Inventory sync delay between warehouse and storefront",
+    "expected_source_substrings": ["inventory"]
+  },
+  {
+    "id": "inv-2",
+    "query": "Negative stock inventory adjustment procedure",
+    "expected_source_substrings": ["inventory", "stock"]
+  },
+  {
+    "id": "inv-3",
+    "query": "Inventory reservation timeout during checkout",
+    "expected_source_substrings": ["inventory", "checkout"]
+  },
+  {
+    "id": "portal-1",
+    "query": "Customer portal password reset not working",
+    "expected_source_substrings": ["customer", "portal"]
+  },
+  {
+    "id": "portal-2",
+    "query": "Customer portal order history missing recent orders",
+    "expected_source_substrings": ["customer", "order"]
+  },
+  {
+    "id": "kt-1",
+    "query": "Checkout flow KT session payment integration steps",
+    "expected_source_substrings": ["checkout", "kt"]
+  },
+  {
+    "id": "kt-2",
+    "query": "Incident response KT escalation process",
+    "expected_source_substrings": ["incident", "kt"]
+  },
+  {
+    "id": "kt-3",
+    "query": "KT session notes on refund handling",
+    "expected_source_substrings": ["refund", "kt"]
+  },
+  {
+    "id": "refund-1",
+    "query": "Refund policy for failed payment capture",
+    "expected_source_substrings": ["refund", "payment"]
+  },
+  {
+    "id": "checkout-1",
+    "query": "Checkout cart abandonment recovery integration",
+    "expected_source_substrings": ["checkout"]
+  },
+  {
+    "id": "api-1",
+    "query": "REST API rate limits for order service",
+    "expected_source_substrings": ["order", "api"]
+  },
+  {
+    "id": "support-1",
+    "query": "Support playbook for duplicate charges",
+    "expected_source_substrings": ["payment", "charge"]
+  },
+  {
+    "id": "support-2",
+    "query": "How to verify inventory count mismatch reports?",
+    "expected_source_substrings": ["inventory"]
+  },
+  {
+    "id": "multi-1",
+    "query": "Payment gateway and order service integration failure",
+    "expected_source_substrings": ["payment", "order"]
+  },
+  {
+    "id": "multi-2",
+    "query": "Customer cannot complete checkout due to inventory hold",
+    "expected_source_substrings": ["checkout", "inventory"]
+  },
+  {
+    "id": "spec-1",
+    "query": "Known issues document for customer portal SSO",
+    "expected_source_substrings": ["customer", "portal"]
+  }
+]

@@ -10,6 +10,7 @@ import type {
   SlackChannel,
 } from "@/types";
 import {
+  createConnectorInstance,
   getConnectorOAuthUrl,
   fetchGitHubRepos,
   fetchSlackChannels,
@@ -25,6 +26,14 @@ const CONNECTOR_LABELS: Record<string, { title: string; desc: string }> = {
   slack: { title: "Connect Slack", desc: "Sync channel messages and threads into your knowledge base" },
   confluence: { title: "Connect Confluence", desc: "Sync pages and spaces from Confluence" },
   jira: { title: "Connect Jira", desc: "Sync issues and project boards from Jira" },
+  azure_devops: {
+    title: "Connect Azure DevOps",
+    desc: "Sync work items, wiki pages, and repositories",
+  },
+  sharepoint: {
+    title: "Connect SharePoint",
+    desc: "Sync SharePoint sites and document libraries",
+  },
 };
 
 const ALL_SOURCE_TYPES = [
@@ -97,6 +106,32 @@ export function ConnectorSetupModal({
   if (connectorId === "jira") {
     return (
       <JiraSetupModal
+        connectorId={connectorId}
+        tenantId={tenantId}
+        projectId={projectId}
+        instance={instance}
+        labels={labels}
+        onClose={onClose}
+        onComplete={onComplete}
+      />
+    );
+  }
+  if (connectorId === "azure_devops") {
+    return (
+      <AzureDevOpsSetupModal
+        connectorId={connectorId}
+        tenantId={tenantId}
+        projectId={projectId}
+        instance={instance}
+        labels={labels}
+        onClose={onClose}
+        onComplete={onComplete}
+      />
+    );
+  }
+  if (connectorId === "sharepoint") {
+    return (
+      <SharePointSetupModal
         connectorId={connectorId}
         tenantId={tenantId}
         projectId={projectId}
@@ -929,6 +964,337 @@ function JiraSetupModal({
           </div>
         </div>
       )}
+    </BaseModalFrame>
+  );
+}
+
+function splitList(value: string): string[] {
+  return value
+    .split(/\r?\n|,/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function AzureDevOpsSetupModal({
+  connectorId,
+  tenantId,
+  projectId,
+  instance,
+  labels,
+  onClose,
+  onComplete,
+}: SetupModalProps & { labels: { title: string; desc: string } }) {
+  const [displayName, setDisplayName] = useState(instance?.display_name || "Azure DevOps");
+  const [token, setToken] = useState("");
+  const [organization, setOrganization] = useState((instance?.config?.organization as string) || "");
+  const [projectsText, setProjectsText] = useState(
+    ((instance?.config?.projects as string[]) || []).join("\n")
+  );
+  const [reposText, setReposText] = useState(
+    ((instance?.config?.repos as string[]) || []).join("\n")
+  );
+  const [sourceTypes, setSourceTypes] = useState<string[]>(
+    ((instance?.config?.source_types as string[]) || ["work_items", "wiki", "repos"])
+  );
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const sourceOptions = [
+    { id: "work_items", label: "Work Items" },
+    { id: "wiki", label: "Wiki Pages" },
+    { id: "repos", label: "Repositories" },
+  ];
+
+  async function handleSave() {
+    setLoading(true);
+    try {
+      const config = {
+        organization: organization.trim(),
+        projects: splitList(projectsText),
+        repos: splitList(reposText),
+        source_types: sourceTypes,
+      };
+      let instanceId = instance?.id;
+      if (instanceId) {
+        await updateConnectorInstance(instanceId, {
+          organization: config.organization,
+          projects: config.projects,
+          repos: config.repos,
+          source_types: config.source_types,
+        });
+      } else {
+        const created = await createConnectorInstance({
+          connector_id: connectorId,
+          tenant_id: tenantId,
+          project_id: projectId,
+          display_name: displayName.trim() || "Azure DevOps",
+          token: token.trim(),
+          config,
+        });
+        instanceId = created.id;
+      }
+      if (instanceId) {
+        await triggerConnectorSync(instanceId);
+      }
+      setDone(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={1} currentStepIndex={0} onClose={onClose}>
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-600/20">
+            <Check size={24} className="text-green-400" />
+          </div>
+          <h3 className="text-base font-semibold">Connected!</h3>
+          <p className="text-sm text-sidebar-text-muted">Azure DevOps sync has started.</p>
+          <button
+            onClick={() => {
+              onComplete();
+              onClose();
+            }}
+            className="rounded-lg bg-accent px-6 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+          >
+            Done
+          </button>
+        </div>
+      </BaseModalFrame>
+    );
+  }
+
+  return (
+    <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={1} currentStepIndex={0} onClose={onClose}>
+      <div className="space-y-4">
+        {!instance && (
+          <>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-sidebar-text-muted">Connection Name</label>
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+                placeholder="Azure DevOps"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-sidebar-text-muted">Personal Access Token</label>
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                className="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+                placeholder="Enter Azure DevOps PAT"
+              />
+            </div>
+          </>
+        )}
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-sidebar-text-muted">Organization</label>
+          <input
+            value={organization}
+            onChange={(e) => setOrganization(e.target.value)}
+            className="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+            placeholder="my-org or https://dev.azure.com/my-org"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-sidebar-text-muted">Projects (comma or newline separated)</label>
+          <textarea
+            value={projectsText}
+            onChange={(e) => setProjectsText(e.target.value)}
+            className="h-20 w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+            placeholder={"ProjectA\nProjectB"}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-sidebar-text-muted">Repos (optional, project/repo per line)</label>
+          <textarea
+            value={reposText}
+            onChange={(e) => setReposText(e.target.value)}
+            className="h-20 w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+            placeholder={"ProjectA/repo-1\nProjectB/repo-2"}
+          />
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-sidebar-text-muted">Source Types</p>
+          {sourceOptions.map((opt) => (
+            <label
+              key={opt.id}
+              className="flex cursor-pointer items-center gap-3 rounded-lg border border-input-border p-2.5"
+            >
+              <input
+                type="checkbox"
+                checked={sourceTypes.includes(opt.id)}
+                onChange={() =>
+                  setSourceTypes((current) =>
+                    current.includes(opt.id)
+                      ? current.filter((value) => value !== opt.id)
+                      : [...current, opt.id]
+                  )
+                }
+                className="h-4 w-4 rounded border-input-border accent-accent"
+              />
+              <span className="text-sm">{opt.label}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-input-border px-4 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={
+              loading ||
+              !organization.trim() ||
+              splitList(projectsText).length === 0 ||
+              sourceTypes.length === 0 ||
+              (!instance && !token.trim())
+            }
+            className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          >
+            {loading && <Loader2 size={14} className="animate-spin" />}
+            Save &amp; Start Sync
+          </button>
+        </div>
+      </div>
+    </BaseModalFrame>
+  );
+}
+
+function SharePointSetupModal({
+  connectorId,
+  tenantId,
+  projectId,
+  instance,
+  labels,
+  onClose,
+  onComplete,
+}: SetupModalProps & { labels: { title: string; desc: string } }) {
+  const [displayName, setDisplayName] = useState(instance?.display_name || "SharePoint");
+  const [sitesText, setSitesText] = useState(
+    ((instance?.config?.sites as string[]) || []).join("\n")
+  );
+  const [librariesText, setLibrariesText] = useState(
+    ((instance?.config?.libraries as string[]) || []).join("\n")
+  );
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+
+  async function handleSave() {
+    setLoading(true);
+    try {
+      const config = {
+        sites: splitList(sitesText),
+        libraries: splitList(librariesText),
+      };
+      let instanceId = instance?.id;
+      if (instanceId) {
+        await updateConnectorInstance(instanceId, {
+          sites: config.sites,
+          libraries: config.libraries,
+        });
+      } else {
+        const created = await createConnectorInstance({
+          connector_id: connectorId,
+          tenant_id: tenantId,
+          project_id: projectId,
+          display_name: displayName.trim() || "SharePoint",
+          credentials: { auth_mode: "app_credentials" },
+          config,
+        });
+        instanceId = created.id;
+      }
+      if (instanceId) {
+        await triggerConnectorSync(instanceId);
+      }
+      setDone(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={1} currentStepIndex={0} onClose={onClose}>
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-600/20">
+            <Check size={24} className="text-green-400" />
+          </div>
+          <h3 className="text-base font-semibold">Connected!</h3>
+          <p className="text-sm text-sidebar-text-muted">SharePoint sync has started.</p>
+          <button
+            onClick={() => {
+              onComplete();
+              onClose();
+            }}
+            className="rounded-lg bg-accent px-6 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+          >
+            Done
+          </button>
+        </div>
+      </BaseModalFrame>
+    );
+  }
+
+  return (
+    <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={1} currentStepIndex={0} onClose={onClose}>
+      <div className="space-y-4">
+        {!instance && (
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-sidebar-text-muted">Connection Name</label>
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+              placeholder="SharePoint"
+            />
+          </div>
+        )}
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-sidebar-text-muted">Site IDs or URLs (one per line)</label>
+          <textarea
+            value={sitesText}
+            onChange={(e) => setSitesText(e.target.value)}
+            className="h-24 w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+            placeholder={"https://contoso.sharepoint.com/sites/engineering\nhttps://contoso.sharepoint.com/sites/support"}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-sidebar-text-muted">Libraries (optional)</label>
+          <textarea
+            value={librariesText}
+            onChange={(e) => setLibrariesText(e.target.value)}
+            className="h-16 w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm"
+            placeholder={"Documents\nPolicies"}
+          />
+          <p className="text-xs text-sidebar-text-muted">
+            Uses app credentials from backend env (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`).
+          </p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-input-border px-4 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={loading || splitList(sitesText).length === 0}
+            className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          >
+            {loading && <Loader2 size={14} className="animate-spin" />}
+            Save &amp; Start Sync
+          </button>
+        </div>
+      </div>
     </BaseModalFrame>
   );
 }

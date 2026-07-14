@@ -93,6 +93,15 @@ class Settings(BaseSettings):
     jira_client_id: str = ""
     jira_client_secret: str = ""
 
+    # Azure DevOps Connector (reserved for future OAuth)
+    azure_devops_client_id: str = ""
+    azure_devops_client_secret: str = ""
+
+    # SharePoint Connector (Microsoft Graph app credentials)
+    sharepoint_tenant_id: str = ""
+    sharepoint_client_id: str = ""
+    sharepoint_client_secret: str = ""
+
     # Celery / Redis (connector sync)
     celery_broker_url: str = "redis://localhost:6379/0"
     redis_url: str = "redis://localhost:6379/0"
@@ -102,6 +111,9 @@ class Settings(BaseSettings):
 
     # Feature flags
     auth_disabled: bool = False  # Set to True to disable auth for local dev
+    agent_default_mode: str = "pipeline"
+    policy_mode_strict: bool = True
+    triage_min_question_words: int = 8
 
     # RAG profile: default | staging | production (see app/rag/profile.py)
     rag_profile: str = "default"

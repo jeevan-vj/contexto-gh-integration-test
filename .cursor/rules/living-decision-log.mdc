@@ -1,0 +1,28 @@
+---
+description: Keep architecture decisions as a living document after task completion
+alwaysApply: true
+---
+
+# Living Architecture Decision Log
+
+At the end of every implementation task session, update project docs with the key decisions and outcomes.
+
+## Required end-of-task documentation
+
+- Record architecture decisions, tradeoffs, and rationale.
+- Record concrete problems encountered during implementation.
+- Record the solution taken and why it was chosen.
+- Capture any constraints or invariants future agents should preserve.
+
+## Where to write
+
+- Prefer updating an existing relevant living doc in `docs/` first.
+- If a domain-specific doc exists (for example connector, auth, ingestion), append there.
+- Update summary/changelog docs when relevant (for example roadmap or `AGENTS.md` pointers).
+
+## Entry quality bar
+
+- Keep entries concise, factual, and implementation-specific.
+- Include date and impacted files/components.
+- Avoid generic theory; document what actually happened in this repo.
+- Treat documentation updates as part of task completion, not optional follow-up.

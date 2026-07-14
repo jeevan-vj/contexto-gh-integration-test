@@ -1,0 +1,14 @@
+---
+description: Default operating model for productive AI-assisted development in Contexto
+alwaysApply: true
+---
+
+# AI Agent Operating Model
+
+- Treat non-trivial work as a PR-sized slice: user story, acceptance criteria, contract, edge cases, and out-of-scope items.
+- Explore before editing. For broad work, use parallel readonly subagents split by backend, frontend, tests/docs, and security risks.
+- Write tests before implementation for behavior changes. Confirm focused tests fail for the intended reason, then implement the smallest passing change.
+- Keep behavior, schemas/types, docs, and tests together when contracts change.
+- Work with the current dirty tree. Do not revert unrelated user changes; stage and commit only files changed for the current slice when asked.
+- End implementation sessions by updating the relevant living doc in `docs/` with decisions, problems, solution, and constraints.
+- Use `docs/AI_DEVELOPMENT_WORKFLOW.md` for prompt templates and the full workflow.

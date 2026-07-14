@@ -1,0 +1,233 @@
+# Connector extension contract (J6)
+
+Contexto connectors sync external sources into the tenant knowledge base via a small, stable interface. New providers should implement this contract rather than ad-hoc ingest calls.
+
+## Registry entry
+
+Add a `ConnectorDef` in [`backend/app/connectors/registry.py`](../backend/app/connectors/registry.py):
+
+- `id`, `display_name`, `category`, `description`
+- OAuth fields (`oauth_authorize_url`, `oauth_token_url`, scopes) when applicable
+- `supported_sources`: list of source type strings (must match `Citation.source_type` in schemas)
+
+## Syncer implementation
+
+Create `backend/app/connectors/syncers/<provider>.py` extending [`BaseSyncer`](../backend/app/connectors/syncers/base.py):
+
+| Method | Responsibility |
+|--------|----------------|
+| `sync()` | Full sync; report progress via `_report_progress()` |
+| `sync_incremental(event_type, payload)` | Webhook or poll-driven delta |
+
+Use `_ingest_text()` / `ingest_source_directory()` for content; never bypass tenant/project scoping.
+
+Register in [`get_syncer()`](../backend/app/connectors/syncers/__init__.py).
+
+## API surface (unchanged for extensions)
+
+- Catalog: `GET /api/connectors/catalog`
+- OAuth: provider-specific authorize + shared callback
+- Instances: CRUD, `POST .../sync`, `GET .../status`, `GET .../logs`
+
+## Optional plugin load path
+
+For out-of-tree connectors, a future loader may:
+
+1. Read `CONNECTOR_PLUGIN_PATH` (directory of Python packages)
+2. Import modules exporting `register(registry: list[ConnectorDef])`
+3. Merge defs and syncer factories at startup
+
+Until that ships, in-tree registration in `registry.py` + `get_syncer()` is required.
+
+## Checklist for a new connector
+
+- [ ] `ConnectorDef` + icons/copy in frontend marketplace
+- [ ] Syncer with full + incremental paths
+- [ ] Fernet-encrypted tokens via existing `ConnectorInstance` model
+- [ ] Source types documented in synthesis evidence labels
+- [ ] Tests with mocked HTTP (no live OAuth in CI)
+
+---
+
+## 2026-07 connector architecture decision record
+
+This section captures the **current architecture decisions**, the concrete implementation problems encountered, and the solutions chosen so future AI agents can extend connectors without rediscovering failures.
+
+### Scope shipped
+
+- Added non-OAuth connector support for:
+  - `azure_devops` (PAT token)
+  - `sharepoint` (app credentials from env + Graph token)
+- Introduced delta-sync primitives for poll-based diff ingestion:
+  - hash-skip unchanged content
+  - cursor-based updated-since polling
+  - explicit delete reconciliation
+
+### Decision 1: Keep one `ConnectorInstance` model and add a token/api-key create path
+
+**Decision**
+- Reuse `ConnectorInstance` for OAuth and non-OAuth connectors.
+- Add `POST /api/connectors/instances` for `auth_type in ("token", "api_key")`.
+- Keep existing OAuth callback flow unchanged.
+
+**Why**
+- Avoid a parallel model/table for PAT connectors.
+- Preserve backward compatibility with existing connector UI/API.
+- Minimize migration risk in a large, already-dirty branch.
+
+**Implementation**
+- API route: `backend/app/api/connectors.py`
+- Request schema: `ConnectorInstanceCreate` in `backend/app/models/schemas.py`
+- Encryption remains Fernet via `auth_data_encrypted`.
+
+### Decision 2: Use metadata ledger table instead of stable vector IDs
+
+**Decision**
+- Keep current Qdrant behavior (random point IDs, delete-before-upsert).
+- Add `ConnectorSyncItem` SQL table as sync ledger:
+  - `(connector_instance_id, source_name, source_type)` unique
+  - `content_hash`, `external_updated_at`, `last_seen_at`
+
+**Why**
+- Existing pipeline already assumes delete-by-source semantics.
+- Switching to deterministic point IDs would be a riskier cross-cutting change.
+- Ledger enables diff detection and safe deletion reconciliation without changing vector schema.
+
+**Implementation**
+- Model + backfill: `backend/app/models/db.py`
+- Backfill hook: `_ensure_connector_sync_items()`.
+
+### Decision 3: Centralize delta logic in reusable helper + BaseSyncer helpers
+
+**Decision**
+- Shared helper module `backend/app/connectors/delta.py`.
+- Shared BaseSyncer helpers:
+  - `_get_delta_cursor()`, `_save_delta_cursor()`
+  - `_ingest_if_changed(...)`
+  - `_reconcile_deletes(...)`
+
+**Why**
+- Prevent each provider from re-implementing hash/cursor/deletion logic differently.
+- Keep provider syncers focused on provider APIs and document rendering only.
+
+### Decision 4: Polling-only diffs first, webhooks optional later
+
+**Decision**
+- Implement scheduled delta polling first.
+- Keep `sync_incremental()` as no-op for new non-webhook connectors.
+
+**Why**
+- Consistent behavior across Jira/Confluence/ADO/SharePoint.
+- Lower operational complexity than introducing 4 webhook protocols immediately.
+
+### Decision 5: SharePoint auth is env-based app credentials, not per-instance PAT
+
+**Decision**
+- SharePoint syncer acquires Graph tokens from:
+  - `SHAREPOINT_TENANT_ID`
+  - `SHAREPOINT_CLIENT_ID`
+  - `SHAREPOINT_CLIENT_SECRET`
+- Instance stores config (sites/libraries), not secrets.
+
+**Why**
+- SharePoint PAT model is not first-class like Azure DevOps PAT.
+- App credentials are better suited for org-wide site/document crawling.
+
+### Decision 6: Keep scheduled full source-code sync for git repos
+
+**Decision**
+- `azure_devops` source code sync still uses clone + ingest, with `delete_chunks_by_repo(...)`.
+- Delta hash-skip is used for work-item/wiki/document types; code remains full refresh.
+
+**Why**
+- Per-file git diff sync across all providers is higher complexity and error-prone.
+- Existing GitHub approach already uses safe full repo refresh semantics.
+
+---
+
+## Problems faced and the solutions applied
+
+### Problem A: Existing schema bootstrap does not auto-add new tables/columns
+
+**Observed**
+- `Base.metadata.create_all()` does not evolve existing DB schemas.
+
+**Solution**
+- Added explicit `_ensure_connector_sync_items()` and called it from `init_db()`.
+- Follow this exact pattern for every connector-related schema addition.
+
+### Problem B: Source name instability caused potential duplicate drift
+
+**Observed**
+- Some existing source naming used mutable labels (for example page title).
+
+**Solution**
+- Use stable keys for source identity whenever possible:
+  - Confluence: `{space}/{page_id}` (not title)
+  - SharePoint: `{site_id}/{drive_id}/{item_id}/{name}`
+  - Azure DevOps work items: `{project}/work-items/{id}`
+
+### Problem C: Datetime comparisons across providers were inconsistent
+
+**Observed**
+- Provider timestamps include timezone offsets / Z suffix and mixed precision.
+- DB conventions in project use naive UTC in many places.
+
+**Solution**
+- Normalize provider datetimes to naive UTC before compare/store.
+- Follow existing project rule: avoid aware-vs-naive arithmetic mismatch.
+
+### Problem D: Frontend setup flow was OAuth-only
+
+**Observed**
+- Connector modal assumed redirect-based OAuth connect flow.
+
+**Solution**
+- Added explicit non-OAuth setup flows for ADO/SharePoint:
+  - ADO: PAT + org/projects/repos/source types
+  - SharePoint: sites/libraries + env-backed app credentials
+- Route goes through `createConnectorInstance(...)`.
+
+### Problem E: Build verification surfaced unrelated strict typing mismatch
+
+**Observed**
+- Frontend build failed in chat typing (`parent_message_id`, `reply_count`) unrelated to connector logic.
+
+**Solution**
+- Normalize mapped values in `chat-interface.tsx` with defaults:
+  - `parent_message_id ?? null`
+  - `reply_count ?? 0`
+- Keep connector changes isolated while preserving buildability in touched areas.
+
+---
+
+## Invariants future agents should not break
+
+- Always enforce tenant boundary on connector create/update/list/sync APIs.
+- Never store PAT/API keys plaintext; always use `encrypt_auth_data`.
+- Always close DB sessions in helper/task code (`SessionLocal()` + `finally: close()`).
+- For poll-based providers:
+  - use cursor where API supports updated-since
+  - hash-skip unchanged content
+  - reconcile deletions explicitly when running full inventory passes
+- Keep source identity stable (`source_name`) so dedup/deletes remain correct.
+- Any new source type must be added in:
+  - `Citation.source_type` (`backend/app/models/schemas.py`)
+  - synthesis evidence labels (`backend/app/agents/synthesis.py`)
+  - frontend citation union (`frontend/src/types/index.ts`)
+
+---
+
+## Practical extension template (recommended)
+
+1. Add connector in `registry.py` with correct `auth_type`.
+2. Add config/env fields only if provider needs global credentials.
+3. Implement syncer with provider fetch logic only.
+4. Reuse BaseSyncer delta helpers for ingest/cursor/reconcile.
+5. Register syncer in `get_syncer()`.
+6. Add source-type literals and synthesis labels.
+7. Add API wizard/proxy endpoints only when needed.
+8. Add tests:
+   - API create/update auth + tenant isolation
+   - syncer empty config + happy path + delta behavior
+   - delta helper roundtrip (cursor/hash/reconcile)

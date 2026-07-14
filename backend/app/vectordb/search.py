@@ -88,10 +88,11 @@ def search_chunks_by_source(
     *,
     tenant_id: int,
     source_name: str,
+    source_type: str | None = None,
     project_id: int | None = None,
     limit: int = 50,
 ) -> list[dict]:
-    """Retrieve chunks filtered by source_name using Qdrant scroll (no vector needed)."""
+    """Retrieve chunks filtered by source_name (and optionally source_type) using Qdrant scroll."""
     settings = get_settings()
     client = get_qdrant_client()
 
@@ -99,6 +100,8 @@ def search_chunks_by_source(
         qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id))),
         qm.FieldCondition(key="source_name", match=qm.MatchValue(value=source_name)),
     ]
+    if source_type is not None:
+        must_conditions.append(qm.FieldCondition(key="source_type", match=qm.MatchValue(value=source_type)))
     if project_id is not None:
         must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
 

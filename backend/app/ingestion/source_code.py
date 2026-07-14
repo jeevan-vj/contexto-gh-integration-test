@@ -9,6 +9,7 @@ from pathlib import Path
 
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
+from app.config import get_settings
 from app.ingestion.common import upsert_chunks
 from app.logging import get_logger
 
@@ -38,10 +39,6 @@ SUPPORTED_EXTENSIONS: set[str] = set(LANG_MAP.keys()) | {
     ".sh", ".bash", ".dockerfile", ".tf", ".sql",
 }
 
-CHUNK_SIZE = 1500
-CHUNK_OVERLAP = 200
-
-
 def _find_start_line(lines: list[str], chunk_text: str) -> int | None:
     """Find the 1-based line number where *chunk_text* begins in *lines*."""
     first_line = chunk_text.split("\n", 1)[0]
@@ -62,14 +59,17 @@ def _find_start_line(lines: list[str], chunk_text: str) -> int | None:
 
 def chunk_source_file(content: str, file_path: str, ext: str) -> list[dict]:
     """Split a single source file into chunks with line-number metadata."""
+    settings = get_settings()
+    chunk_size = settings.rag_chunk_size
+    chunk_overlap = settings.rag_chunk_overlap
     lang = LANG_MAP.get(ext)
     if lang:
         splitter = RecursiveCharacterTextSplitter.from_language(
-            language=lang, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
+            language=lang, chunk_size=chunk_size, chunk_overlap=chunk_overlap,
         )
     else:
         splitter = RecursiveCharacterTextSplitter(
-            chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
+            chunk_size=chunk_size, chunk_overlap=chunk_overlap,
         )
 
     raw_chunks = splitter.split_text(content)

@@ -1,0 +1,15 @@
+---
+description: Workflow for adding or changing connector sync providers
+globs: backend/app/connectors/**/*.py,backend/app/background/tasks/**/*.py,backend/app/api/connectors.py,frontend/src/components/connectors/**/*.tsx,frontend/src/types/index.ts,docs/CONNECTOR_EXTENSION.md
+alwaysApply: false
+---
+
+# Connector Workflow
+
+- Follow `docs/CONNECTOR_EXTENSION.md` before changing connector code.
+- New providers need a `ConnectorDef`, syncer registration in `get_syncer()`, frontend catalog/icon support, source type schema updates, evidence labels, and tests.
+- Syncers must use the existing ingestion path: `_ingest_text()` or `ingest_source_directory()`. Never bypass tenant/project scoping.
+- Keep `source_name` stable and ID-based where possible; title/name-based keys make diff, delete, and dedupe reconciliation drift.
+- Implement full sync and incremental or poll-driven delta behavior intentionally: hash-skip unchanged content, updated-since cursors, and delete reconciliation when supported.
+- Background sync work must use its own `SessionLocal()` and close it in `finally`; throttle progress DB writes.
+- Mock provider APIs in tests. Do not require live OAuth, PATs, Graph, Jira, Confluence, or Azure DevOps credentials in CI.

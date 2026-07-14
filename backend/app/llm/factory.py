@@ -142,11 +142,26 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
             )
 
 
-def get_embeddings(settings: Settings | None = None) -> Embeddings:
-    """Get embeddings model based on configured provider."""
-    if settings is None:
-        settings = get_settings()
+def _embedding_model_name(settings: Settings, provider: str) -> str:
+    match provider:
+        case "openai":
+            return settings.openai_embedding_model
+        case "ollama":
+            return settings.ollama_embedding_model
+        case "azure_openai":
+            return settings.azure_openai_embedding_deployment or settings.azure_openai_embedding_model
+        case "bedrock":
+            return settings.aws_bedrock_embedding_model
+        case "gemini":
+            return settings.gemini_embedding_model
+        case "generic_openai":
+            return settings.generic_openai_embedding_model
+        case _:
+            return "unknown"
 
+
+def _create_embeddings(settings: Settings) -> Embeddings:
+    """Instantiate embeddings for the configured provider (uncached)."""
     provider = settings.embedding_provider.lower()
 
     match provider:
@@ -209,6 +224,28 @@ def get_embeddings(settings: Settings | None = None) -> Embeddings:
             )
 
 
+def get_embeddings(settings: Settings | None = None) -> Embeddings:
+    """Get embeddings model based on configured provider (optional query cache)."""
+    if settings is None:
+        settings = get_settings()
+
+    inner = _create_embeddings(settings)
+    if not settings.embedding_cache_enabled:
+        return inner
+
+    from app.llm.embedding_cache import CachedEmbeddings
+
+    provider = settings.embedding_provider.lower()
+    model = _embedding_model_name(settings, provider)
+    return CachedEmbeddings(
+        inner,
+        provider=provider,
+        model=model,
+        ttl_seconds=settings.embedding_cache_ttl_seconds,
+        max_entries=settings.embedding_cache_max_entries,
+    )
+
+
 def get_chat_llm_for_request(
     model_id: str | None = None,
     settings: Settings | None = None,
@@ -256,6 +293,17 @@ def _make_label(model: str, provider: str) -> str:
     return f"{model_short} ({provider_label})"
 
 
+def _configured_model_matches(configured: str, available: str) -> bool:
+    """Match config model names to provider tags (e.g. qwen3.5 ↔ qwen3.5:latest)."""
+    if not configured or not available:
+        return False
+    if configured == available:
+        return True
+    configured_base = configured.split(":")[0]
+    available_base = available.split(":")[0]
+    return configured_base == available_base
+
+
 def get_available_chat_models(settings: Settings | None = None) -> list[ModelOption]:
     """Return list of chat models that have credentials configured.
 
@@ -271,7 +319,7 @@ def get_available_chat_models(settings: Settings | None = None) -> list[ModelOpt
     models: list[ModelOption] = []
 
     def _add(provider: str, model: str) -> None:
-        is_default = provider == default_provider and model == default_model
+        is_default = provider == default_provider and _configured_model_matches(default_model, model)
         models.append(ModelOption(
             id=f"{provider}/{model}",
             provider=provider,
@@ -309,6 +357,8 @@ def get_available_chat_models(settings: Settings | None = None) -> list[ModelOpt
         _add("generic_openai", settings.generic_openai_chat_model)
 
     if not any(m["is_default"] for m in models) and models:
-        models[0]["is_default"] = True
+        preferred = next((m for m in models if m["provider"] == default_provider), models[0])
+        for m in models:
+            m["is_default"] = m["id"] == preferred["id"]
 
     return models

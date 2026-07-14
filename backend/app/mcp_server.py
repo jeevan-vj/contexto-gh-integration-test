@@ -15,6 +15,7 @@ from mcp.server.fastmcp import FastMCP
 
 from app.agents.graph import get_graph
 from app.config import get_settings
+from app.mcp.auth import verify_mcp_tenant_access
 from app.llm import get_embeddings
 from app.logging import get_logger
 from app.models.db import IngestionJob, Project, SessionLocal, Tenant
@@ -77,6 +78,9 @@ async def search_knowledge(
     if not query or not query.strip():
         return "Error: query must not be empty."
 
+    if err := verify_mcp_tenant_access(tenant_id):
+        return err
+
     settings = get_settings()
     if limit is None:
         limit = settings.rag_top_k
@@ -126,6 +130,9 @@ async def ask_contexto(
     if not query or not query.strip():
         return "Error: query must not be empty."
 
+    if err := verify_mcp_tenant_access(tenant_id):
+        return err
+
     try:
         graph = get_graph()
         result = await asyncio.to_thread(
@@ -152,6 +159,9 @@ async def list_projects(tenant_id: int) -> str:
     Args:
         tenant_id: The tenant whose projects to list.
     """
+    if err := verify_mcp_tenant_access(tenant_id):
+        return err
+
     def _query():
         db: Session = SessionLocal()
         try:
@@ -183,6 +193,9 @@ async def list_documents(
         tenant_id: Tenant whose documents to list.
         project_id: Optionally restrict to a single project.
     """
+    if err := verify_mcp_tenant_access(tenant_id):
+        return err
+
     def _query():
         db: Session = SessionLocal()
         try:
@@ -229,6 +242,9 @@ async def get_document_content(
     """
     if not source_name or not source_name.strip():
         return "Error: source_name must not be empty."
+
+    if err := verify_mcp_tenant_access(tenant_id):
+        return err
 
     try:
         results = await asyncio.to_thread(

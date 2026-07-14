@@ -282,6 +282,8 @@ class TestChatEndpoint:
             result = {
                 "message": "Test",
                 "tenant_id": test_tenant.id,
+                "agent_mode": "fix_plan",
+                "mode_summary": {"fix_steps": ["step 1"]},
                 "needs_clarification": False,
                 "final_answer": {
                     "answer": "First Second Third",
@@ -298,6 +300,8 @@ class TestChatEndpoint:
                         "step": "verify",
                         "detail": "Removed unsupported claim",
                         "data": {"faithfulness": 0.88},
+                        "mode": "fix_plan",
+                        "step_kind": "verification",
                     }
                 )
                 for word in result["final_answer"]["answer"].split():
@@ -310,7 +314,13 @@ class TestChatEndpoint:
                 "verdict": "grounded",
             }
             result["agent_steps"] = [
-                {"step": "verify", "detail": "Removed unsupported claim", "data": {"faithfulness": 0.88}}
+                {
+                    "step": "verify",
+                    "detail": "Removed unsupported claim",
+                    "data": {"faithfulness": 0.88},
+                    "mode": "fix_plan",
+                    "step_kind": "verification",
+                }
             ]
             return result
 
@@ -334,8 +344,12 @@ class TestChatEndpoint:
         assert len(done_events) == 1
         step_data = json.loads(agent_step_events[0].replace("data: ", ""))
         assert step_data["payload"]["step"] == "verify"
+        assert step_data["payload"]["mode"] == "fix_plan"
+        assert step_data["payload"]["step_kind"] == "verification"
         done_data = json.loads(done_events[0].replace("data: ", ""))
         assert done_data["payload"]["confidence"] == 0.85
         assert "node_timings" in done_data["payload"]
         assert done_data["payload"]["verification"]["faithfulness"] == 0.88
         assert done_data["payload"]["agent_steps"][0]["step"] == "verify"
+        assert done_data["payload"]["agent_mode"] == "fix_plan"
+        assert done_data["payload"]["mode_summary"]["fix_steps"][0] == "step 1"

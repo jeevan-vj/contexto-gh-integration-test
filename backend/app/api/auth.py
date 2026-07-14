@@ -1,12 +1,25 @@
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi.responses import RedirectResponse
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.config import get_settings
 from app.logging import get_logger
-from app.models.db import Tenant, User
-from app.models.schemas import AuthResponse, LoginRequest, MeResponse, RegisterRequest, TenantOut
+from app.models.db import Tenant, User, user_tenants
+from app.models.schemas import AuthResponse, LoginRequest, MeResponse, OidcConfigOut, RegisterRequest, TenantOut
 from app.security.auth import create_access_token, hash_password, verify_password
+from app.security.membership import load_tenant_roles, membership_role_for_new_tenant
+from app.security.oidc import (
+    build_authorize_url,
+    create_oidc_state,
+    fetch_oidc_token,
+    parse_id_token_email,
+    verify_oidc_state,
+)
+from app.security.rbac import ROLE_MEMBER
 
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -22,7 +35,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
 
     tenant = db.scalar(select(Tenant).where(Tenant.name == payload.tenant_name))
-    if tenant is None:
+    is_new_tenant = tenant is None
+    if is_new_tenant:
         tenant = Tenant(name=payload.tenant_name)
         db.add(tenant)
         db.flush()
@@ -30,6 +44,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
     user = User(email=payload.email, hashed_password=hash_password(payload.password))
     user.tenants.append(tenant)
     db.add(user)
+    db.flush()
+    db.execute(
+        update(user_tenants)
+        .where(user_tenants.c.user_id == user.id, user_tenants.c.tenant_id == tenant.id)
+        .values(role=membership_role_for_new_tenant(is_new_tenant=is_new_tenant))
+    )
     db.commit()
     db.refresh(user)
     logger.info("user_registered", user_id=user.id, email=user.email, tenant_ids=[t.id for t in user.tenants])
@@ -59,5 +79,85 @@ def me(current_user: dict = Depends(get_current_user), db: Session = Depends(get
         logger.warning("me_user_not_found", user_id=current_user["id"])
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    tenant_roles = load_tenant_roles(db, user.id)
     logger.info("me_response", user_id=user.id, tenant_count=len(user.tenants))
-    return MeResponse(id=user.id, email=user.email, tenants=[TenantOut(id=t.id, name=t.name) for t in user.tenants])
+    return MeResponse(
+        id=user.id,
+        email=user.email,
+        tenants=[
+            TenantOut(id=t.id, name=t.name, role=tenant_roles.get(t.id, ROLE_MEMBER))
+            for t in user.tenants
+        ],
+        tenant_roles=tenant_roles,
+    )
+
+
+@router.get("/oidc/config", response_model=OidcConfigOut)
+def oidc_config() -> OidcConfigOut:
+    settings = get_settings()
+    if not settings.oidc_enabled or not settings.oidc_issuer or not settings.oidc_client_id:
+        return OidcConfigOut(enabled=False)
+    return OidcConfigOut(enabled=True, login_url="/api/auth/oidc/login")
+
+
+@router.get("/oidc/login")
+def oidc_login() -> RedirectResponse:
+    settings = get_settings()
+    if not settings.oidc_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OIDC not enabled")
+    state = create_oidc_state()
+    url = build_authorize_url(
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        redirect_uri=settings.oidc_redirect_uri,
+        state=state,
+        scopes=settings.oidc_scopes,
+    )
+    return RedirectResponse(url)
+
+
+@router.get("/oidc/callback")
+def oidc_callback(
+    code: str,
+    state: str,
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    settings = get_settings()
+    if not verify_oidc_state(state):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OIDC state")
+
+    tokens = fetch_oidc_token(
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        client_secret=settings.oidc_client_secret,
+        redirect_uri=settings.oidc_redirect_uri,
+        code=code,
+    )
+    email = parse_id_token_email(tokens["id_token"])
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(email=email, hashed_password=hash_password(secrets.token_urlsafe(32)))
+        db.add(user)
+        db.flush()
+        if settings.oidc_default_tenant_id:
+            tenant = db.get(Tenant, settings.oidc_default_tenant_id)
+            if tenant:
+                user.tenants.append(tenant)
+                db.flush()
+                db.execute(
+                    update(user_tenants)
+                    .where(user_tenants.c.user_id == user.id, user_tenants.c.tenant_id == tenant.id)
+                    .values(role=ROLE_MEMBER)
+                )
+        db.commit()
+        db.refresh(user)
+    else:
+        db.refresh(user)
+
+    token = create_access_token(
+        subject=user.email,
+        user_id=user.id,
+        tenant_ids=[t.id for t in user.tenants],
+    )
+    redirect = f"{settings.frontend_base_url.rstrip('/')}/login?token={token}"
+    return RedirectResponse(redirect)

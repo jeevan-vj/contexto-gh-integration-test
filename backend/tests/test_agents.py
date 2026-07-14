@@ -363,6 +363,15 @@ class TestGraphRouting:
         state: AgentState = {"message": "Question", "tenant_id": 1}
         assert _route_after_gatekeeper(state) == "planner"
 
+    def test_routes_to_triage_when_mode_selected(self):
+        state: AgentState = {
+            "message": "Investigate prod outage",
+            "tenant_id": 1,
+            "agent_mode": "triage",
+            "needs_clarification": False,
+        }
+        assert _route_after_gatekeeper(state) == "triage"
+
 
 class TestClarifyNode:
     @patch("app.agents.graph.get_stream_queue", return_value=None)

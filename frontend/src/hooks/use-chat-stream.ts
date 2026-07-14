@@ -6,7 +6,14 @@ import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
 import { readChatSseStream } from "@/lib/chat-stream-client";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
-import type { AgentStep, ChatAttachment, Citation, ChatMessageWithThread, Verification } from "@/types";
+import type {
+  AgentMode,
+  AgentStep,
+  ChatAttachment,
+  Citation,
+  ChatMessageWithThread,
+  Verification,
+} from "@/types";
 
 export type ChatMessage = {
   id?: number;
@@ -15,6 +22,8 @@ export type ChatMessage = {
   attachments?: ChatAttachment[];
   citations?: Citation[];
   confidence?: number | null;
+  agent_mode?: AgentMode | null;
+  mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
   parent_message_id?: number | null;
@@ -30,6 +39,7 @@ type SendMessageArgs = {
   parentMessageId?: number | null;
   attachments?: ChatAttachment[];
   modelId?: string | null;
+  agentMode?: AgentMode;
   researchMode?: boolean;
   regenerateAssistantMessageId?: number | null;
   editUserMessageId?: number | null;
@@ -46,6 +56,8 @@ type StreamState = {
   chatHistory: ChatMessage[];
   sessionId: number | null;
   confidence: number | null;
+  agentMode: AgentMode | null;
+  modeSummary: Record<string, unknown> | null;
   agentSteps: AgentStep[];
   verification: Verification | null;
   sendMessage: (args: SendMessageArgs) => Promise<void>;
@@ -65,6 +77,8 @@ export function useChatStream(): StreamState {
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [confidence, setConfidence] = useState<number | null>(null);
+  const [agentMode, setAgentMode] = useState<AgentMode | null>(null);
+  const [modeSummary, setModeSummary] = useState<Record<string, unknown> | null>(null);
   const [agentSteps, setAgentSteps] = useState<AgentStep[]>([]);
   const [verification, setVerification] = useState<Verification | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -109,6 +123,8 @@ export function useChatStream(): StreamState {
     setAnswer("");
     setCitations([]);
     setStatusMessage("");
+    setAgentMode(null);
+    setModeSummary(null);
     setAgentSteps([]);
     setVerification(null);
   }
@@ -121,6 +137,8 @@ export function useChatStream(): StreamState {
       attachments: "attachments" in m ? m.attachments : undefined,
       citations: "citations" in m && m.citations?.length ? m.citations : undefined,
       confidence: "confidence" in m ? m.confidence : undefined,
+      agent_mode: "agent_mode" in m ? m.agent_mode : undefined,
+      mode_summary: "mode_summary" in m ? m.mode_summary : undefined,
       agent_steps: "agent_steps" in m ? m.agent_steps : undefined,
       verification: "verification" in m ? (m.verification ?? null) : undefined,
       parent_message_id: "parent_message_id" in m ? m.parent_message_id : undefined,
@@ -131,6 +149,8 @@ export function useChatStream(): StreamState {
     setAnswer("");
     setCitations([]);
     setStatusMessage("");
+    setAgentMode(null);
+    setModeSummary(null);
     setAgentSteps([]);
     setVerification(null);
   }
@@ -156,6 +176,8 @@ export function useChatStream(): StreamState {
     setAnswer("");
     setCitations([]);
     setConfidence(null);
+    setAgentMode(null);
+    setModeSummary(null);
     setAgentSteps([]);
     setVerification(null);
     setStatusMessage("");
@@ -183,6 +205,8 @@ export function useChatStream(): StreamState {
     let fullAnswer = "";
     let streamCitations: Citation[] = [];
     let streamConfidence: number | null = null;
+    let streamAgentMode: AgentMode | null = null;
+    let streamModeSummary: Record<string, unknown> | null = null;
     let streamVerification: Verification | null = null;
     let streamAgentSteps: AgentStep[] = [];
     let streamError: string | null = null;
@@ -204,7 +228,8 @@ export function useChatStream(): StreamState {
           chat_history: activeSessionId ? [] : chatHistory,
           attachments: attachmentRefs,
           model_id: args.modelId ?? null,
-          research_mode: args.researchMode ?? false,
+          agent_mode: args.agentMode ?? null,
+          research_mode: args.researchMode ?? (args.agentMode === "research"),
           regenerate_assistant_message_id: args.regenerateAssistantMessageId ?? null,
           edit_user_message_id: args.editUserMessageId ?? null,
         }),
@@ -227,6 +252,14 @@ export function useChatStream(): StreamState {
             if (payload.confidence != null) {
               streamConfidence = payload.confidence;
               setConfidence(payload.confidence);
+            }
+            if (payload.agent_mode) {
+              streamAgentMode = payload.agent_mode;
+              setAgentMode(payload.agent_mode);
+            }
+            if (payload.mode_summary) {
+              streamModeSummary = payload.mode_summary;
+              setModeSummary(payload.mode_summary);
             }
             if (payload.verification) {
               streamVerification = payload.verification;
@@ -268,6 +301,8 @@ export function useChatStream(): StreamState {
           content: normalizedAnswer,
           citations: streamCitations.length > 0 ? streamCitations : undefined,
           confidence: streamConfidence,
+          agent_mode: streamAgentMode,
+          mode_summary: streamModeSummary,
           agent_steps: streamAgentSteps.length > 0 ? streamAgentSteps : undefined,
           verification: streamVerification,
         };
@@ -314,6 +349,8 @@ export function useChatStream(): StreamState {
     chatHistory,
     sessionId,
     confidence,
+    agentMode,
+    modeSummary,
     agentSteps,
     verification,
     sendMessage,

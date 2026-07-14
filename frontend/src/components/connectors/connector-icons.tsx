@@ -1,12 +1,22 @@
 "use client";
 
-import { Github, MessageSquare, FileText, Layout, BookOpen, HardDrive } from "lucide-react";
+import {
+  BookOpen,
+  Building2,
+  FileText,
+  Github,
+  HardDrive,
+  Layout,
+  MessageSquare,
+} from "lucide-react";
 
 const iconMap: Record<string, React.ReactNode> = {
   github: <Github size={24} />,
   slack: <MessageSquare size={24} />,
   jira: <Layout size={24} />,
   confluence: <BookOpen size={24} />,
+  azure_devops: <Layout size={24} />,
+  sharepoint: <Building2 size={24} />,
   notion: <FileText size={24} />,
   google_drive: <HardDrive size={24} />,
 };
@@ -16,6 +26,8 @@ const colorMap: Record<string, string> = {
   slack: "bg-purple-600",
   jira: "bg-blue-600",
   confluence: "bg-blue-500",
+  azure_devops: "bg-sky-700",
+  sharepoint: "bg-teal-700",
   notion: "bg-gray-700",
   google_drive: "bg-green-600",
 };

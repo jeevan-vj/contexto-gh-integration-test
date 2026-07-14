@@ -81,6 +81,14 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
       const pr = (c.projects as string[]) || [];
       return `${pr.length} ${pr.length === 1 ? "project" : "projects"}`;
     }
+    if (instance.connector_id === "azure_devops") {
+      const projects = (c.projects as string[]) || [];
+      return `${projects.length} ${projects.length === 1 ? "project" : "projects"}`;
+    }
+    if (instance.connector_id === "sharepoint") {
+      const sites = (c.sites as string[]) || [];
+      return `${sites.length} ${sites.length === 1 ? "site" : "sites"}`;
+    }
     return "configured";
   })();
 

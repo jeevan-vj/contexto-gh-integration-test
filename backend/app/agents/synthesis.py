@@ -5,6 +5,8 @@ from langgraph.config import get_config
 from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.state import AgentState
+from app.rag.persona import build_persona_section
+from app.agents.stream_events import get_stream_queue
 from app.config import Settings, get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
@@ -235,6 +237,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_label = "confluence_page"
         elif source_type == "jira_issue":
             evidence_label = "jira_issue"
+        elif source_type == "ado_work_item":
+            evidence_label = "azure_devops_work_item"
+        elif source_type == "ado_wiki":
+            evidence_label = "azure_devops_wiki"
+        elif source_type == "sharepoint_document":
+            evidence_label = "sharepoint_document"
         else:
             evidence_label = "knowledge_base"
 
@@ -269,7 +277,14 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_item["author"] = meta.get("author")
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
 
-        if source_type in ("slack_message", "confluence_page", "jira_issue"):
+        if source_type in (
+            "slack_message",
+            "confluence_page",
+            "jira_issue",
+            "ado_work_item",
+            "ado_wiki",
+            "sharepoint_document",
+        ):
             meta = payload.get("metadata", {})
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
             if source_type == "slack_message":
@@ -278,6 +293,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
                 evidence_item["space_key"] = meta.get("space_key")
             elif source_type == "jira_issue":
                 evidence_item["issue_key"] = meta.get("issue_key")
+                evidence_item["project"] = meta.get("project")
+            elif source_type == "ado_work_item":
+                evidence_item["work_item_id"] = meta.get("work_item_id")
+                evidence_item["project"] = meta.get("project")
+            elif source_type == "ado_wiki":
+                evidence_item["wiki_name"] = meta.get("wiki_name")
                 evidence_item["project"] = meta.get("project")
 
         evidence.append(evidence_item)
@@ -451,6 +472,7 @@ def _build_synthesis_prompt(
     grounding_instruction: str,
     attachment_instruction: str,
     *,
+    persona_section: str = "",
     strict_retry: bool = False,
 ) -> str:
     retry_addendum = ""
@@ -464,7 +486,7 @@ Your previous answer had factual claims without valid citation_ids. This time yo
 """
 
     return f"""You are a technical support assistant. Answer the user's question using ONLY the knowledge base evidence provided.
-{history_section}CURRENT QUESTION: {question}
+{persona_section}{history_section}CURRENT QUESTION: {question}
 
 EVIDENCE FROM KNOWLEDGE BASE (each has an "id" field):
 {json.dumps(evidence, indent=2)}
@@ -504,6 +526,47 @@ Note: Set "clarification_question" to a helpful follow-up question string when t
 
 
 CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
+StreamFormat = str  # pending | text | json | delimited
+
+
+def _detect_synthesis_stream_format(accumulated: str) -> StreamFormat:
+    """Classify partial LLM output so we don't stream JSON metadata to the client."""
+    if CITATIONS_JSON_DELIMITER in accumulated:
+        return "delimited"
+
+    stripped = accumulated.lstrip()
+    if not stripped:
+        return "pending"
+
+    if stripped.startswith("{"):
+        if '"answer"' in accumulated[:500]:
+            return "json"
+        if len(stripped) > 200 and '"answer"' not in accumulated[:500]:
+            return "text"
+        return "pending"
+
+    return "text"
+
+
+def _streamable_synthesis_delta(full: str, streamed_len: int, stream_format: StreamFormat) -> str:
+    if stream_format in ("pending", "json"):
+        return ""
+
+    if stream_format == "delimited":
+        end = full.index(CITATIONS_JSON_DELIMITER)
+        return full[streamed_len:end]
+
+    return full[streamed_len:]
+
+
+def _extract_answer_from_json_response(content: str) -> str:
+    try:
+        raw = _extract_json(content)
+        if isinstance(raw, dict) and raw.get("answer"):
+            return _clean_answer_text(str(raw["answer"]))
+    except (json.JSONDecodeError, TypeError, ValidationError):
+        pass
+    return ""
 
 
 def _build_synthesis_prompt_streaming(
@@ -513,6 +576,8 @@ def _build_synthesis_prompt_streaming(
     attachment_section: str,
     grounding_instruction: str,
     attachment_instruction: str,
+    *,
+    persona_section: str = "",
 ) -> str:
     """Build synthesis prompt for streaming mode (plain text answer + delimiter + JSON metadata)."""
     base = _build_synthesis_prompt(
@@ -522,6 +587,7 @@ def _build_synthesis_prompt_streaming(
         attachment_section=attachment_section,
         grounding_instruction=grounding_instruction,
         attachment_instruction=attachment_instruction,
+        persona_section=persona_section,
     )
     return base.replace(
         """OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
@@ -558,7 +624,7 @@ def _parse_streaming_response(content: str, evidence: list[dict], settings) -> S
 
 
 def _invoke_llm_streaming(llm, prompt: str, attachments: list[dict], settings, token_queue) -> str:
-    """Stream LLM response, put each chunk into token_queue, return full content."""
+    """Stream LLM response, put answer text into token_queue, return full content."""
     from app.llm.factory import VISION_CAPABLE_PROVIDERS
 
     image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
@@ -577,16 +643,40 @@ def _invoke_llm_streaming(llm, prompt: str, attachments: list[dict], settings, t
         message = prompt
 
     full_content_parts: list[str] = []
+    streamed_len = 0
     try:
         for chunk in llm.stream(message):
             text = chunk.content if hasattr(chunk, "content") else str(chunk)
             if isinstance(text, str) and text:
                 full_content_parts.append(text)
-                token_queue.put(text)
+                full = "".join(full_content_parts)
+                stream_format = _detect_synthesis_stream_format(full)
+                delta = _streamable_synthesis_delta(full, streamed_len, stream_format)
+                if delta:
+                    token_queue.put(delta)
+                    streamed_len += len(delta)
     finally:
+        full = "".join(full_content_parts)
+        stream_format = _detect_synthesis_stream_format(full)
+
+        if stream_format == "json" or (
+            streamed_len == 0 and full.lstrip().startswith("{") and '"answer"' in full[:500]
+        ):
+            answer = _extract_answer_from_json_response(full)
+            if answer:
+                token_queue.put(answer)
+        elif stream_format == "delimited":
+            end = full.index(CITATIONS_JSON_DELIMITER)
+            trailing = full[streamed_len:end]
+            if trailing:
+                token_queue.put(trailing)
+        elif stream_format == "text":
+            trailing = full[streamed_len:]
+            if trailing:
+                token_queue.put(trailing)
+
         token_queue.put(None)
 
-    full = "".join(full_content_parts)
     return full if isinstance(full, str) else str(full)
 
 
@@ -652,6 +742,8 @@ CRITICAL GROUNDING RULE:
 
     attachment_section = _build_attachment_section(attachments)
 
+    persona_section = build_persona_section(state.get("persona_prompt"))
+
     attachment_instruction = ""
     if has_attachments:
         attachment_instruction = """
@@ -668,7 +760,7 @@ ATTACHMENT HANDLING:
         config = get_config()
     except Exception:
         pass
-    token_queue = (config or {}).get("configurable", {}).get("token_queue")
+    token_queue = get_stream_queue(config)
 
     if token_queue:
         prompt = _build_synthesis_prompt_streaming(
@@ -678,6 +770,7 @@ ATTACHMENT HANDLING:
             attachment_section=attachment_section,
             grounding_instruction=grounding_instruction,
             attachment_instruction=attachment_instruction,
+            persona_section=persona_section,
         )
         content = _invoke_llm_streaming(llm, prompt, attachments, settings, token_queue)
         parsed = _parse_streaming_response(content, evidence, settings)
@@ -691,6 +784,7 @@ ATTACHMENT HANDLING:
             attachment_section=attachment_section,
             grounding_instruction=grounding_instruction,
             attachment_instruction=attachment_instruction,
+            persona_section=persona_section,
         )
         content = _invoke_llm(llm, prompt, attachments, settings)
         parsed = _parse_synthesis_response(content, evidence, settings)
@@ -723,6 +817,7 @@ ATTACHMENT HANDLING:
             attachment_section=attachment_section,
             grounding_instruction=grounding_instruction,
             attachment_instruction=attachment_instruction,
+            persona_section=persona_section,
             strict_retry=True,
         )
         retry_content = _invoke_llm(llm, retry_prompt, attachments, settings)

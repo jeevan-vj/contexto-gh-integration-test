@@ -6,6 +6,7 @@ import re
 
 from langgraph.config import get_config
 
+from app.agents.modes import get_agent_mode_from_state, get_mode_capabilities
 from app.agents.retrieval import _merge_and_dedupe_chunks
 from app.agents.state import AgentState
 from app.agents.stream_events import emit_agent_step, get_stream_queue
@@ -20,7 +21,7 @@ _SOURCE_NAME_RE = re.compile(r"[\w./-]+\.(?:md|markdown|txt|pdf|py|ts|tsx|js)\b"
 
 
 def _tools_enabled(state: AgentState, settings) -> bool:
-    return bool(state.get("research_mode") or settings.rag_agent_tools_enabled)
+    return get_mode_capabilities(state, settings)["tools_enabled"]
 
 
 def _extract_source_hints(message: str) -> list[str]:
@@ -83,6 +84,8 @@ def agent_tools_node(state: AgentState) -> AgentState:
         "agent_tools",
         f"Called {calls} knowledge tool{'s' if calls != 1 else ''}",
         {"tool_call_count": calls, "chunk_count": len(state.get("retrieved_chunks") or [])},
+        mode=get_agent_mode_from_state(state),
+        step_kind="tooling",
     )
     return state
 

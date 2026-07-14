@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.agents.attachments import process_attachments
 from app.agents.gatekeeper import gatekeeper_node
 from app.agents.graph import get_graph
+from app.agents.modes import normalize_agent_mode
 from app.agents.stream_events import format_sse, is_agent_step_event, is_status_event
 from app.api.deps import get_current_user, get_db
 from app.config import get_settings
@@ -178,6 +179,7 @@ async def _stream_word_answer(
     citations: list,
     confidence: float,
     node_timings: dict | None = None,
+    extra_done_fields: dict | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Stream a complete answer word-by-word (clarify path or fallback)."""
     safe_answer = redact_pii(answer)
@@ -188,6 +190,8 @@ async def _stream_word_answer(
     done_payload: dict = {"confidence": confidence}
     if node_timings:
         done_payload["node_timings"] = node_timings
+    if extra_done_fields:
+        done_payload.update(extra_done_fields)
     yield format_sse("done", done_payload)
 
 
@@ -201,7 +205,12 @@ async def _stream_clarify_response(
     """Fast-path stream for gatekeeper clarification without full graph invoke."""
     yield format_sse("status", {"stage": "clarify", "message": "Preparing clarification…"})
     safe = redact_pii(clarification)
-    async for chunk in _stream_word_answer(safe, [], 1.0):
+    async for chunk in _stream_word_answer(
+        safe,
+        [],
+        1.0,
+        extra_done_fields={"agent_mode": normalize_agent_mode(payload.agent_mode, research_mode=payload.research_mode)},
+    ):
         yield chunk
 
     if payload.session_id:
@@ -265,6 +274,12 @@ async def _stream_chat_response(
                             result.get("final_answer", {}).get("citations", []),
                             result.get("final_answer", {}).get("confidence", 0.0),
                             result.get("node_timings"),
+                            {
+                                "agent_mode": result.get("agent_mode", "pipeline"),
+                                "mode_summary": result.get("mode_summary"),
+                                "verification": result.get("verification"),
+                                "agent_steps": result.get("agent_steps"),
+                            },
                         ):
                             yield chunk
                         stream_completed = True
@@ -281,6 +296,8 @@ async def _stream_chat_response(
                         "step": item.get("step", ""),
                         "detail": item.get("detail", ""),
                         "data": item.get("data"),
+                        "mode": item.get("mode"),
+                        "step_kind": item.get("step_kind"),
                     },
                 )
                 continue
@@ -312,6 +329,8 @@ async def _stream_chat_response(
                     node_timings_json=json.dumps(result.get("node_timings")) if result.get("node_timings") else None,
                     agent_trace_json=json.dumps(
                         {
+                            "agent_mode": result.get("agent_mode"),
+                            "mode_summary": result.get("mode_summary") or final.get("mode_summary"),
                             "agent_steps": result.get("agent_steps") or [],
                             "verification": result.get("verification") or final.get("verification"),
                         }
@@ -354,6 +373,9 @@ async def _stream_chat_response(
             done_payload["verification"] = result["verification"]
         if result.get("agent_steps") is not None:
             done_payload["agent_steps"] = result["agent_steps"]
+        done_payload["agent_mode"] = result.get("agent_mode", "pipeline")
+        if result.get("mode_summary") is not None:
+            done_payload["mode_summary"] = result.get("mode_summary")
         yield format_sse("done", done_payload)
 
         if payload.session_id:
@@ -372,6 +394,8 @@ async def _stream_chat_response(
                 node_timings_json=json.dumps(node_timings) if node_timings else None,
                 agent_trace_json=json.dumps(
                     {
+                        "agent_mode": result.get("agent_mode"),
+                        "mode_summary": result.get("mode_summary") or final_answer.get("mode_summary"),
                         "agent_steps": result.get("agent_steps") or [],
                         "verification": result.get("verification") or final_answer.get("verification"),
                     }
@@ -399,6 +423,11 @@ def _build_invoke_input(
     *,
     persona_prompt: str | None = None,
 ) -> dict:
+    resolved_mode = normalize_agent_mode(
+        payload.agent_mode,
+        research_mode=payload.research_mode,
+        default_mode=get_settings().agent_default_mode,
+    )
     return {
         "message": payload.message,
         "tenant_id": payload.tenant_id,
@@ -406,6 +435,7 @@ def _build_invoke_input(
         "chat_history": chat_history,
         "attachments": processed_attachments,
         "model_id": payload.model_id,
+        "agent_mode": resolved_mode,
         "persona_prompt": persona_prompt,
         "research_mode": payload.research_mode,
     }

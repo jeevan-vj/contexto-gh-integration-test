@@ -24,4 +24,12 @@ def get_syncer(instance: ConnectorInstance) -> BaseSyncer:
         from app.connectors.syncers.jira import JiraSyncer
 
         return JiraSyncer(instance)
+    if instance.connector_id == "azure_devops":
+        from app.connectors.syncers.azure_devops import AzureDevOpsSyncer
+
+        return AzureDevOpsSyncer(instance)
+    if instance.connector_id == "sharepoint":
+        from app.connectors.syncers.sharepoint import SharePointSyncer
+
+        return SharePointSyncer(instance)
     raise ValueError(f"Unknown connector: {instance.connector_id}")

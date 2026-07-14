@@ -9,10 +9,18 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["AUTH_DISABLED"] = "false"
 os.environ["JWT_SECRET_KEY"] = "test_secret_key_for_testing"
 os.environ["OPENAI_API_KEY"] = "test-key"
 os.environ["QDRANT_URL"] = "http://localhost:6333"
 os.environ["CONNECTOR_ENCRYPTION_KEY"] = "aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKvjU3kg="
+os.environ["RAG_RERANKER_ENABLED"] = "false"
+os.environ["RAG_GRADE_EVIDENCE_ENABLED"] = "false"
+os.environ["RAG_KG_ENABLED"] = "false"
+os.environ["RAG_HYBRID_SEARCH_ENABLED"] = "false"
+os.environ["MCP_REQUIRE_API_KEY"] = "false"
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+os.environ["EMBEDDING_CACHE_ENABLED"] = "false"
 
 from app.api.deps import get_db
 from app.models.db import Base, Project, Tenant, User
@@ -95,9 +103,20 @@ def test_project(db_session: Session, test_tenant: Tenant) -> Project:
 
 @pytest.fixture
 def test_user(db_session: Session, test_tenant: Tenant) -> User:
+    from sqlalchemy import update
+
+    from app.models.db import user_tenants
+    from app.security.rbac import ROLE_ADMIN
+
     user = User(email="test@example.com", hashed_password=hash_password("password123"))
     user.tenants.append(test_tenant)
     db_session.add(user)
+    db_session.flush()
+    db_session.execute(
+        update(user_tenants)
+        .where(user_tenants.c.user_id == user.id, user_tenants.c.tenant_id == test_tenant.id)
+        .values(role=ROLE_ADMIN)
+    )
     db_session.commit()
     db_session.refresh(user)
     return user

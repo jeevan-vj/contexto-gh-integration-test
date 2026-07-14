@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: contexto
+          POSTGRES_PASSWORD: contexto
+          POSTGRES_DB: contexto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U contexto"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://contexto:contexto@localhost:5432/contexto
+      QDRANT_URL: http://localhost:6333
+      JWT_SECRET_KEY: ci-test-secret
+      OPENAI_API_KEY: test-key
+      CONNECTOR_ENCRYPTION_KEY: aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKvjU3kg=
+      AUTH_DISABLED: "false"
+      USE_CELERY: "false"
+      RAG_RERANKER_ENABLED: "false"
+      RAG_GRADE_EVIDENCE_ENABLED: "false"
+      RAG_KG_ENABLED: "false"
+      RAG_HYBRID_SEARCH_ENABLED: "false"
+      MCP_REQUIRE_API_KEY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Pytest
+        working-directory: backend
+        run: |
+          pytest tests/ -q \
+            --ignore=tests/test_e2e_kg.py \
+            -x
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and test
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test

@@ -19,6 +19,9 @@ The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB ar
 
 > Full problem statement: [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md)
 
+> **Improvement roadmap** (Jan, embeddings, agentic RAG, retrieval): track progress in [`docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`](docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md)  
+> **Embedding ops**: [`docs/EMBEDDING_OPS.md`](docs/EMBEDDING_OPS.md) · **RAG tuning / profiles**: [`docs/RAG_TUNING.md`](docs/RAG_TUNING.md)
+
 ## Architecture
 
 ```
@@ -123,7 +126,9 @@ docker-compose up -d  # Starts Qdrant + PostgreSQL
 - `GET /api/ingest/status/{job_id}` - Check ingestion status
 
 ### Chat
-- `POST /api/chat` - Send message, returns SSE stream
+- `POST /api/chat` - Send message, returns SSE stream (`token`, `status`, `citation`, `done`, `error`)
+- `POST /v1/chat/completions` - OpenAI-compatible RAG chat (JWT + `X-Contexto-Tenant-Id` or `ctxo_` API key)
+- `POST /api/tenants/{id}/api-keys` - Create tenant-scoped API keys for automation
 
 ### Documents
 - `GET /api/documents/{tenant_id}/{project_id}/{filename}` - Serve stored document file (requires auth)
@@ -163,6 +168,36 @@ START → Gatekeeper → [needs_clarification?]
 2. **Retrieve**: Vector search in Qdrant for relevant chunks
 3. **Synthesis**: Generates answer with citations from retrieved context
 4. **Clarify**: Returns clarification request to user
+
+### Synthesis streaming (important for local/Ollama models)
+
+When SSE streaming is active, synthesis uses a **two-part output format** in the prompt:
+1. Plain-text answer (streamed to the user)
+2. Delimiter `___CITATIONS_JSON___` + metadata JSON (`citation_ids`, `confidence`)
+
+**Problem:** Many local models (e.g. Ollama `qwen3.5`) ignore the streaming format and return the **non-streaming JSON object** (`{"answer": "...", "confidence": ..., "citation_ids": [...]}`). Previously this raw JSON was streamed token-by-token to the UI.
+
+**Fix (shipped):** [`backend/app/agents/synthesis.py`](backend/app/agents/synthesis.py)
+- `_detect_synthesis_stream_format()` — classifies partial output as `pending | text | json | delimited`
+- `_invoke_llm_streaming()` — only enqueues answer text; buffers JSON wrapper and emits parsed `answer` at end
+- Tests: [`backend/tests/test_synthesis_streaming.py`](backend/tests/test_synthesis_streaming.py)
+
+**Frontend defense:** [`frontend/src/lib/assistant-answer.ts`](frontend/src/lib/assistant-answer.ts) — `normalizeAssistantAnswer()` strips JSON wrappers when loading history, saving messages, and rendering the live stream bubble.
+
+## Chat UI & SSE streaming (Frontend)
+
+Key files:
+- [`frontend/src/hooks/use-chat-stream.ts`](frontend/src/hooks/use-chat-stream.ts) — SSE consumer, AbortController stop, session history
+- [`frontend/src/lib/chat-stream-client.ts`](frontend/src/lib/chat-stream-client.ts) — shared SSE parser (`token`, `status`, `citation`, `done`, `error`)
+- [`frontend/src/components/chat/chat-interface.tsx`](frontend/src/components/chat/chat-interface.tsx) — layout, pinned scroll, model picker, research mode
+- [`frontend/src/components/chat/streaming-text.tsx`](frontend/src/components/chat/streaming-text.tsx) — block-split markdown during streaming
+
+**Responsiveness patterns (Jan/ChatGPT-style):**
+- **rAF token batching** — tokens accumulate in `bufferRef`, flushed once per animation frame (avoids re-render per token)
+- **Pinned scroll** — `isPinnedRef` tracks if user is near bottom; instant scroll on new tokens when pinned, smooth scroll only on new messages
+- **Memoization** — `ChatMarkdown`, `MessageBubble`, per-block `StreamingMarkdown` blocks reduce jank on long answers
+- **Inline errors** — assistant bubble shows stream/API errors when `error && !answer`
+- **Selection** — per-bubble `onMouseUp`/`onTouchEnd` for reply quoting (no global `selectionchange` listener)
 
 ## Multi-Tenancy
 
@@ -210,11 +245,20 @@ GEMINI_EMBEDDING_MODEL=models/text-embedding-004
 GROQ_API_KEY=gsk-xxx
 GROQ_CHAT_MODEL=llama-3.3-70b-versatile
 
-# Generic OpenAI-compatible (LLM_PROVIDER=generic_openai) — LiteLLM, vLLM, Together, Fireworks, etc.
+# Generic OpenAI-compatible (LLM_PROVIDER=generic_openai) — LiteLLM, vLLM, Together, Fireworks, Jan, etc.
 GENERIC_OPENAI_BASE_URL=http://localhost:4000/v1
 GENERIC_OPENAI_API_KEY=xxx
 GENERIC_OPENAI_CHAT_MODEL=my-model
 GENERIC_OPENAI_EMBEDDING_MODEL=my-embed
+
+# Jan local chat server (optional inbound LLM — Contexto still owns RAG/KB):
+# LLM_PROVIDER=generic_openai
+# GENERIC_OPENAI_BASE_URL=http://127.0.0.1:1337/v1
+
+# Outbound OpenAI-compatible Contexto RAG API (for scripts, Cursor, Jan tools):
+# POST http://localhost:8000/v1/chat/completions
+# Authorization: Bearer <jwt>  +  X-Contexto-Tenant-Id: 1
+# or Authorization: Bearer ctxo_<api-key>  (create via POST /api/tenants/{id}/api-keys)
 
 # Database
 DATABASE_URL=postgresql://user:pass@localhost:5432/contexto
@@ -357,6 +401,9 @@ Original uploaded documents are stored for later viewing via citations in chat r
 
 External data sources can be connected via OAuth to automatically sync content into the knowledge base.
 
+Primary extension guide:
+- [`docs/CONNECTOR_EXTENSION.md`](docs/CONNECTOR_EXTENSION.md) — includes the 2026-07 architecture decision record (delta sync ledger, PAT/api-key instance creation path, SharePoint app-credential pattern, and implementation pitfalls/fixes).
+
 ### Architecture
 - **Registry** (`backend/app/connectors/registry.py`): Static catalog of available connectors (GitHub, Slack, Jira, Confluence, Notion, Google Drive)
 - **Crypto** (`backend/app/connectors/crypto.py`): Fernet encryption for OAuth tokens stored in DB
@@ -391,10 +438,16 @@ External data sources can be connected via OAuth to automatically sync content i
 
 ### Known Gotchas
 - PostgreSQL stores naive datetimes; always normalize with `.replace(tzinfo=UTC)` before arithmetic with `datetime.now(UTC)`
-- `SQLAlchemy create_all()` does NOT add new columns to existing tables; use `_ensure_*` backfill functions in `init_db()`
+- `SQLAlchemy create_all()` does NOT add new columns to existing tables; use `_ensure_*` backfill functions in `init_db()`; use `TIMESTAMP` not SQLite `DATETIME` for Postgres columns
 - Sync background threads must use their own `SessionLocal()` and close it in `finally`
 - Progress callbacks must throttle DB writes to avoid connection pool exhaustion
 - OAuth tokens are Fernet-encrypted at rest; `CONNECTOR_ENCRYPTION_KEY` env var must be set
+- For connector diff/polling implementations, keep `source_name` stable (ID-based, not title/name-based) or dedup/delete reconciliation will drift.
+- For new connector source types, update backend schema literal + synthesis evidence mapping + frontend citation union in one change.
+- **Model picker vs env:** UI may show OpenAI models when `OPENAI_API_KEY` is set even if `LLM_PROVIDER=ollama`. Default selection uses `_configured_model_matches()` in [`backend/app/llm/factory.py`](backend/app/llm/factory.py) (handles `qwen3.5` ↔ `qwen3.5:latest`). Prefer a small local model (e.g. `llama3.2:1b`) for dev responsiveness.
+- **`RAG_KG_ENABLED=true`** adds KG entity extraction during retrieval (~60s+ with local Ollama). Default off in `.env.example`; keep off for fast local dev.
+- **Ollama large models** (e.g. `qwen3.5` 9.7B) can take 60s+ for synthesis with RAG context; UI stays on "Searching knowledge base…" / "Generating answer" — not a frontend hang.
+- **Synthesis JSON leak:** If raw `{"answer":...}` appears in chat, check backend has streaming filter (`test_synthesis_streaming.py`) and frontend `normalizeAssistantAnswer()`.
 
 ## Security Considerations
 
@@ -415,6 +468,17 @@ External data sources can be connected via OAuth to automatically sync content i
 - Verify documents are ingested for the tenant/project
 - Check Qdrant has vectors: `curl http://localhost:6333/collections`
 - Review backend logs for errors
+
+### Chat appears stuck / very slow
+- Check backend logs for `synthesis_started` / `insufficient_quota` (wrong model provider selected)
+- Set `RAG_KG_ENABLED=false` unless KG is required
+- Use a smaller Ollama model for local dev (`llama3.2:1b`); `qwen3.5` is slow on CPU/Mac
+- Confirm `LLM_PROVIDER` matches the model selected in the UI picker
+
+### Chat shows raw JSON instead of formatted answer
+- Backend: ensure `_invoke_llm_streaming()` filters JSON wrapper (see Synthesis streaming above)
+- Frontend: `normalizeAssistantAnswer()` in `assistant-answer.ts` should strip legacy JSON from history
+- Restart backend after synthesis changes
 
 ### Frontend can't connect to backend
 - Verify CORS settings in backend

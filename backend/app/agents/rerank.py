@@ -106,12 +106,26 @@ def rerank_node(state: AgentState) -> AgentState:
         return state
 
     pre_rerank_top = chunks[0]["score"] if chunks else None
-    reranked = rerank_chunks(
-        query=state["message"],
-        chunks=chunks,
-        top_k=settings.rag_rerank_top_k,
-        settings=settings,
-    )
+    try:
+        reranked = rerank_chunks(
+            query=state["message"],
+            chunks=chunks,
+            top_k=settings.rag_rerank_top_k,
+            settings=settings,
+        )
+    except Exception as e:
+        # The reranker is an optimization, not a hard dependency. A provider
+        # failure (model download blocked, API error, timeout) must not crash the
+        # query — degrade to the original dense-retrieval ordering.
+        logger.warning(
+            "rerank_failed_degrading",
+            provider=settings.rag_reranker_provider,
+            error=str(e),
+            chunk_count=len(chunks),
+        )
+        state["rerank_used"] = False
+        state["rerank_degraded"] = True
+        return state
 
     state["retrieved_chunks"] = reranked
     state["insufficient_evidence"] = len(reranked) == 0

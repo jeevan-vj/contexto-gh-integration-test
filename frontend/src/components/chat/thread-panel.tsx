@@ -4,6 +4,8 @@ import { useThreadStore } from "@/hooks/use-thread-store";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatStream } from "@/hooks/use-chat-stream";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
+import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
+import { useModelContext } from "@/hooks/use-model-context";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { ChatInput } from "@/components/chat/chat-input";
 import { StreamingText } from "@/components/chat/streaming-text";
@@ -13,11 +15,13 @@ export function ThreadPanel() {
   const { tenantId, projectId } = useTenantContext();
   const { parentMessage, replies, closeThread, isOpen, initialInputText, setInitialInputText } = useThreadStore();
   const { currentSession } = useChatSessionStore();
+  const { selectedModelId } = useModelContext();
+  const { selectedAgentMode } = useAgentModeContext();
   const [message, setMessage] = useState(initialInputText);
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   
   // Create a separate stream state just for the thread
-  const { answer, citations, loading, error, sendThreadReply } = useChatStream();
+  const { answer, citations, loading, error, statusMessage, stopGeneration, sendThreadReply } = useChatStream();
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -47,7 +51,9 @@ export function ThreadPanel() {
       tenantId, 
       projectId, 
       sessionId: currentSession.id,
-      parentMessageId: parentMessage.id
+      parentMessageId: parentMessage.id,
+      modelId: selectedModelId,
+      agentMode: selectedAgentMode,
     });
     
     setPendingUserMessage(null);
@@ -136,13 +142,30 @@ export function ThreadPanel() {
 
       {/* Input Area */}
       <div className="p-4 bg-gradient-to-t from-main-bg via-main-bg to-transparent animate-in fade-in slide-in-from-bottom-4 duration-300 delay-200 fill-mode-both motion-reduce:animate-none">
-        <ChatInput 
+        {loading && (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            {statusMessage && (
+              <p className="text-xs text-sidebar-text-muted truncate">{statusMessage}</p>
+            )}
+            <button
+              type="button"
+              onClick={stopGeneration}
+              className="ml-auto shrink-0 rounded-full border border-red-500/40 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/20"
+            >
+              Stop
+            </button>
+          </div>
+        )}
+        <ChatInput
           message={message}
           setMessage={setMessage}
           onSubmit={onSubmit}
           loading={loading}
           disabled={!tenantId}
           autoFocus={true}
+          attachedFiles={[]}
+          onFilesAdded={() => {}}
+          onRemoveFile={() => {}}
         />
         {error && (
           <div className="text-center mt-2">

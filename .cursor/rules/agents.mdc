@@ -54,16 +54,24 @@ def compile_graph():
 ```
 
 ## LLM Calls
-- Use `get_chat_llm()` from `app.llm`
+- Use `get_chat_llm_for_request()` from `app.llm.factory` (respects per-request `model_id`)
 - Set appropriate temperature (0.1 for factual, 0.7 for creative)
-- Parse JSON responses with error handling
+- Parse JSON responses with error handling via `_extract_json()` / `_parse_synthesis_response()`
 - Handle markdown code blocks in LLM output
+
+## Synthesis streaming (SSE)
+- Streaming prompt expects: **plain answer** → `___CITATIONS_JSON___` → metadata JSON
+- Local models often return full `{"answer": "...", ...}` JSON instead — **never stream that raw to the client**
+- Use `_detect_synthesis_stream_format()` + `_invoke_llm_streaming()` in `synthesis.py`
+- After stream completes, fall back to `_parse_synthesis_response()` if delimiter parse fails
+- Tests: `backend/tests/test_synthesis_streaming.py`
 
 ## Retrieval
 - Filter by tenant_id and optionally project_id
 - Use semantic search with embedding model
 - Return top-k relevant chunks (default k=5)
 - Include source metadata in results
+- **`RAG_KG_ENABLED=true`** runs KG extraction during retrieve — slow with local LLM; default off for dev
 
 ## Response Format
 ```python
@@ -78,9 +86,9 @@ final_answer = {
 
 ## Error Handling
 - Catch LLM parsing errors gracefully
-- Provide fallback responses
-- Log errors with context
+- Provide fallback responses (`INSUFFICIENT_EVIDENCE_RESPONSE`)
+- Log errors with context (`logger.warning("synthesis_json_parse_failed", ...)`)
 - Never expose internal errors to users
 
-## Reference: 
-Follow https://github.com/onyx-dot-app/onyx as reference application. This is a solid app in prod and we need to get the implmentation standards from this app.
+## Reference
+Follow [Onyx](https://github.com/onyx-dot-app/onyx) for enterprise RAG depth and [Jan](https://github.com/janhq/jan) for chat UX/interop patterns — not for replacing Qdrant or multi-tenant KB architecture.

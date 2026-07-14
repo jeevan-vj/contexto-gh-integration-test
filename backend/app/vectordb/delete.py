@@ -35,11 +35,24 @@ def delete_chunks_by_source(
         )
 
     selector = qm.FilterSelector(filter=qm.Filter(must=must_conditions))
-    result = client.delete(
+    client.delete(
         collection_name=settings.qdrant_collection,
         points_selector=selector,
     )
-    # delete() returns None; we'd need count to know how many. Log for now.
+
+    if source_type is not None:
+        try:
+            from app.kg.store import delete_kg_by_source
+
+            delete_kg_by_source(
+                tenant_id=tenant_id,
+                project_id=project_id,
+                source_name=source_name,
+                source_type=source_type,
+            )
+        except Exception as e:
+            logger.warning("kg_delete_by_source_failed", error=str(e))
+
     logger.info(
         "chunks_deleted_by_source",
         tenant_id=tenant_id,

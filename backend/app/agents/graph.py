@@ -4,6 +4,20 @@ from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.gatekeeper import gatekeeper_node
+from app.agents.mode_nodes import (
+    fix_plan_node,
+    incident_commander_node,
+    knowledge_gap_node,
+    mode_passthrough_node,
+    mode_router_node,
+    onboarding_tutor_node,
+    policy_compliance_node,
+    root_cause_node,
+    route_after_mode_router,
+    route_after_triage,
+    triage_node,
+)
+from app.agents.modes import get_agent_mode_from_state
 from app.agents.stream_events import emit_status, get_stream_queue
 from app.agents.agent_tools import agent_tools_node, route_after_retrieve_with_tools
 from app.agents.grade_evidence import grade_evidence_node, route_after_grade
@@ -60,7 +74,11 @@ def _safe_node(name: str, fn):
 def _route_after_gatekeeper(state: AgentState) -> str:
     if state.get("error_node"):
         return "end_on_error"
-    return "clarify" if state.get("needs_clarification") else "planner"
+    if state.get("needs_clarification"):
+        return "clarify"
+    if get_agent_mode_from_state(state) == "triage":
+        return "triage"
+    return "planner"
 
 
 
@@ -89,6 +107,7 @@ def _noop_end(state: AgentState) -> AgentState:
 def compile_graph():
     graph = StateGraph(AgentState)
     graph.add_node("gatekeeper", _safe_node("gatekeeper", gatekeeper_node))
+    graph.add_node("triage", _safe_node("triage", triage_node))
     graph.add_node("planner", _safe_node("planner", planner_node))
     graph.add_node("retrieve", _safe_node("retrieve", retrieval_node))
     graph.add_node("agent_tools", _safe_node("agent_tools", agent_tools_node))
@@ -96,6 +115,14 @@ def compile_graph():
     graph.add_node("grade", _safe_node("grade", grade_evidence_node))
     graph.add_node("synthesis", _safe_node("synthesis", synthesis_node))
     graph.add_node("verify", _safe_node("verify", verify_node))
+    graph.add_node("mode_router", _safe_node("mode_router", mode_router_node))
+    graph.add_node("mode_passthrough", _safe_node("mode_passthrough", mode_passthrough_node))
+    graph.add_node("root_cause", _safe_node("root_cause", root_cause_node))
+    graph.add_node("fix_plan", _safe_node("fix_plan", fix_plan_node))
+    graph.add_node("knowledge_gap", _safe_node("knowledge_gap", knowledge_gap_node))
+    graph.add_node("policy_compliance", _safe_node("policy_compliance", policy_compliance_node))
+    graph.add_node("incident_commander", _safe_node("incident_commander", incident_commander_node))
+    graph.add_node("onboarding_tutor", _safe_node("onboarding_tutor", onboarding_tutor_node))
     graph.add_node("clarify", _clarify_node)
     graph.add_node("end_on_error", _noop_end)
 
@@ -103,6 +130,16 @@ def compile_graph():
     graph.add_conditional_edges(
         "gatekeeper",
         _route_after_gatekeeper,
+        {
+            "clarify": "clarify",
+            "triage": "triage",
+            "planner": "planner",
+            "end_on_error": "end_on_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "triage",
+        route_after_triage,
         {"clarify": "clarify", "planner": "planner", "end_on_error": "end_on_error"},
     )
     graph.add_conditional_edges(
@@ -130,9 +167,30 @@ def compile_graph():
     graph.add_conditional_edges(
         "verify",
         route_after_verify,
-        {"retrieve": "retrieve", "end": END, "end_on_error": "end_on_error"},
+        {"retrieve": "retrieve", "end": "mode_router", "end_on_error": "end_on_error"},
+    )
+    graph.add_conditional_edges(
+        "mode_router",
+        route_after_mode_router,
+        {
+            "mode_passthrough": "mode_passthrough",
+            "root_cause": "root_cause",
+            "fix_plan": "fix_plan",
+            "knowledge_gap": "knowledge_gap",
+            "policy_compliance": "policy_compliance",
+            "incident_commander": "incident_commander",
+            "onboarding_tutor": "onboarding_tutor",
+            "end_on_error": "end_on_error",
+        },
     )
     graph.add_edge("synthesis", "verify")
+    graph.add_edge("mode_passthrough", END)
+    graph.add_edge("root_cause", END)
+    graph.add_edge("fix_plan", END)
+    graph.add_edge("knowledge_gap", END)
+    graph.add_edge("policy_compliance", END)
+    graph.add_edge("incident_commander", END)
+    graph.add_edge("onboarding_tutor", END)
     graph.add_edge("end_on_error", END)
     return graph.compile()
 

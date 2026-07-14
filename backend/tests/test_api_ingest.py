@@ -128,7 +128,9 @@ class TestIngestEmails:
 
 
 class TestIngestionStatus:
-    def test_get_status_success(self, client: TestClient, db_session: Session, test_tenant: Tenant, test_project: Project):
+    def test_get_status_success(
+        self, client: TestClient, auth_headers: dict, db_session: Session, test_tenant: Tenant, test_project: Project
+    ):
         job = IngestionJob(
             tenant_id=test_tenant.id,
             project_id=test_project.id,
@@ -140,19 +142,21 @@ class TestIngestionStatus:
         db_session.commit()
         db_session.refresh(job)
 
-        response = client.get(f"/api/ingest/status/{job.id}")
+        response = client.get(f"/api/ingest/status/{job.id}", headers=auth_headers)
         assert response.status_code == 200
         data = response.json()
         assert data["job_id"] == job.id
         assert data["status"] == "completed"
         assert data["source_name"] == "test.pdf"
 
-    def test_get_status_not_found(self, client: TestClient):
-        response = client.get("/api/ingest/status/99999")
+    def test_get_status_not_found(self, client: TestClient, auth_headers: dict):
+        response = client.get("/api/ingest/status/99999", headers=auth_headers)
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
 
-    def test_get_status_running_job(self, client: TestClient, db_session: Session, test_tenant: Tenant, test_project: Project):
+    def test_get_status_running_job(
+        self, client: TestClient, auth_headers: dict, db_session: Session, test_tenant: Tenant, test_project: Project
+    ):
         job = IngestionJob(
             tenant_id=test_tenant.id,
             project_id=test_project.id,
@@ -164,6 +168,6 @@ class TestIngestionStatus:
         db_session.commit()
         db_session.refresh(job)
 
-        response = client.get(f"/api/ingest/status/{job.id}")
+        response = client.get(f"/api/ingest/status/{job.id}", headers=auth_headers)
         assert response.status_code == 200
         assert response.json()["status"] == "running"

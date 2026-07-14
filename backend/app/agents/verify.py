@@ -7,6 +7,7 @@ import re
 
 from langgraph.config import get_config
 
+from app.agents.modes import get_agent_mode_from_state, get_mode_capabilities
 from app.agents.state import AgentState
 from app.agents.stream_events import emit_agent_step, get_stream_queue
 from app.config import get_settings
@@ -18,7 +19,7 @@ logger = get_logger(__name__)
 
 
 def _verify_enabled(state: AgentState, settings) -> bool:
-    return bool(getattr(settings, "rag_verify_enabled", False) or state.get("research_mode"))
+    return get_mode_capabilities(state, settings)["verify_enabled"]
 
 
 def _extract_json(text: str) -> dict:
@@ -68,7 +69,15 @@ Rules:
 
 def _append_agent_step(state: AgentState, step: str, detail: str, data: dict | None = None) -> None:
     steps = list(state.get("agent_steps") or [])
-    steps.append({"step": step, "detail": detail, "data": data})
+    steps.append(
+        {
+            "step": step,
+            "detail": detail,
+            "data": data,
+            "mode": get_agent_mode_from_state(state),
+            "step_kind": "verification",
+        }
+    )
     state["agent_steps"] = steps
 
 
@@ -198,7 +207,14 @@ def verify_node(state: AgentState) -> AgentState:
             "unsupported_claim_count": len(unsupported_claims),
         }
         _append_agent_step(state, "verify", detail, data)
-        emit_agent_step(stream_queue, "verify", detail, data)
+        emit_agent_step(
+            stream_queue,
+            "verify",
+            detail,
+            data,
+            mode=get_agent_mode_from_state(state),
+            step_kind="verification",
+        )
         return state
 
     if unsupported_claims:
@@ -216,7 +232,14 @@ def verify_node(state: AgentState) -> AgentState:
         "unsupported_claim_count": len(unsupported_claims),
     }
     _append_agent_step(state, "verify", detail, data)
-    emit_agent_step(stream_queue, "verify", detail, data)
+    emit_agent_step(
+        stream_queue,
+        "verify",
+        detail,
+        data,
+        mode=get_agent_mode_from_state(state),
+        step_kind="verification",
+    )
     return state
 
 
