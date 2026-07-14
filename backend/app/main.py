@@ -5,8 +5,9 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, chat, connectors, documents, ingest, sessions, tenants
+from app.api import api_keys, auth, automations, chat, connectors, documents, ingest, llm_status, openai_compat, sessions, tenants
 from app.config import get_settings
+from app.errors import ContextoError, contexto_error_handler
 from app.logging import configure_logging, get_logger
 from app.models.db import init_db
 from app.vectordb.collections import ensure_collection
@@ -16,6 +17,7 @@ settings = get_settings()
 configure_logging(level=settings.log_level, log_format=settings.log_format)
 logger = get_logger(__name__)
 app = FastAPI(title="Contexto API", version="0.1.0")
+app.add_exception_handler(ContextoError, contexto_error_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -102,9 +104,13 @@ def health() -> dict[str, str]:
 
 app.include_router(auth.router)
 app.include_router(tenants.router)
+app.include_router(api_keys.router)
 app.include_router(chat.router)
+app.include_router(llm_status.router)
+app.include_router(openai_compat.router)
 app.include_router(sessions.router)
 app.include_router(ingest.router)
 app.include_router(documents.router)
 app.include_router(connectors.router)
 app.include_router(connectors.webhook_router)
+app.include_router(automations.router)

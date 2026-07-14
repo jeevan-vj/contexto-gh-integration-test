@@ -23,7 +23,10 @@ export type Citation = {
     | "github_discussion"
     | "slack_message"
     | "confluence_page"
-    | "jira_issue";
+    | "jira_issue"
+    | "ado_work_item"
+    | "ado_wiki"
+    | "sharepoint_document";
   snippet: string;
   source_url?: string | null;
   page?: number | null;
@@ -45,12 +48,31 @@ export type DonePayload = {
   node_timings?: Record<string, number>;
   retrieve_pass?: number;
   tool_call_count?: number;
+  agent_mode?: AgentMode;
+  mode_summary?: Record<string, unknown> | null;
   verification?: Verification;
   agent_steps?: AgentStep[];
 };
 
 export type StatusPayload = { stage: string; message?: string };
-export type AgentStep = { step: string; detail: string; data?: Record<string, unknown> | null };
+export type AgentMode =
+  | "pipeline"
+  | "research"
+  | "triage"
+  | "root_cause"
+  | "fix_plan"
+  | "knowledge_gap"
+  | "policy_compliance"
+  | "incident_commander"
+  | "onboarding_tutor";
+
+export type AgentStep = {
+  step: string;
+  detail: string;
+  data?: Record<string, unknown> | null;
+  mode?: AgentMode | string | null;
+  step_kind?: string | null;
+};
 export type Verification = {
   enabled: boolean;
   faithfulness: number;
@@ -100,6 +122,8 @@ export interface ChatMessageWithThread {
   citations?: Citation[];
   confidence?: number | null;
   model_id?: string | null;
+  agent_mode?: AgentMode | null;
+  mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
 }
@@ -186,5 +210,32 @@ export interface GitHubRepo {
   html_url: string;
   language: string | null;
   updated_at: string;
+}
+
+export interface Automation {
+  id: number;
+  tenant_id: number;
+  project_id: number | null;
+  connector_instance_id: number;
+  name: string;
+  event_type: string;
+  event_filter: Record<string, unknown>;
+  agent_mode: AgentMode;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AutomationRun {
+  id: number;
+  automation_id: number;
+  tenant_id: number;
+  status: string;
+  trigger_summary: string;
+  input_text: string;
+  output: Record<string, unknown>;
+  error_message: string | null;
+  started_at: string;
+  completed_at: string | null;
 }
 

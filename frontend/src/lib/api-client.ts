@@ -1,6 +1,9 @@
 import { getToken } from "@/lib/auth";
 import type { IndexMetadata, LlmStatusResponse } from "@/lib/llm-health";
 import type {
+  Automation,
+  AutomationRun,
+  AgentMode,
   AgentStep,
   ChatAttachment,
   Citation,
@@ -89,6 +92,8 @@ export interface ChatMessageDB {
   citations?: Citation[];
   confidence?: number | null;
   model_id?: string | null;
+  agent_mode?: AgentMode | null;
+  mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
 }
@@ -194,6 +199,22 @@ export async function fetchConnectorInstance(
   );
 }
 
+export async function createConnectorInstance(payload: {
+  connector_id: string;
+  tenant_id: number;
+  project_id?: number | null;
+  display_name?: string;
+  token?: string;
+  api_key?: string;
+  credentials?: Record<string, unknown>;
+  config?: Record<string, unknown>;
+}): Promise<ConnectorInstance> {
+  return apiFetch<ConnectorInstance>("/api/connectors/instances", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function updateConnectorInstance(
   instanceId: number,
   payload: {
@@ -202,6 +223,9 @@ export async function updateConnectorInstance(
     channels?: string[];
     spaces?: string[];
     projects?: string[];
+    sites?: string[];
+    libraries?: string[];
+    organization?: string;
     base_url?: string;
     enabled?: boolean;
   }
@@ -291,6 +315,55 @@ export async function fetchJiraProjects(
   return apiFetch<JiraProject[]>(
     `/api/connectors/instances/${instanceId}/projects`
   );
+}
+
+export async function fetchAutomationEventCatalog(): Promise<Record<string, string[]>> {
+  return apiFetch<Record<string, string[]>>("/api/automations/event-catalog");
+}
+
+export async function fetchAutomations(tenantId: number): Promise<Automation[]> {
+  return apiFetch<Automation[]>(`/api/automations?tenant_id=${tenantId}`);
+}
+
+export async function createAutomation(payload: {
+  tenant_id: number;
+  connector_instance_id: number;
+  name: string;
+  event_type: string;
+  event_filter?: Record<string, unknown>;
+  agent_mode: AgentMode;
+  enabled?: boolean;
+}): Promise<Automation> {
+  return apiFetch<Automation>("/api/automations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAutomation(
+  automationId: number,
+  payload: {
+    name?: string;
+    event_type?: string;
+    event_filter?: Record<string, unknown>;
+    agent_mode?: AgentMode;
+    enabled?: boolean;
+  }
+): Promise<Automation> {
+  return apiFetch<Automation>(`/api/automations/${automationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAutomation(automationId: number): Promise<void> {
+  return apiFetchNoContent(`/api/automations/${automationId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAutomationRuns(automationId: number): Promise<AutomationRun[]> {
+  return apiFetch<AutomationRun[]>(`/api/automations/${automationId}/runs`);
 }
 
 export async function fetchLLMModels(): Promise<ModelOption[]> {

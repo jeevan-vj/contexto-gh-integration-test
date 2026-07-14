@@ -10,7 +10,13 @@ app = Celery(
     "contexto",
     broker=settings.celery_broker_url,
     backend=settings.redis_url,
-    include=["app.background.tasks.connector_sync"],
+    include=[
+        "app.background.tasks.connector_sync",
+        "app.background.tasks.automation",
+        "app.background.tasks.kg",
+        "app.background.tasks.reindex",
+        "app.background.tasks.ingest",
+    ],
 )
 
 app.conf.update(

@@ -1,7 +1,19 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Table, Column, create_engine, inspect, text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    inspect,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from app.config import get_settings
@@ -154,6 +166,94 @@ class ConnectorCheckpoint(Base):
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
 
+class ConnectorSyncItem(Base):
+    """Tracks per-item sync metadata for delta crawling."""
+
+    __tablename__ = "connector_sync_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "connector_instance_id",
+            "source_name",
+            "source_type",
+            name="uq_connector_sync_items_instance_source",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    connector_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("connector_instances.id", ondelete="CASCADE"), index=True
+    )
+    source_name: Mapped[str] = mapped_column(String(512), index=True)
+    source_type: Mapped[str] = mapped_column(String(64), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    external_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    connector_instance: Mapped[ConnectorInstance] = relationship()
+
+
+class Automation(Base):
+    __tablename__ = "automations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    connector_instance_id: Mapped[int] = mapped_column(ForeignKey("connector_instances.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    event_type: Mapped[str] = mapped_column(String(64), index=True)
+    event_filter_json: Mapped[str] = mapped_column(Text, default="{}")
+    agent_mode: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    tenant: Mapped[Tenant] = relationship()
+    project: Mapped[Project | None] = relationship()
+    connector_instance: Mapped[ConnectorInstance] = relationship()
+
+    @property
+    def event_filter(self) -> dict:
+        try:
+            return json.loads(self.event_filter_json) if self.event_filter_json else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @event_filter.setter
+    def event_filter(self, value: dict) -> None:
+        self.event_filter_json = json.dumps(value) if value else "{}"
+
+
+class AutomationRun(Base):
+    __tablename__ = "automation_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="running")
+    trigger_summary: Mapped[str] = mapped_column(String(512), default="")
+    input_text: Mapped[str] = mapped_column(Text, default="")
+    output_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    automation: Mapped[Automation] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+
+    @property
+    def output(self) -> dict:
+        try:
+            return json.loads(self.output_json) if self.output_json else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @output.setter
+    def output(self, value: dict) -> None:
+        self.output_json = json.dumps(value) if value else "{}"
+
+
 class ApiKey(Base):
     """Tenant-scoped API key for OpenAI-compatible and automation access."""
 
@@ -293,6 +393,8 @@ def init_db() -> None:
     _ensure_api_keys_table()
     _ensure_connector_tables()
     _ensure_connector_checkpoint()
+    _ensure_connector_sync_items()
+    _ensure_automation_tables()
     _ensure_kg_tables()
     _ensure_reindex_jobs_table()
     _ensure_user_tenant_role_column()
@@ -405,6 +507,26 @@ def _ensure_connector_checkpoint() -> None:
     inspector = inspect(engine)
     if "connector_checkpoints" not in inspector.get_table_names():
         Base.metadata.create_all(bind=engine, tables=[ConnectorCheckpoint.__table__])
+
+
+def _ensure_connector_sync_items() -> None:
+    """Ensure connector_sync_items table exists."""
+    inspector = inspect(engine)
+    if "connector_sync_items" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[ConnectorSyncItem.__table__])
+
+
+def _ensure_automation_tables() -> None:
+    """Ensure automations and automation_runs tables exist."""
+    inspector = inspect(engine)
+    existing = inspector.get_table_names()
+    tables = []
+    if "automations" not in existing:
+        tables.append(Automation.__table__)
+    if "automation_runs" not in existing:
+        tables.append(AutomationRun.__table__)
+    if tables:
+        Base.metadata.create_all(bind=engine, tables=tables)
 
 
 def _ensure_reindex_jobs_table() -> None:

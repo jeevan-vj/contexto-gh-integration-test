@@ -13,6 +13,7 @@ class AgentState(TypedDict, total=False):
     chat_history: list[ChatMessage]
     attachments: list[dict[str, Any]]
     model_id: str | None
+    agent_mode: str
     needs_clarification: bool
     clarification: str
     retrieved_chunks: list[dict[str, Any]]
@@ -28,6 +29,7 @@ class AgentState(TypedDict, total=False):
     force_query_expansion: bool
     persona_prompt: str | None
     research_mode: bool
+    suppress_clarification: bool
     tool_call_count: int
     sub_queries: list[str] | None
     rewritten_query: str | None
@@ -36,3 +38,4 @@ class AgentState(TypedDict, total=False):
     verify_pass: int
     verification_needs_retry: bool
     agent_steps: list[dict[str, Any]]
+    mode_summary: dict[str, Any]

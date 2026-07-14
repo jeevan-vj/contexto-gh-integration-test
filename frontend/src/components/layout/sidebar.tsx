@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug } from "lucide-react";
+import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug, Bot } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 import { ChatHistory } from "@/components/layout/chat-history";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
@@ -98,6 +98,17 @@ export function Sidebar() {
           >
             <Plug size={18} />
             {!isCollapsed && <span>Connectors</span>}
+          </Link>
+
+          <Link
+            href="/dashboard/automations"
+            className={`flex items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
+              isCollapsed ? "justify-center" : "gap-3"
+            }`}
+            title="Automations"
+          >
+            <Bot size={18} />
+            {!isCollapsed && <span>Automations</span>}
           </Link>
 
           <button

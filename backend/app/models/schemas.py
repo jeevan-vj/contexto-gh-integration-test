@@ -90,6 +90,18 @@ class ChatRequest(BaseModel):
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     attachments: list[ChatAttachmentRef] = Field(default_factory=list, max_length=5)
     model_id: str | None = None
+    agent_mode: Literal[
+        "pipeline",
+        "research",
+        "triage",
+        "root_cause",
+        "fix_plan",
+        "knowledge_gap",
+        "policy_compliance",
+        "incident_commander",
+        "onboarding_tutor",
+    ] | None = None
+    # Backward compatible toggle; when true and agent_mode is null, resolves to research mode.
     research_mode: bool = False
     regenerate_assistant_message_id: int | None = None
     edit_user_message_id: int | None = None
@@ -102,6 +114,7 @@ class Citation(BaseModel):
         "document", "video", "email", "resolved_chat", "source_code",
         "github_issue", "github_pr", "github_wiki", "github_discussion",
         "slack_message", "confluence_page", "jira_issue",
+        "ado_work_item", "ado_wiki", "sharepoint_document",
     ]
     snippet: str
     source_url: str | None = None
@@ -201,6 +214,8 @@ class ChatMessageOut(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     confidence: float | None = None
     model_id: str | None = None
+    agent_mode: str | None = None
+    mode_summary: dict[str, Any] | None = None
     agent_steps: list[AgentStepOut] = Field(default_factory=list)
     verification: VerificationOut | None = None
 
@@ -294,12 +309,26 @@ class ConnectorCreateRequest(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class ConnectorInstanceCreate(BaseModel):
+    connector_id: str
+    tenant_id: int
+    project_id: int | None = None
+    display_name: str | None = None
+    token: str | None = None
+    api_key: str | None = None
+    credentials: dict[str, Any] = Field(default_factory=dict)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 class ConnectorConfigUpdate(BaseModel):
     repos: list[str] | None = None
     source_types: list[str] | None = None
     channels: list[str] | None = None
     spaces: list[str] | None = None
     projects: list[str] | None = None
+    sites: list[str] | None = None
+    libraries: list[str] | None = None
+    organization: str | None = None
     base_url: str | None = None
     enabled: bool | None = None
 
@@ -325,3 +354,72 @@ class SyncStatusOut(BaseModel):
     items_synced: int = 0
     started_at: datetime | None = None
     elapsed_seconds: int | None = None
+
+
+class AutomationCreate(BaseModel):
+    tenant_id: int
+    connector_instance_id: int
+    name: str = Field(min_length=1, max_length=255)
+    event_type: str = Field(min_length=1, max_length=64)
+    event_filter: dict[str, Any] = Field(default_factory=dict)
+    agent_mode: Literal[
+        "pipeline",
+        "research",
+        "triage",
+        "root_cause",
+        "fix_plan",
+        "knowledge_gap",
+        "policy_compliance",
+        "incident_commander",
+        "onboarding_tutor",
+    ]
+    enabled: bool = True
+
+
+class AutomationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    event_type: str | None = Field(default=None, min_length=1, max_length=64)
+    event_filter: dict[str, Any] | None = None
+    agent_mode: Literal[
+        "pipeline",
+        "research",
+        "triage",
+        "root_cause",
+        "fix_plan",
+        "knowledge_gap",
+        "policy_compliance",
+        "incident_commander",
+        "onboarding_tutor",
+    ] | None = None
+    enabled: bool | None = None
+
+
+class AutomationOut(BaseModel):
+    id: int
+    tenant_id: int
+    project_id: int | None
+    connector_instance_id: int
+    name: str
+    event_type: str
+    event_filter: dict[str, Any]
+    agent_mode: str
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AutomationRunOut(BaseModel):
+    id: int
+    automation_id: int
+    tenant_id: int
+    status: str
+    trigger_summary: str
+    input_text: str
+    output: dict[str, Any]
+    error_message: str | None = None
+    started_at: datetime
+    completed_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)

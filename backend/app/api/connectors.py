@@ -17,16 +17,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.automations.runner import event_filter_matches
+from app.background.tasks.automation import run_automation, run_automation_background
 from app.config import get_settings
 from app.connectors.crypto import encrypt_auth_data
 from app.connectors.registry import CONNECTOR_REGISTRY, get_connector_def, list_connectors
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
-from app.models.db import ConnectorInstance, SessionLocal, SyncLog
+from app.models.db import Automation, ConnectorInstance, SessionLocal, SyncLog
 from app.models.schemas import (
     ConnectorCatalogOut,
     ConnectorConfigUpdate,
-    ConnectorCreateRequest,
+    ConnectorInstanceCreate,
     ConnectorInstanceOut,
     SyncLogOut,
     SyncStatusOut,
@@ -280,6 +282,46 @@ def _instance_to_out(inst: ConnectorInstance) -> ConnectorInstanceOut:
     )
 
 
+@router.post("/instances", response_model=ConnectorInstanceOut)
+def create_instance(
+    payload: ConnectorInstanceCreate,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ConnectorInstanceOut:
+    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+
+    connector_def = get_connector_def(payload.connector_id)
+    if not connector_def or not connector_def.implemented:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    if connector_def.auth_type not in {"token", "api_key"}:
+        raise HTTPException(status_code=400, detail=f"Connector requires {connector_def.auth_type} auth flow")
+
+    auth_payload = dict(payload.credentials or {})
+    if payload.token:
+        auth_payload["access_token"] = payload.token
+        auth_payload.setdefault("token_type", "bearer")
+    if payload.api_key:
+        auth_payload["api_key"] = payload.api_key
+    if not auth_payload:
+        raise HTTPException(status_code=422, detail="token, api_key, or credentials must be provided")
+
+    encrypted = encrypt_auth_data(auth_payload)
+    display_name = (payload.display_name or "").strip() or f"{connector_def.name} Connection"
+    instance = ConnectorInstance(
+        tenant_id=payload.tenant_id,
+        project_id=payload.project_id,
+        connector_id=payload.connector_id,
+        display_name=display_name,
+        status="active",
+        auth_data_encrypted=encrypted,
+        config_json=json.dumps(payload.config or {}),
+    )
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+    return _instance_to_out(instance)
+
+
 @router.get("/instances", response_model=list[ConnectorInstanceOut])
 def list_instances(
     tenant_id: int,
@@ -331,6 +373,12 @@ def update_instance(
         cfg["spaces"] = payload.spaces
     if payload.projects is not None:
         cfg["projects"] = payload.projects
+    if payload.sites is not None:
+        cfg["sites"] = payload.sites
+    if payload.libraries is not None:
+        cfg["libraries"] = payload.libraries
+    if payload.organization is not None:
+        cfg["organization"] = payload.organization
     if payload.base_url is not None:
         cfg["base_url"] = payload.base_url
     if payload.enabled is not None:
@@ -789,5 +837,39 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks, db
         for inst in matched:
             background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
 
-    logger.info("webhook_dispatched", event=event_type, repo=repo_name, instances=len(matched))
-    return {"status": "accepted", "event": event_type, "dispatched_to": len(matched)}
+    matched_ids = [inst.id for inst in matched]
+    automations = db.scalars(
+        select(Automation).where(
+            Automation.enabled.is_(True),
+            Automation.event_type == event_type,
+            Automation.connector_instance_id.in_(matched_ids),
+        )
+    ).all()
+    matched_automations = [automation for automation in automations if event_filter_matches(automation.event_filter, payload)]
+
+    if matched_automations:
+        if settings.use_celery:
+            try:
+                for automation in matched_automations:
+                    run_automation.delay(automation.id, event_type, payload)
+            except Exception as e:
+                logger.warning("celery_automation_enqueue_failed_fallback", error=str(e))
+                for automation in matched_automations:
+                    background_tasks.add_task(run_automation_background, automation.id, event_type, payload)
+        else:
+            for automation in matched_automations:
+                background_tasks.add_task(run_automation_background, automation.id, event_type, payload)
+
+    logger.info(
+        "webhook_dispatched",
+        event_type=event_type,
+        repo=repo_name,
+        instances=len(matched),
+        automations=len(matched_automations),
+    )
+    return {
+        "status": "accepted",
+        "event": event_type,
+        "dispatched_to": len(matched),
+        "automation_dispatched_to": len(matched_automations),
+    }
