@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.automations.runner import build_automation_query
 from app.background.tasks.automation import run_automation_background
 from app.connectors.crypto import encrypt_auth_data
 from app.models.db import Automation, AutomationRun, ConnectorInstance, Tenant
@@ -93,4 +94,51 @@ def test_run_automation_marks_failed_on_graph_error(db_session: Session, test_en
     assert len(runs) == 1
     assert runs[0].status == "failed"
     assert "graph exploded" in (runs[0].error_message or "")
+
+
+def test_build_automation_query_shapes_jira_issue_payload():
+    payload = {
+        "action": "created",
+        "issue": {
+            "key": "OPS-123",
+            "fields": {
+                "project": {"key": "OPS"},
+                "summary": "Checkout API timing out",
+                "description": "Latency spikes after deploy",
+                "status": {"name": "To Do"},
+                "priority": {"name": "High"},
+                "reporter": {"displayName": "On Call Engineer"},
+                "assignee": {"displayName": "Backend Team"},
+            },
+        },
+    }
+
+    trigger_summary, prompt = build_automation_query("jira:issue_created", payload)
+
+    assert trigger_summary == "jira/OPS/OPS-123/jira:issue_created"
+    assert "Event: jira:issue_created" in prompt
+    assert "Action: created" in prompt
+    assert "Project: OPS" in prompt
+    assert "Issue Key: OPS-123" in prompt
+    assert "Status: To Do" in prompt
+    assert "Priority: High" in prompt
+    assert "Reporter: On Call Engineer" in prompt
+    assert "Assignee: Backend Team" in prompt
+    assert "Issue Summary:\nCheckout API timing out" in prompt
+    assert "Issue Description:\nLatency spikes after deploy" in prompt
+
+
+def test_build_automation_query_jira_falls_back_for_missing_optional_fields():
+    payload = {"action": "updated", "issue": {"fields": {"summary": "Intermittent 500"}}}
+
+    trigger_summary, prompt = build_automation_query("jira:issue_updated", payload)
+
+    assert trigger_summary == "jira//UNKNOWN/jira:issue_updated"
+    assert "Issue Key: UNKNOWN" in prompt
+    assert "Project: " in prompt
+    assert "Status: unknown" in prompt
+    assert "Priority: unknown" in prompt
+    assert "Reporter: unknown" in prompt
+    assert "Assignee: unassigned" in prompt
+    assert "Issue Summary:\nIntermittent 500" in prompt
 

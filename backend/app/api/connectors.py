@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import json
-import secrets
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, UTC
 
@@ -24,7 +24,7 @@ from app.connectors.crypto import encrypt_auth_data
 from app.connectors.registry import CONNECTOR_REGISTRY, get_connector_def, list_connectors
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
-from app.models.db import Automation, ConnectorInstance, SessionLocal, SyncLog
+from app.models.db import Automation, ConnectorInstance, SessionLocal, SyncLog, User
 from app.models.schemas import (
     ConnectorCatalogOut,
     ConnectorConfigUpdate,
@@ -33,6 +33,7 @@ from app.models.schemas import (
     SyncLogOut,
     SyncStatusOut,
 )
+from app.security.oidc import create_connector_oauth_state, verify_connector_oauth_state
 from app.security.tenant import enforce_tenant_access
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
@@ -95,6 +96,7 @@ def oauth_authorize(
     connector_id: str,
     tenant_id: int,
     project_id: int | None = None,
+    current_user: dict = Depends(get_current_user),
 ):
     """Generic OAuth authorize — returns authorize_url for any configured connector."""
     connector_def = get_connector_def(connector_id)
@@ -106,13 +108,14 @@ def oauth_authorize(
     client_id, _ = _get_oauth_credentials(connector_id)
     settings = get_settings()
     redirect_uri = settings.connector_oauth_redirect_uri
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
 
-    state_payload = json.dumps({
-        "connector_id": connector_id,
-        "tenant_id": tenant_id,
-        "project_id": project_id,
-        "nonce": secrets.token_urlsafe(16),
-    })
+    state_payload = create_connector_oauth_state(
+        connector_id=connector_id,
+        tenant_id=tenant_id,
+        user_id=current_user["id"],
+        project_id=project_id,
+    )
 
     scopes = " ".join(connector_def.oauth_config.scopes)
     auth_url = connector_def.oauth_config.authorize_url
@@ -147,12 +150,18 @@ async def oauth_callback(code: str, state: str, db: Session = Depends(get_db)):
     redirect_uri = settings.connector_oauth_redirect_uri
 
     try:
-        state_data = json.loads(state)
-        connector_id = state_data.get("connector_id", "github")
-        tenant_id = state_data["tenant_id"]
-        project_id = state_data.get("project_id")
-    except (json.JSONDecodeError, KeyError) as exc:
+        state_data = verify_connector_oauth_state(state)
+    except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid state parameter") from exc
+
+    connector_id = state_data["connector_id"]
+    tenant_id = state_data["tenant_id"]
+    project_id = state_data.get("project_id")
+    user_id = state_data["user_id"]
+    user = db.scalar(select(User).where(User.id == user_id))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid OAuth state user")
+    enforce_tenant_access(tenant_id, [tenant.id for tenant in user.tenants])
 
     connector_def = get_connector_def(connector_id)
     if not connector_def or not connector_def.oauth_config:
@@ -757,6 +766,31 @@ def _verify_github_signature(payload_body: bytes, signature_header: str | None, 
     return hmac.compare_digest(expected, signature_header)
 
 
+def _verify_jira_signature(payload_body: bytes, signature_header: str | None, secret: str) -> bool:
+    if not signature_header:
+        return False
+    expected = hmac.new(secret.encode(), payload_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
+
+
+def _enforce_webhook_signature(
+    *,
+    payload_body: bytes,
+    signature_header: str | None,
+    secret: str,
+    provider: str,
+    verifier: Callable[[bytes, str | None, str], bool],
+    app_env: str,
+) -> None:
+    if not secret:
+        if app_env != "local":
+            raise HTTPException(status_code=503, detail=f"{provider} webhook secret is not configured")
+        logger.warning("webhook_signature_verification_disabled_local", provider=provider)
+        return
+    if not verifier(payload_body, signature_header, secret):
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
+
 def _run_webhook_sync(instance_id: int, event_type: str, payload: dict) -> None:
     """Handle webhook event in background thread."""
     db = SessionLocal()
@@ -800,11 +834,15 @@ def _run_webhook_sync(instance_id: int, event_type: str, payload: dict) -> None:
 async def github_webhook(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     settings = get_settings()
     body = await request.body()
-
-    if settings.github_webhook_secret:
-        sig = request.headers.get("X-Hub-Signature-256")
-        if not _verify_github_signature(body, sig, settings.github_webhook_secret):
-            raise HTTPException(status_code=401, detail="Invalid webhook signature")
+    sig = request.headers.get("X-Hub-Signature-256")
+    _enforce_webhook_signature(
+        payload_body=body,
+        signature_header=sig,
+        secret=settings.github_webhook_secret,
+        provider="github",
+        verifier=_verify_github_signature,
+        app_env=settings.app_env,
+    )
 
     event_type = request.headers.get("X-GitHub-Event", "")
     payload = json.loads(body)
@@ -864,6 +902,94 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks, db
         "webhook_dispatched",
         event_type=event_type,
         repo=repo_name,
+        instances=len(matched),
+        automations=len(matched_automations),
+    )
+    return {
+        "status": "accepted",
+        "event": event_type,
+        "dispatched_to": len(matched),
+        "automation_dispatched_to": len(matched_automations),
+    }
+
+
+@webhook_router.post("/jira")
+async def jira_webhook(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    settings = get_settings()
+    body = await request.body()
+    sig = request.headers.get("X-Jira-Signature")
+    _enforce_webhook_signature(
+        payload_body=body,
+        signature_header=sig,
+        secret=settings.jira_webhook_secret,
+        provider="jira",
+        verifier=_verify_jira_signature,
+        app_env=settings.app_env,
+    )
+
+    payload = json.loads(body)
+    event_type = str(request.headers.get("X-Jira-Event") or payload.get("webhookEvent") or "").strip()
+    if not event_type:
+        return {"status": "ignored", "reason": "no event type"}
+
+    project_key = str(((payload.get("issue") or {}).get("fields") or {}).get("project", {}).get("key") or "").strip()
+    if not project_key:
+        return {"status": "ignored", "reason": "no issue project key"}
+
+    instances = db.scalars(
+        select(ConnectorInstance)
+        .where(ConnectorInstance.connector_id == "jira", ConnectorInstance.status == "active")
+    ).all()
+
+    matched = []
+    for instance in instances:
+        configured_projects = [str(p).strip() for p in (instance.config.get("projects") or []) if str(p).strip()]
+        if not configured_projects or project_key in configured_projects:
+            matched.append(instance)
+    if not matched:
+        return {"status": "ignored", "reason": "no matching connector instance"}
+
+    if settings.use_celery:
+        try:
+            from app.background.tasks.connector_sync import sync_connector_incremental
+
+            for inst in matched:
+                sync_connector_incremental.delay(inst.id, event_type, payload)
+        except Exception as e:
+            logger.warning("celery_webhook_enqueue_failed_fallback", error=str(e))
+            for inst in matched:
+                background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
+    else:
+        for inst in matched:
+            background_tasks.add_task(_run_webhook_sync, inst.id, event_type, payload)
+
+    matched_ids = [inst.id for inst in matched]
+    automations = db.scalars(
+        select(Automation).where(
+            Automation.enabled.is_(True),
+            Automation.event_type == event_type,
+            Automation.connector_instance_id.in_(matched_ids),
+        )
+    ).all()
+    matched_automations = [automation for automation in automations if event_filter_matches(automation.event_filter, payload)]
+
+    if matched_automations:
+        if settings.use_celery:
+            try:
+                for automation in matched_automations:
+                    run_automation.delay(automation.id, event_type, payload)
+            except Exception as e:
+                logger.warning("celery_automation_enqueue_failed_fallback", error=str(e))
+                for automation in matched_automations:
+                    background_tasks.add_task(run_automation_background, automation.id, event_type, payload)
+        else:
+            for automation in matched_automations:
+                background_tasks.add_task(run_automation_background, automation.id, event_type, payload)
+
+    logger.info(
+        "jira_webhook_dispatched",
+        event_type=event_type,
+        project_key=project_key,
         instances=len(matched),
         automations=len(matched_automations),
     )

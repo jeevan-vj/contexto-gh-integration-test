@@ -1,77 +1,69 @@
 # Contexto - Problem Statement
 
-## The Problem
+## The Core Problem
 
-Support and engineering teams drown in scattered knowledge. Documentation lives in PDFs, specs, KT session notes, email threads, video transcripts, and source code — all siloed across different systems with no unified way to search or query them.
+Support and engineering teams operate across multiple customers and multiple projects at the same time. The same production issue can reappear months later, but the context and past resolution are hard to recover quickly.
 
-When a support agent or engineer needs an answer, they waste time digging through multiple sources manually, often missing relevant context entirely. This leads to:
+Knowledge is spread across tickets, docs, chats, and source code. When incidents happen, teams lose time rebuilding context instead of resolving the issue. This causes:
 
-- **Slow resolution times** — agents spend more time searching than solving
-- **Inconsistent answers** — different agents find different subsets of information
-- **Knowledge loss** — tribal knowledge trapped in people's heads or buried in old documents
-- **Onboarding friction** — new team members have no single place to ramp up
-- **No source attribution** — even when answers are found, tracing back to the authoritative source is painful
+- **Slow incident response**: engineers spend time searching, not fixing.
+- **Resolution drift**: similar issues get different fixes because prior history is not easy to find.
+- **Knowledge loss over time**: hard-won production learnings are buried in old tickets or chats.
+- **High context-switch cost**: moving between customers/projects repeatedly is error-prone.
+- **Weak auditability**: teams cannot easily prove why a recommendation was made.
 
-## The Solution
+## Product Goal (North Star)
 
-Contexto is a **multi-tenant, AI-powered knowledge base** that turns scattered organizational knowledge into an instantly queryable assistant with proper access controls and source attribution.
+Contexto is a **multi-tenant support memory and incident reasoning layer**.
 
-### Core Capabilities
+It connects to tools teams already use, remembers resolved customer/project issues, retrieves similar historical context, and produces cited triage, root-cause, fix-plan, and incident-command guidance.
 
-1. **Heterogeneous knowledge ingestion** — documents (PDF, MD, TXT), video transcripts, emails, and source code are chunked, embedded, and stored in a vector database (Qdrant) for semantic search.
+Contexto must **integrate with systems of record**, not replace them.
 
-2. **Natural language Q&A with cited sources** — a LangGraph agent pipeline (Gatekeeper → Retrieve → Synthesis) performs RAG: retrieves the most relevant chunks via vector similarity, then synthesizes a grounded answer with inline citations linking back to original documents.
+## Product Boundary (What Contexto Is And Is Not)
 
-3. **Multi-tenant isolation** — each organization (tenant) has its own walled-off data. Users can only query and access documents belonging to tenants they're members of. Projects within tenants further organize the knowledge.
+### Contexto is responsible for
 
-4. **Security guardrails** — PII redaction on responses, tenant boundary enforcement, JWT-based auth, and document access validation ensure data doesn't leak across organizational boundaries.
+- Cross-source retrieval across tenant/project-scoped knowledge.
+- Long-term memory of resolved incidents and support conversations.
+- Grounded recommendations with citations and confidence signals.
+- Incident-focused reasoning modes (triage, root cause, fix plan, incident commander).
 
-### How It Works
+### Contexto is not responsible for replacing
 
-```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Ingest      │     │  Store       │     │  Query       │
-│              │     │              │     │              │
-│  Documents   │────▶│  Chunk +     │────▶│  Semantic    │
-│  Videos      │     │  Embed into  │     │  Search +    │
-│  Emails      │     │  Qdrant      │     │  LLM Synth   │
-│  Source Code │     │              │     │  w/ Citations │
-└──────────────┘     └──────────────┘     └──────────────┘
-```
+- Jira or Azure DevOps as ticket/workflow systems.
+- Confluence, SharePoint, or docs platforms as authoring systems.
+- GitHub or Azure Repos as code systems.
+- Slack/Teams as collaboration systems.
+- Cursor as coding and implementation execution surface.
 
-1. **Ingest** — upload documents, videos, or emails via API
-2. **Process** — files are parsed, chunked, and embedded into vector space
-3. **Store** — chunks land in Qdrant (vectors) and original files are stored for later retrieval
-4. **Query** — user asks a natural language question
-5. **Retrieve** — vector similarity search finds the most relevant chunks
-6. **Synthesize** — LLM generates a grounded answer citing specific sources
-7. **Serve** — answer is streamed back with clickable citation links to original documents
+## Solution Shape
 
-## Sample Use Case
+1. **Ingest and sync** knowledge from authoritative sources (documents, tickets, chats, code, connector data).
+2. **Preserve tenant and project isolation** so each customer context stays secure and scoped.
+3. **Store retrievable memory** in vector and metadata indexes, including resolved-issue summaries.
+4. **Retrieve similar historical evidence** when a new issue or question arrives.
+5. **Generate cited guidance** for triage/root-cause/fix planning without inventing unsupported claims.
 
-An e-commerce support team ("ShopMax") has KB articles covering:
-- Payment gateway specs and known issues
-- Order management specs and known issues
-- Inventory system specs and known issues
-- Customer portal specs and known issues
-- KT sessions on checkout flows and incident response
-- Actual source code for those systems
+## Primary User Story
 
-A support agent can ask:
-> "Why are payments failing for orders over $500?"
+When a production issue is raised for a customer/project, an engineer should be able to ask Contexto and immediately get:
 
-And get a grounded answer citing the specific spec doc and known-issues list — rather than hunting through 14+ separate documents.
+- similar past incidents and what resolved them,
+- relevant code/docs/ticket evidence,
+- a grounded action plan with rollback and validation guidance,
+- citations to the original sources.
 
-## Target Users
+## Sample Scenario
 
-- **Support engineers** — get instant answers from internal KB without manual searching
-- **Engineering teams** — query KT sessions, specs, and code documentation in natural language
-- **Team leads** — ensure consistent, accurate answers across the team
-- **New hires** — ramp up quickly by querying the full organizational knowledge base
+An issue reappears after six months in a customer project.
+
+Instead of manually searching old tickets and docs, the team asks Contexto. Contexto returns the previous incident summary, linked evidence, and a recommended fix path based on tenant/project-scoped history.
 
 ## Success Metrics
 
-- Reduced mean time to resolution (MTTR) for support tickets
-- Higher answer accuracy and consistency across agents
-- Faster onboarding for new team members
-- Full audit trail via source citations on every answer
+- Reduced MTTR for repeated and known production issues.
+- Higher first-response quality for context-switched engineers.
+- Increased reuse of prior resolutions across time.
+- Fewer unsupported answers due to citation-backed responses.
+- Clear tenant-safe audit trail for every recommendation.

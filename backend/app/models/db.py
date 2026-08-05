@@ -254,6 +254,41 @@ class AutomationRun(Base):
         self.output_json = json.dumps(value) if value else "{}"
 
 
+class IncidentResolution(Base):
+    __tablename__ = "incident_resolutions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    automation_run_id: Mapped[int] = mapped_column(ForeignKey("automation_runs.id", ondelete="CASCADE"), index=True)
+    connector_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("connector_instances.id", ondelete="CASCADE"),
+        index=True,
+    )
+    external_issue_key: Mapped[str] = mapped_column(String(128), index=True)
+    summary_json: Mapped[str] = mapped_column(Text, default="{}")
+    approved_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    tenant: Mapped[Tenant] = relationship()
+    project: Mapped[Project | None] = relationship()
+    automation_run: Mapped[AutomationRun] = relationship()
+    connector_instance: Mapped[ConnectorInstance] = relationship()
+    approved_by_user: Mapped[User] = relationship()
+
+    @property
+    def summary(self) -> dict:
+        try:
+            return json.loads(self.summary_json) if self.summary_json else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @summary.setter
+    def summary(self, value: dict) -> None:
+        self.summary_json = json.dumps(value) if value else "{}"
+
+
 class ApiKey(Base):
     """Tenant-scoped API key for OpenAI-compatible and automation access."""
 
@@ -395,6 +430,7 @@ def init_db() -> None:
     _ensure_connector_checkpoint()
     _ensure_connector_sync_items()
     _ensure_automation_tables()
+    _ensure_incident_resolution_table()
     _ensure_kg_tables()
     _ensure_reindex_jobs_table()
     _ensure_user_tenant_role_column()
@@ -527,6 +563,12 @@ def _ensure_automation_tables() -> None:
         tables.append(AutomationRun.__table__)
     if tables:
         Base.metadata.create_all(bind=engine, tables=tables)
+
+
+def _ensure_incident_resolution_table() -> None:
+    inspector = inspect(engine)
+    if "incident_resolutions" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[IncidentResolution.__table__])
 
 
 def _ensure_reindex_jobs_table() -> None:

@@ -19,11 +19,12 @@ FRONTEND_BASE_URL=http://localhost:3000
 1. Frontend loads `GET /api/auth/oidc/config` → `{ enabled, login_url }`
 2. User opens `/api/auth/oidc/login` → IdP consent
 3. IdP redirects to `/api/auth/oidc/callback?code=...&state=...`
-4. Backend issues JWT and redirects to `{FRONTEND_BASE_URL}/login?token=...`
-5. Login page stores token and navigates to dashboard
+4. Backend verifies signed `state` + nonce, validates the ID token signature and claims (`iss`, `aud`, `exp`, `nonce`) using IdP JWKS, then redirects to `{FRONTEND_BASE_URL}/login?code=...` with a short-lived exchange code.
+5. Login page posts the exchange code to `POST /api/auth/oidc/exchange`, receives app JWT, stores it, and navigates to dashboard.
 
 ## Notes
 
 - New SSO users get a random password hash (password login disabled unless reset).
 - Assign `curator` / `admin` via `PATCH /api/tenants/{tenant_id}/members/{user_id}/role` (admin only).
 - Issuer must expose `/oauth2/v2.0/authorize` and `/oauth2/v2.0/token` (Azure AD pattern).
+- Issuer must expose `/discovery/v2.0/keys` for JWKS signature verification.

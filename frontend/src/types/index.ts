@@ -26,7 +26,8 @@ export type Citation = {
     | "jira_issue"
     | "ado_work_item"
     | "ado_wiki"
-    | "sharepoint_document";
+    | "sharepoint_document"
+    | "resolved_incident";
   snippet: string;
   source_url?: string | null;
   page?: number | null;

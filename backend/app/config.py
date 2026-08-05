@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -92,6 +93,7 @@ class Settings(BaseSettings):
     # Jira Connector (OAuth 2.0 or API token)
     jira_client_id: str = ""
     jira_client_secret: str = ""
+    jira_webhook_secret: str = ""
 
     # Azure DevOps Connector (reserved for future OAuth)
     azure_devops_client_id: str = ""
@@ -110,6 +112,7 @@ class Settings(BaseSettings):
     sync_scheduled_enabled: bool = True
 
     # Feature flags
+    app_env: Literal["local", "staging", "production"] = "local"
     auth_disabled: bool = False  # Set to True to disable auth for local dev
     agent_default_mode: str = "pipeline"
     policy_mode_strict: bool = True

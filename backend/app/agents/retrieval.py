@@ -112,6 +112,27 @@ def _make_sparse_query_vector(query: str, settings):
     return embed_sparse_query(query)
 
 
+def _boost_resolved_incident_chunks(chunks: list[dict], query: str) -> list[dict]:
+    """Prioritize prior incident memories when query likely references repeated incidents."""
+    query_lower = query.lower()
+    boosted: list[dict] = []
+    for chunk in chunks:
+        payload = chunk.get("payload", {})
+        source_type = str(payload.get("source_type") or "")
+        score = float(chunk.get("score") or 0.0)
+        if source_type == "resolved_incident":
+            score += 0.25
+            metadata = payload.get("metadata", {})
+            issue_key = str(metadata.get("issue_key") or "").strip()
+            if issue_key and issue_key.lower() in query_lower:
+                score += 0.25
+            chunk_text = str(payload.get("chunk_text") or "").lower()
+            if chunk_text and any(token in chunk_text for token in query_lower.split()[:8]):
+                score += 0.1
+        boosted.append({**chunk, "score": score})
+    return sorted(boosted, key=lambda c: c["score"], reverse=True)
+
+
 def retrieval_node(state: AgentState) -> AgentState:
     settings = get_settings()
     capabilities = get_mode_capabilities(state, settings)
@@ -209,6 +230,7 @@ def retrieval_node(state: AgentState) -> AgentState:
     final_chunks = merged_chunks
     if capabilities["strict_policy"]:
         final_chunks = _filter_policy_chunks(final_chunks)
+    final_chunks = _boost_resolved_incident_chunks(final_chunks, retrieval_query)
 
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0

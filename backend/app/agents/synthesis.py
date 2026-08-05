@@ -219,7 +219,7 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
         payload = item.get("payload", {})
         source_type = payload.get("source_type", "document")
 
-        if source_type == "resolved_chat":
+        if source_type in ("resolved_chat", "resolved_incident"):
             evidence_label = "previous_resolution"
         elif source_type == "source_code":
             evidence_label = "source_code"
@@ -284,6 +284,7 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             "ado_work_item",
             "ado_wiki",
             "sharepoint_document",
+            "resolved_incident",
         ):
             meta = payload.get("metadata", {})
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
@@ -300,6 +301,8 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             elif source_type == "ado_wiki":
                 evidence_item["wiki_name"] = meta.get("wiki_name")
                 evidence_item["project"] = meta.get("project")
+            elif source_type == "resolved_incident":
+                evidence_item["issue_key"] = meta.get("issue_key")
 
         evidence.append(evidence_item)
         chunk_lookup[chunk_id] = evidence_item

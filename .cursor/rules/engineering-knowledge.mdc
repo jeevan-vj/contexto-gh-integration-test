@@ -1,0 +1,91 @@
+---
+description: Capture engineering lessons and issue resolutions
+globs:
+alwaysApply: true
+---
+
+# Purpose
+
+Every difficult bug solved during development becomes part of the engineering knowledge base.
+
+Never let solutions disappear into chat history.
+
+---
+
+## Location
+
+docs/engineering/
+
+issues.md
+
+---
+
+## Add an entry whenever
+
+- A production issue is fixed
+- A difficult bug is solved
+- A framework limitation is discovered
+- A performance bottleneck is resolved
+- A deployment issue is fixed
+- A security issue is resolved
+- A third-party API behaves unexpectedly
+- Database migration issues occur
+- Azure platform quirks are found
+
+---
+
+## Entry Template
+
+## Issue
+
+Short description
+
+### Symptoms
+
+Observed behaviour
+
+### Root Cause
+
+Why it happened
+
+### Investigation
+
+How it was diagnosed
+
+### Solution
+
+Implementation details
+
+### Verification
+
+How the fix was confirmed
+
+### Prevention
+
+How to avoid this again
+
+### Related Files
+
+Relevant code
+
+### Date
+
+YYYY-MM-DD
+
+---
+
+## Agent Behaviour
+
+Before solving a similar issue
+
+Search
+
+docs/engineering/issues.md
+
+Reuse previous knowledge whenever possible.
+
+Avoid solving the same problem twice.
+
+When a significant issue is solved
+
+Append it automatically.

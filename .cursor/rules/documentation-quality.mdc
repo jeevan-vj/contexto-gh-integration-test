@@ -1,0 +1,35 @@
+---
+description: Keep docs accurate with every code change; docs are part of the implementation
+alwaysApply: true
+---
+
+# Documentation Quality
+
+Documentation is part of the implementation. Do not treat it as optional follow-up.
+
+## On every code change
+
+1. **Verify** existing docs still match behavior (do not leave stale instructions).
+2. **Update the right doc** for what changed — see checklist below.
+3. **Ship docs in the same change** as the code (same PR / same task completion).
+
+## Update checklist (trigger → file)
+
+| If you changed… | Update… |
+| --- | --- |
+| Setup, env vars, run/dev commands | Root `README.md` (and `AGENTS.md` if agent setup differs) |
+| Architecture, tenancy, auth, integrations, infra | ADR under `docs/architecture/` — see `architecture-decisions.mdc` |
+| A significant bug / hard problem / platform quirk | `docs/engineering/issues.md` — see `engineering-knowledge.mdc` |
+| DB schema, Alembic, backfills | `docs/migrations.md` (create if missing) |
+| API routes, request/response contracts, SSE events | API docs (`AGENTS.md` endpoint section and/or domain doc in `docs/`) |
+| Feature complete / milestone / stopping point | `HANDOFF.md` — see `development-handoff.mdc` |
+
+Also append living decision notes per `living-decision-log.mdc` when the task ends.
+
+## Quality bar
+
+- Prefer updating an existing relevant `docs/` file over creating a new one.
+- Be concise, dated, and implementation-specific (files/components impacted).
+- Do not duplicate ADR or `issues.md` content into `HANDOFF.md` — reference them.
+- ❌ Code merged / task ended with stale or missing docs for the change.
+- ✅ Docs updated in the same slice as the behavior change.

@@ -231,3 +231,25 @@ This section captures the **current architecture decisions**, the concrete imple
    - API create/update auth + tenant isolation
    - syncer empty config + happy path + delta behavior
    - delta helper roundtrip (cursor/hash/reconcile)
+
+---
+
+## 2026-08 security hardening update (STAB-001 / STAB-002)
+
+### Decision: Signed OAuth state is mandatory for connector callback binding
+
+- `GET /api/connectors/oauth/{id}/authorize` now requires authenticated user access to `tenant_id`.
+- OAuth state is a signed JWT (`purpose=connector_oauth`) with `tenant_id`, `user_id`, `connector_id`, optional `project_id`, and expiry.
+- Callback rejects tampered/expired/foreign-tenant state and re-checks tenant membership before creating `ConnectorInstance`.
+
+### Decision: Webhooks fail closed outside local environment
+
+- Added `APP_ENV` (`local` | `staging` | `production`) config.
+- GitHub and Jira webhooks now enforce HMAC when a secret is configured.
+- If webhook secret is missing and `APP_ENV != local`, requests fail closed with 503 (not processed).
+- Local development may run with empty secret, but signature bypass is logged and should never be used in staging/production.
+
+### Constraints for future connector work
+
+- Do not reintroduce unsigned JSON OAuth state in any connector auth path.
+- Keep webhook verification behavior consistent across providers: missing/invalid signatures must not process events in non-local environments.

@@ -1,0 +1,39 @@
+---
+description: Keep Contexto focused on support memory and incident reasoning
+alwaysApply: true
+---
+
+# Project Goal Guardrails
+
+Use this goal statement for product and implementation decisions:
+
+Contexto is a multi-tenant support memory and incident reasoning layer. It connects to existing systems of record, remembers resolved customer/project issues, retrieves similar historical context, and produces cited triage, root-cause, fix-plan, and incident-command guidance.
+
+## Prioritize Work That Supports The Goal
+
+- Improve recall of prior customer/project issues and their resolutions.
+- Improve ingestion and synchronization from authoritative tools (tickets, docs, code, chat artifacts).
+- Improve grounded incident support outputs (triage, root cause, fix plan, incident commander).
+- Improve tenant/project isolation, access control, and citation quality.
+- Improve integrations and trigger paths that let teams use Contexto from existing tools.
+
+## Out Of Scope By Default
+
+Do not propose or implement features that primarily turn Contexto into:
+
+- a generic ticket tracker or workflow manager,
+- a generic chat platform,
+- a source-code editing tool that competes with Cursor,
+- a docs/wiki authoring platform,
+- a standalone team messaging system,
+- a broad project management suite unrelated to incident memory and resolution recall.
+
+## System Boundary Rule
+
+Treat these as systems of record and integrate with them rather than replacing them:
+
+- Jira and Azure DevOps for tickets/workflow.
+- Confluence and SharePoint for authored knowledge.
+- GitHub and Azure Repos for source code.
+- Slack and Teams for collaboration.
+- Cursor for coding and implementation execution.

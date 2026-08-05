@@ -1,5 +1,5 @@
 import { getToken } from "@/lib/auth";
-import type { IndexMetadata, LlmStatusResponse } from "@/lib/llm-health";
+import type { IndexMetadata, LlmStatusResponse, LocalHealthResponse } from "@/lib/llm-health";
 import type {
   Automation,
   AutomationRun,
@@ -376,6 +376,17 @@ export async function fetchLlmStatus(): Promise<LlmStatusResponse> {
 
 export async function fetchTenantIndexMetadata(tenantId: number): Promise<IndexMetadata> {
   return apiFetch<IndexMetadata>(`/api/llm/index-metadata/${tenantId}`);
+}
+
+export async function fetchLocalHealth(
+  tenantId: number,
+  projectId?: number | null
+): Promise<LocalHealthResponse> {
+  const params = new URLSearchParams({ tenant_id: String(tenantId) });
+  if (projectId != null) {
+    params.set("project_id", String(projectId));
+  }
+  return apiFetch<LocalHealthResponse>(`/api/local/health?${params.toString()}`);
 }
 
 export async function updateProjectPersona(

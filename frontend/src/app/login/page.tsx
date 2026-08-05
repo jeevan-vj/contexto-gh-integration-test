@@ -16,10 +16,24 @@ export default function LoginPage() {
   const [oidcLoginUrl, setOidcLoginUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = searchParams.get("token");
-    if (token) {
-      setToken(token);
-      router.replace("/dashboard");
+    const code = searchParams.get("code");
+    if (code) {
+      fetch(`${apiBase}/api/auth/oidc/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      })
+        .then(async (response) => {
+          if (!response.ok) {
+            throw new Error("SSO sign-in failed");
+          }
+          const data = (await response.json()) as { access_token: string };
+          setToken(data.access_token);
+          router.replace("/dashboard");
+        })
+        .catch(() => {
+          setError("SSO sign-in failed. Please retry from your identity provider.");
+        });
       return;
     }
     fetch(`${apiBase}/api/auth/oidc/config`)

@@ -63,6 +63,41 @@ def build_automation_query(event_type: str, payload: dict[str, Any]) -> tuple[st
         )
         return trigger_summary, prompt
 
+    if event_type.startswith("jira:"):
+        issue = payload.get("issue") or {}
+        fields = issue.get("fields") or {}
+        project = fields.get("project") or {}
+        status = fields.get("status") or {}
+        priority = fields.get("priority") or {}
+        reporter = fields.get("reporter") or {}
+        assignee = fields.get("assignee") or {}
+
+        issue_key = str(issue.get("key") or payload.get("issueKey") or "UNKNOWN").strip()
+        project_key = str(project.get("key") or "").strip()
+        summary = str(fields.get("summary") or "Untitled issue").strip()
+        description_raw = fields.get("description")
+        description = str(description_raw).strip() if description_raw is not None else ""
+        status_name = str(status.get("name") or "unknown").strip()
+        priority_name = str(priority.get("name") or "unknown").strip()
+        reporter_name = str(reporter.get("displayName") or reporter.get("name") or "unknown").strip()
+        assignee_name = str(assignee.get("displayName") or assignee.get("name") or "unassigned").strip()
+
+        trigger_summary = f"jira/{project_key}/{issue_key}/{event_type}"
+        prompt = (
+            "You are handling an automated Jira incident run.\n"
+            f"Event: {event_type}\n"
+            f"Action: {action}\n"
+            f"Project: {project_key}\n"
+            f"Issue Key: {issue_key}\n"
+            f"Status: {status_name}\n"
+            f"Priority: {priority_name}\n"
+            f"Reporter: {reporter_name}\n"
+            f"Assignee: {assignee_name}\n\n"
+            f"Issue Summary:\n{summary}\n\n"
+            f"Issue Description:\n{description}\n"
+        )
+        return trigger_summary, prompt
+
     trigger_summary = f"github/{repo}/{event_type}"
     compact_payload = json.dumps(payload, ensure_ascii=True, separators=(",", ":"), default=str)
     prompt = (

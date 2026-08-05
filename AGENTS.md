@@ -2,11 +2,15 @@
 
 ## Project Overview
 
-Contexto is a multi-tenant RAG (Retrieval-Augmented Generation) support knowledge base system. It allows organizations to ingest documents, videos, and emails, then query them via an AI-powered chat interface.
+Contexto is a multi-tenant support memory and incident reasoning layer. It helps support and engineering teams recover prior customer/project context, retrieve similar historical production issues, and generate cited triage/root-cause/fix-plan guidance from connected knowledge sources.
+
+Contexto integrates with existing tools and systems of record instead of replacing them.
 
 ## Problem Statement
 
 Support and engineering teams drown in scattered knowledge — PDFs, specs, KT session notes, email threads, video transcripts, and source code — all siloed across different systems with no unified way to search or query them. This causes slow resolution times, inconsistent answers, knowledge loss, and painful onboarding.
+
+The highest-value problem to solve is repeated production issues across customers/projects where historical resolution context is hard to recover after months.
 
 **Contexto solves this** by providing an AI-powered, multi-tenant knowledge base that:
 
@@ -14,6 +18,17 @@ Support and engineering teams drown in scattered knowledge — PDFs, specs, KT s
 2. **Answers natural language questions with cited sources** via a LangGraph RAG pipeline (Gatekeeper → Retrieve → Synthesis)
 3. **Enforces multi-tenant isolation** — each organization's data is walled off, with project-level organization
 4. **Applies security guardrails** — PII redaction, tenant boundary enforcement, JWT auth, and document access validation
+
+## Product Boundary (Guardrail)
+
+Contexto should not evolve into a replacement for tools that already do their core jobs well.
+
+- Jira and Azure DevOps remain the ticket/workflow systems of record.
+- Confluence and SharePoint remain knowledge authoring systems of record.
+- GitHub and Azure Repos remain source code systems of record.
+- Slack and Teams remain collaboration systems of record.
+- Cursor remains the implementation/coding execution surface.
+- Contexto remains the cross-source memory, retrieval, and incident reasoning layer.
 
 The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB articles, KT sessions, and source code via natural language — getting grounded answers with source citations instead of manual document hunting.
 
@@ -484,6 +499,14 @@ Primary extension guide:
 - Verify CORS settings in backend
 - Check `NEXT_PUBLIC_API_BASE_URL` is correct
 - Ensure backend is running on port 8000
+
+### Local health panel shows warnings
+- Open `GET /api/local/health?tenant_id=<id>&project_id=<id?>` to inspect the raw check payload
+- `qdrant` failure: confirm Qdrant is reachable at `QDRANT_URL` and collection exists
+- `indexed_chunks` warning: ingest content or run connector sync for the selected tenant/project scope
+- `index_embedding_match` warning: re-index after changing embedding provider/model
+- `chat_provider` / `embedding_provider` failure: fix provider credentials/model config in `.env`
+- `kg_local_latency` warning: disable `RAG_KG_ENABLED` for faster local loops unless KG is required
 
 ### Connectors / sync issues
 - If all API requests hang: sync background threads may be exhausting DB connection pool. Restart backend

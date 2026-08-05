@@ -240,6 +240,10 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-07-13 | VA1 shipped: verified agent loop (`verify` node), LLM grader rewrite, SSE `agent_step`, groundedness UI/persistence |
 | 2026-07-13 | Multi-mode platform shipped: `agent_mode`, mode router nodes, strict policy mode, knowledge-gap/fix-plan/incident/tutor outputs, mode-aware SSE/UI |
 | 2026-07-14 | Connector delta architecture shipped: `ConnectorSyncItem` ledger, PAT/API-key instance creation, Jira/Confluence cursor polling retrofit, Azure DevOps + SharePoint syncers, and frontend token setup flows. Decision record documented in `docs/CONNECTOR_EXTENSION.md`. |
+| 2026-07-15 | Local-first readiness shipped: `GET /api/local/health` with tenant/project checks (DB, Qdrant, provider probes, index mismatch, indexed chunk presence, latest ingest/reindex) and dashboard warning/error panel wiring. |
+| 2026-07-15 | IA1 started: Jira-first incident automation P0 spec/TDD slice opened (`docs/INCIDENT_AUTOMATION_P0_SPEC.md`) covering webhook triggers, approval/write-back, and `resolved_incident` memory. |
+| 2026-07-15 | IA1 complete: Jira event catalog + webhook dispatch, Jira prompt shaping, run approval endpoint, optional Jira comment write-back, `IncidentResolution` model, `resolved_incident` retrieval boost, and regression tests for existing GitHub automation paths. |
+| 2026-08-06 | P0 stability wave complete for STAB-001/002/003: signed connector OAuth state + authorize auth gate, fail-closed GitHub/Jira webhook verification with `APP_ENV`, and OIDC ID-token verification with exchange-code redirect (`/login?code=` + `POST /api/auth/oidc/exchange`). |
 
 ---
 
@@ -280,4 +284,21 @@ Record trade-offs here so future work stays consistent.
 | 2026-06-04 | Frontend `normalizeAssistantAnswer()` as defense-in-depth | Cleans legacy JSON in history + live bubble |
 | 2026-07-13 | Replaced boolean `research_mode` UX with `agent_mode` picker (kept API backcompat) | Supports multiple bounded operating modes without branching API surface |
 | 2026-07-14 | Chose connector delta ledger (`ConnectorSyncItem`) + delete-by-source semantics over deterministic vector IDs | Lower migration risk, compatible with existing upsert/delete pipeline, still supports hash-skip + reconciliation |
-| | | |
+| 2026-07-15 | Added local health aggregator endpoint instead of adding isolated checks in multiple routes | Single tenant-scoped contract reduced UI/API drift and made local troubleshooting predictable |
+| 2026-08-06 | Replaced OIDC `?token=` redirect with short-lived exchange-code flow and enforced signed state/nonces | Prevents query-token exposure and validates ID tokens against issuer/audience/signature before login issuance |
+
+---
+
+## 12. Local-first diagnostics
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| LH1 | Local health self-test endpoint + dashboard panel | P1 | ✅ `done` | | New `GET /api/local/health` with tenant/project validation and ordered checks; frontend banner consumes warnings/errors from endpoint; backend + frontend focused tests pass |
+
+---
+
+## 13. Jira incident automation (P0)
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| IA1 | Jira-first incident automation (`jira` webhook events -> automation run -> human approval -> optional Jira write-back -> canonical incident memory) | P0 | ✅ `done` | | `POST /api/webhooks/jira` dispatches configured automations, approved runs can optionally post Jira comments, `resolved_incident` memory is persisted/retrievable, and GitHub automation behavior remains unchanged |

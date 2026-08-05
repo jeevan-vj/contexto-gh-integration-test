@@ -95,6 +95,58 @@ class TestRetrievalNode:
     @patch("app.agents.retrieval.get_settings")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
+    def test_boosts_resolved_incident_chunks_for_similar_issue(
+        self,
+        mock_get_embeddings,
+        mock_search,
+        mock_get_settings,
+    ):
+        mock_settings = MagicMock()
+        mock_settings.rag_top_k = 5
+        mock_settings.rag_hybrid_search_enabled = False
+        mock_settings.rag_reranker_enabled = False
+        mock_settings.rag_expansion_min_chunks = 1
+        mock_settings.rag_expansion_score_threshold = 0.0
+        mock_settings.rag_kg_enabled = False
+        mock_settings.rag_dense_prefetch_limit = 20
+        mock_settings.rag_sparse_prefetch_limit = 20
+        mock_settings.rag_verify_enabled = False
+        mock_settings.rag_grade_evidence_enabled = False
+        mock_settings.rag_llm_grade_enabled = False
+        mock_settings.rag_agent_tools_enabled = False
+        mock_settings.policy_mode_strict = True
+        mock_settings.agent_default_mode = "pipeline"
+        mock_get_settings.return_value = mock_settings
+
+        mock_embeddings_instance = MagicMock()
+        mock_get_embeddings.return_value = mock_embeddings_instance
+        mock_embeddings_instance.embed_query.return_value = [0.1] * 1536
+
+        mock_search.return_value = [
+            {
+                "id": "doc-1",
+                "score": 0.92,
+                "payload": {"source_type": "document", "chunk_text": "General checkout guide"},
+            },
+            {
+                "id": "inc-1",
+                "score": 0.61,
+                "payload": {
+                    "source_type": "resolved_incident",
+                    "chunk_text": "OPS-123 checkout outage due to DB pool saturation",
+                    "metadata": {"issue_key": "OPS-123"},
+                },
+            },
+        ]
+
+        state: AgentState = {"message": "Need fix for OPS-123 checkout outage", "tenant_id": 1}
+        result = retrieval_node(state)
+
+        assert result["retrieved_chunks"][0]["payload"]["source_type"] == "resolved_incident"
+
+    @patch("app.agents.retrieval.get_settings")
+    @patch("app.agents.retrieval.search_chunks")
+    @patch("app.agents.retrieval.get_embeddings")
     def test_respects_top_k_from_config(self, mock_get_embeddings, mock_search, mock_get_settings):
         mock_settings = MagicMock()
         mock_settings.rag_top_k = 5

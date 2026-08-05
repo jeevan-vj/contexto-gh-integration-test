@@ -1,0 +1,120 @@
+---
+description: Maintain Architecture Decision Records (ADR)
+globs:
+alwaysApply: true
+---
+
+# Purpose
+
+The repository must contain Architecture Decision Records (ADRs) for every significant technical decision.
+
+Architectural knowledge should never remain only in chat history.
+
+---
+
+## Create an ADR whenever any of these change
+
+- Overall architecture
+- Database design
+- Authentication
+- Authorization
+- External integrations
+- Infrastructure
+- Cloud services
+- Deployment strategy
+- Messaging/event systems
+- Caching
+- Security model
+- Multi-tenancy
+- API contracts
+- Domain model
+- Project folder structure
+- State management
+- UI architecture
+- Build pipeline
+
+---
+
+## ADR Location
+
+docs/architecture/
+
+Filename format
+
+ADR-XXXX-short-title.md
+
+Example
+
+ADR-0007-offline-ticket-scanning.md
+
+---
+
+## ADR Template
+
+# Title
+
+Status
+
+Accepted | Proposed | Deprecated | Superseded
+
+Date
+
+YYYY-MM-DD
+
+## Context
+
+Why this decision was needed.
+
+## Problem
+
+What problem existed?
+
+## Decision
+
+Exactly what was chosen.
+
+## Alternatives Considered
+
+List every realistic option.
+
+## Trade-offs
+
+Advantages
+
+Disadvantages
+
+## Consequences
+
+How this affects future development.
+
+## Related Files
+
+List major files.
+
+## References
+
+Pull Requests
+Issues
+Documentation
+
+---
+
+## Agent Behaviour
+
+Before changing architecture
+
+1. Search docs/architecture
+2. Read related ADRs
+3. Do not violate accepted ADRs.
+
+If the current implementation conflicts with an ADR
+
+STOP
+
+Explain the conflict.
+
+Do not silently replace architecture.
+
+If a new architectural decision is made
+
+Create or update an ADR before completing the task.

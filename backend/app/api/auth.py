@@ -9,15 +9,25 @@ from app.api.deps import get_current_user, get_db
 from app.config import get_settings
 from app.logging import get_logger
 from app.models.db import Tenant, User, user_tenants
-from app.models.schemas import AuthResponse, LoginRequest, MeResponse, OidcConfigOut, RegisterRequest, TenantOut
+from app.models.schemas import (
+    AuthResponse,
+    LoginRequest,
+    MeResponse,
+    OidcConfigOut,
+    OidcExchangeRequest,
+    RegisterRequest,
+    TenantOut,
+)
 from app.security.auth import create_access_token, hash_password, verify_password
 from app.security.membership import load_tenant_roles, membership_role_for_new_tenant
 from app.security.oidc import (
     build_authorize_url,
+    create_oidc_exchange_code,
     create_oidc_state,
+    decode_oidc_exchange_code,
+    decode_oidc_state,
     fetch_oidc_token,
     parse_id_token_email,
-    verify_oidc_state,
 )
 from app.security.rbac import ROLE_MEMBER
 
@@ -105,12 +115,14 @@ def oidc_login() -> RedirectResponse:
     settings = get_settings()
     if not settings.oidc_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OIDC not enabled")
-    state = create_oidc_state()
+    nonce = secrets.token_urlsafe(16)
+    state = create_oidc_state(nonce=nonce)
     url = build_authorize_url(
         issuer=settings.oidc_issuer,
         client_id=settings.oidc_client_id,
         redirect_uri=settings.oidc_redirect_uri,
         state=state,
+        nonce=nonce,
         scopes=settings.oidc_scopes,
     )
     return RedirectResponse(url)
@@ -123,7 +135,9 @@ def oidc_callback(
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     settings = get_settings()
-    if not verify_oidc_state(state):
+    try:
+        state_payload = decode_oidc_state(state)
+    except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OIDC state")
 
     tokens = fetch_oidc_token(
@@ -133,7 +147,15 @@ def oidc_callback(
         redirect_uri=settings.oidc_redirect_uri,
         code=code,
     )
-    email = parse_id_token_email(tokens["id_token"])
+    try:
+        email = parse_id_token_email(
+            id_token=tokens["id_token"],
+            issuer=settings.oidc_issuer,
+            audience=settings.oidc_client_id,
+            nonce=state_payload["nonce"],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OIDC id_token") from exc
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
         user = User(email=email, hashed_password=hash_password(secrets.token_urlsafe(32)))
@@ -154,10 +176,25 @@ def oidc_callback(
     else:
         db.refresh(user)
 
-    token = create_access_token(
-        subject=user.email,
+    exchange_code = create_oidc_exchange_code(
         user_id=user.id,
+        email=user.email,
         tenant_ids=[t.id for t in user.tenants],
     )
-    redirect = f"{settings.frontend_base_url.rstrip('/')}/login?token={token}"
+    redirect = f"{settings.frontend_base_url.rstrip('/')}/login?code={exchange_code}"
     return RedirectResponse(redirect)
+
+
+@router.post("/oidc/exchange", response_model=AuthResponse)
+def oidc_exchange(payload: OidcExchangeRequest) -> AuthResponse:
+    try:
+        claims = decode_oidc_exchange_code(payload.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OIDC exchange code") from exc
+
+    token = create_access_token(
+        subject=claims["email"],
+        user_id=claims["user_id"],
+        tenant_ids=claims["tenant_ids"],
+    )
+    return AuthResponse(access_token=token)

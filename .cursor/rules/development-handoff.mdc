@@ -1,0 +1,145 @@
+---
+description: Generate project handoff after stable milestones
+globs:
+alwaysApply: true
+---
+
+# Purpose
+
+At the completion of every stable implementation milestone, update HANDOFF.md.
+
+The goal is that a completely new AI agent can continue development with minimal context.
+
+---
+
+## Update HANDOFF.md whenever
+
+- A feature is completed
+- A milestone is reached
+- A large refactor finishes
+- A deployment is completed
+- A major bug fix finishes
+- User requests a summary
+- Conversation naturally reaches a stopping point
+
+---
+
+## HANDOFF Template
+
+# Project Status
+
+Current branch
+
+Current milestone
+
+Completion percentage
+
+---
+
+## Completed
+
+List completed work.
+
+---
+
+## Current State
+
+Current architecture
+
+Current implementation
+
+Current environment
+
+---
+
+## Outstanding Tasks
+
+Remaining work.
+
+Priorities.
+
+Known blockers.
+
+---
+
+## Important Decisions
+
+Reference ADR numbers.
+
+---
+
+## Current Risks
+
+Known technical debt.
+
+Potential issues.
+
+---
+
+## Important Files
+
+List files changed.
+
+---
+
+## Database Changes
+
+Migrations
+
+Schema changes
+
+Seed data
+
+---
+
+## APIs Changed
+
+Endpoints
+
+Contracts
+
+Breaking changes
+
+---
+
+## Testing Status
+
+Passing
+
+Failing
+
+Not tested
+
+---
+
+## Deployment Status
+
+Development
+
+Testing
+
+Production
+
+Rollback requirements
+
+---
+
+## Next Recommended Prompt
+
+Provide a ready-to-copy prompt that allows a fresh AI session to continue immediately.
+
+---
+
+## Agent Behaviour
+
+Whenever development reaches a stable state
+
+Update HANDOFF.md.
+
+Keep it concise.
+
+Avoid implementation details already documented elsewhere.
+
+Reference ADRs instead of duplicating architecture.
+
+Reference issues.md instead of duplicating investigations.

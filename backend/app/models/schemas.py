@@ -58,6 +58,10 @@ class OidcConfigOut(BaseModel):
     login_url: str | None = None
 
 
+class OidcExchangeRequest(BaseModel):
+    code: str = Field(min_length=1)
+
+
 class UpdateMemberRoleRequest(BaseModel):
     role: Literal["member", "curator", "admin"]
 
@@ -114,7 +118,7 @@ class Citation(BaseModel):
         "document", "video", "email", "resolved_chat", "source_code",
         "github_issue", "github_pr", "github_wiki", "github_discussion",
         "slack_message", "confluence_page", "jira_issue",
-        "ado_work_item", "ado_wiki", "sharepoint_document",
+        "ado_work_item", "ado_wiki", "sharepoint_document", "resolved_incident",
     ]
     snippet: str
     source_url: str | None = None
@@ -423,3 +427,19 @@ class AutomationRunOut(BaseModel):
     completed_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ApproveAutomationRunRequest(BaseModel):
+    publish_to_jira: bool = False
+    comment: str | None = None
+
+
+class IncidentResolutionOut(BaseModel):
+    id: int
+    automation_run_id: int
+    tenant_id: int
+    project_id: int | None = None
+    external_issue_key: str
+    wrote_jira_comment: bool = False
+    source_name: str
+    created_at: datetime

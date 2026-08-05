@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/automations", tags=["automations"])
 
 SUPPORTED_EVENTS_BY_CONNECTOR: dict[str, list[str]] = {
     "github": ["issues"],
+    "jira": ["jira:issue_created", "jira:issue_updated", "jira:comment_created"],
 }
 
 

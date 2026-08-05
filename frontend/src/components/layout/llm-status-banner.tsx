@@ -1,15 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, Info } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
-import { fetchLlmStatus, fetchTenantIndexMetadata } from "@/lib/api-client";
+import { fetchLocalHealth } from "@/lib/api-client";
 import { useTenantContext } from "@/hooks/use-tenant-context";
-import {
-  formatIndexBannerMessage,
-  getLlmHealthAlerts,
-  type BannerMessage,
-} from "@/lib/llm-health";
+import { formatLocalHealthMessages, type BannerMessage } from "@/lib/llm-health";
 
 const variantStyles: Record<BannerMessage["variant"], string> = {
   error: "border-red-500/40 bg-red-950/40 text-red-100",
@@ -18,20 +14,19 @@ const variantStyles: Record<BannerMessage["variant"], string> = {
 };
 
 function BannerRow({ message }: { message: BannerMessage }) {
-  const Icon = message.variant === "info" ? Info : AlertCircle;
   return (
     <div
       className={`flex items-start gap-2 border-b px-4 py-2 text-sm ${variantStyles[message.variant]}`}
       role={message.variant === "error" ? "alert" : "status"}
     >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <p>{message.text}</p>
     </div>
   );
 }
 
 export function LlmStatusBanner() {
-  const { tenantId } = useTenantContext();
+  const { tenantId, projectId } = useTenantContext();
   const [messages, setMessages] = useState<BannerMessage[]>([]);
 
   useEffect(() => {
@@ -44,16 +39,9 @@ export function LlmStatusBanner() {
 
     const load = async () => {
       try {
-        const [status, indexMeta] = await Promise.all([
-          fetchLlmStatus(),
-          fetchTenantIndexMetadata(tenantId),
-        ]);
+        const report = await fetchLocalHealth(tenantId, projectId);
         if (cancelled) return;
-
-        const next: BannerMessage[] = [
-          ...getLlmHealthAlerts(status),
-          ...(formatIndexBannerMessage(indexMeta) ? [formatIndexBannerMessage(indexMeta)!] : []),
-        ];
+        const next = formatLocalHealthMessages(report);
         setMessages(next);
       } catch {
         if (!cancelled) setMessages([]);
@@ -66,7 +54,7 @@ export function LlmStatusBanner() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [tenantId]);
+  }, [tenantId, projectId]);
 
   if (messages.length === 0) {
     return null;

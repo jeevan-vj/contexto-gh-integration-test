@@ -5,7 +5,21 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import api_keys, auth, automations, chat, connectors, documents, ingest, llm_status, openai_compat, sessions, tenants
+from app.api import (
+    api_keys,
+    auth,
+    automations,
+    chat,
+    connectors,
+    documents,
+    incident_memory,
+    ingest,
+    llm_status,
+    local_health,
+    openai_compat,
+    sessions,
+    tenants,
+)
 from app.config import get_settings
 from app.errors import ContextoError, contexto_error_handler
 from app.logging import configure_logging, get_logger
@@ -107,6 +121,7 @@ app.include_router(tenants.router)
 app.include_router(api_keys.router)
 app.include_router(chat.router)
 app.include_router(llm_status.router)
+app.include_router(local_health.router)
 app.include_router(openai_compat.router)
 app.include_router(sessions.router)
 app.include_router(ingest.router)
@@ -114,3 +129,4 @@ app.include_router(documents.router)
 app.include_router(connectors.router)
 app.include_router(connectors.webhook_router)
 app.include_router(automations.router)
+app.include_router(incident_memory.router)

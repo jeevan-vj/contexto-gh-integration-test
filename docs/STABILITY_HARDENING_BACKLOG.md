@@ -45,7 +45,7 @@ flowchart LR
 ### STAB-001: Sign And Authenticate Connector OAuth State
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done`
 - Area: Connectors, auth, tenant isolation
 - Target files:
   - `backend/app/api/connectors.py`
@@ -66,7 +66,7 @@ flowchart LR
 ### STAB-002: Fail Closed On GitHub Webhook Verification
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done`
 - Area: Connectors, webhooks
 - Target files:
   - `backend/app/api/connectors.py`
@@ -85,7 +85,7 @@ flowchart LR
 ### STAB-003: Verify OIDC ID Tokens And Stop Query Token Redirects
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done`
 - Area: Auth, OIDC
 - Target files:
   - `backend/app/security/oidc.py`
@@ -353,6 +353,31 @@ flowchart LR
 
 - Created backlog framework from stability review.
 - Initial priorities focus on fail-closed security boundaries, tenant isolation, operational health, connector job stability, frontend failure visibility, and CI coverage.
+
+### 2026-08-06: STAB-001 / STAB-002 / STAB-003
+
+- Status: `done`
+- Summary:
+  - STAB-001: connector OAuth authorize now requires auth + tenant access; callback uses signed expiring OAuth state (`connector_oauth`) and re-checks tenant membership before connector creation.
+  - STAB-002: GitHub and Jira webhooks now enforce fail-closed verification outside local env; added `APP_ENV` and production secret guardrails.
+  - STAB-003: OIDC now validates ID token claims/signature/nonce and uses short-lived exchange code redirect (`?code=`) instead of exposing JWT via `?token=`.
+- Tests added:
+  - `backend/tests/test_connectors_oauth.py`
+  - `backend/tests/test_webhooks.py`
+  - `backend/tests/test_oidc.py`
+  - `backend/tests/test_automation_runner.py`
+  - `backend/tests/test_incident_memory.py`
+  - `backend/tests/test_automation_dispatch.py`
+- Verification commands:
+  - `pytest tests/test_connectors_oauth.py tests/test_webhooks.py tests/test_oidc.py -v`
+  - `pytest tests/test_incident_memory.py tests/test_local_health.py tests/test_api_automations.py tests/test_automation_dispatch.py tests/test_automation_runner.py tests/test_agents.py -v`
+  - `pytest tests/test_api_auth.py tests/test_api_connectors.py -v`
+- Docs updated:
+  - `docs/CONNECTOR_EXTENSION.md`
+  - `docs/OIDC_SSO.md`
+  - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
+- Follow-up risks:
+  - OIDC exchange code is short-lived but currently stateless; STAB-013/STAB-014 follow-ups can add replay telemetry/rate controls if needed.
 
 ## Future Agent Completion Template
 
