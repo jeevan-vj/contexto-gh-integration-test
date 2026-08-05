@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -40,6 +40,17 @@ class OpenAIChatCompletionRequest(BaseModel):
     messages: list[OpenAIChatMessage] = Field(min_length=1)
     stream: bool = False
     temperature: float | None = None
+    agent_mode: Literal[
+        "pipeline",
+        "research",
+        "triage",
+        "root_cause",
+        "fix_plan",
+        "knowledge_gap",
+        "policy_compliance",
+        "incident_commander",
+        "onboarding_tutor",
+    ] | None = None
 
 
 def _extract_user_message(messages: list[OpenAIChatMessage]) -> str:
@@ -146,6 +157,7 @@ async def chat_completions(
         tenant_id=tenant_id,
         project_id=project_id,
         model_id=model_id,
+        agent_mode=body.agent_mode,
     )
 
     processed_attachments: list[dict] = []

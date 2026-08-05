@@ -10,7 +10,8 @@ from qdrant_client.http import models as qm
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_db
+from app.api.deps_chat_auth import get_chat_principal
 from app.config import Settings, get_settings
 from app.llm.health import probe_chat_health, probe_embedding_health
 from app.models.db import IngestionJob, Project, ReindexJob, Tenant
@@ -26,11 +27,28 @@ router = APIRouter(prefix="/api/local", tags=["local"])
 
 @router.get("/health")
 def local_health(
-    tenant_id: int,
+    tenant_id: int | None = None,
     project_id: int | None = None,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_chat_principal),
     db: Session = Depends(get_db),
 ) -> dict:
+    if current_user.get("auth_type") == "api_key":
+        api_key_tenant_id = current_user["api_key_tenant_id"]
+        api_key_project_id = current_user.get("api_key_project_id")
+        if tenant_id is None:
+            tenant_id = api_key_tenant_id
+        elif tenant_id != api_key_tenant_id:
+            raise HTTPException(status_code=403, detail="Tenant mismatch for API key scope")
+
+        if api_key_project_id is not None:
+            if project_id is None:
+                project_id = api_key_project_id
+            elif project_id != api_key_project_id:
+                raise HTTPException(status_code=403, detail="Project mismatch for API key scope")
+    elif tenant_id is None:
+        raise HTTPException(status_code=422, detail="tenant_id is required")
+
+    assert tenant_id is not None
     enforce_tenant_access(tenant_id, current_user["tenant_ids"])
     _validate_project_scope(db=db, tenant_id=tenant_id, project_id=project_id)
 

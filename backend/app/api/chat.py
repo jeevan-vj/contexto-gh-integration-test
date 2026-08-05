@@ -18,6 +18,7 @@ from app.agents.graph import get_graph
 from app.agents.modes import normalize_agent_mode
 from app.agents.stream_events import format_sse, is_agent_step_event, is_status_event
 from app.api.deps import get_current_user, get_db
+from app.api.deps_chat_auth import get_chat_principal, resolve_tenant_project
 from app.config import get_settings
 from app.llm.factory import get_available_chat_models
 from app.logging import get_logger
@@ -461,9 +462,24 @@ def _gatekeeper_precheck(
 async def chat(
     payload: ChatRequest,
     request: Request,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_chat_principal),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
+    resolved_tenant_id, resolved_project_id = resolve_tenant_project(
+        current_user,
+        payload.tenant_id,
+        payload.project_id,
+    )
+    if current_user.get("auth_type") == "api_key" and payload.tenant_id != resolved_tenant_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant mismatch for API key scope")
+    if (
+        current_user.get("auth_type") == "api_key"
+        and current_user.get("api_key_project_id") is not None
+        and payload.project_id != resolved_project_id
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project mismatch for API key scope")
+    payload = payload.model_copy(update={"tenant_id": resolved_tenant_id, "project_id": resolved_project_id})
+
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
     structlog.contextvars.bind_contextvars(
         user_id=current_user["id"],

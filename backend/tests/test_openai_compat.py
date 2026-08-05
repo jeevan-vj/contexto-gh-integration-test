@@ -11,6 +11,40 @@ from app.models.db import ApiKey
 
 class TestOpenAICompat:
     @patch("app.api.openai_compat.get_graph")
+    def test_chat_completions_passes_agent_mode(
+        self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+
+        def invoke_with_mode(invoke_input, config=None):
+            assert invoke_input["agent_mode"] == "fix_plan"
+            return {
+                "message": invoke_input["message"],
+                "tenant_id": test_tenant.id,
+                "agent_mode": "fix_plan",
+                "needs_clarification": False,
+                "final_answer": {"answer": "Fix plan output", "confidence": 0.9, "citations": []},
+            }
+
+        mock_graph.invoke.side_effect = invoke_with_mode
+
+        response = client.post(
+            "/v1/chat/completions",
+            headers={
+                **auth_headers,
+                "X-Contexto-Tenant-Id": str(test_tenant.id),
+            },
+            json={
+                "messages": [{"role": "user", "content": "How do we fix this?"}],
+                "stream": False,
+                "agent_mode": "fix_plan",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["choices"][0]["message"]["content"]
+
+    @patch("app.api.openai_compat.get_graph")
     def test_chat_completions_jwt_stream(
         self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant
     ):
@@ -74,3 +108,20 @@ class TestOpenAICompat:
         assert response.status_code == 200
         data = response.json()
         assert data["choices"][0]["message"]["content"]
+
+    def test_chat_completions_rejects_invalid_agent_mode(
+        self, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        response = client.post(
+            "/v1/chat/completions",
+            headers={
+                **auth_headers,
+                "X-Contexto-Tenant-Id": str(test_tenant.id),
+            },
+            json={
+                "messages": [{"role": "user", "content": "What now?"}],
+                "stream": False,
+                "agent_mode": "invalid_mode",
+            },
+        )
+        assert response.status_code == 422

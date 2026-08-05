@@ -51,6 +51,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | J6 | **Connector “extension” contract** | P3 | ✅ `done` | | [`docs/CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md) |
 | J7 | **Air-gapped deployment guide** | P2 | ✅ `done` | | [`docs/AIR_GAPPED_DEPLOYMENT.md`](./AIR_GAPPED_DEPLOYMENT.md) |
 | J8 | **Jan UI parity** (regenerate, edit message, branch) | P3 | ✅ `done` | | Regenerate/edit in [`message-bubble.tsx`](../frontend/src/components/chat/message-bubble.tsx); session branch via chat API |
+| J9 | **Contexto CLI v0.1** (ask, auth, doctor, profiles) | P1 | ✅ `done` | | [`docs/CLI.md`](./CLI.md) + `cli/` package + API-key chat/health path |
 
 **Explicitly out of scope (Jan-shaped, not Contexto-shaped)**
 
@@ -244,6 +245,9 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-07-15 | IA1 started: Jira-first incident automation P0 spec/TDD slice opened (`docs/INCIDENT_AUTOMATION_P0_SPEC.md`) covering webhook triggers, approval/write-back, and `resolved_incident` memory. |
 | 2026-07-15 | IA1 complete: Jira event catalog + webhook dispatch, Jira prompt shaping, run approval endpoint, optional Jira comment write-back, `IncidentResolution` model, `resolved_incident` retrieval boost, and regression tests for existing GitHub automation paths. |
 | 2026-08-06 | P0 stability wave complete for STAB-001/002/003: signed connector OAuth state + authorize auth gate, fail-closed GitHub/Jira webhook verification with `APP_ENV`, and OIDC ID-token verification with exchange-code redirect (`/login?code=` + `POST /api/auth/oidc/exchange`). |
+| 2026-08-06 | Contexto CLI v0.1 shipped: `cli/` Typer package with positional `ask`, stream/citations/json output, profile/env config precedence, `login`/`whoami`/`context`/`projects`/`doctor`, and backend API-key auth for `/api/chat` + `/api/local/health` plus `agent_mode` passthrough in `/v1/chat/completions`. |
+| 2026-08-06 | Added `backend/scripts/start_backend_local.sh` utility to bootstrap local env defaults, optionally start infra, and run backend in one command for CLI/chat workflows. |
+| 2026-08-06 | Added Cursor slash command `bootstrap-backend` at `.cursor/commands/bootstrap-backend.md` to run backend bootstrap/start flows from chat with default/quick/auth-disabled modes. |
 
 ---
 
@@ -286,6 +290,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-07-14 | Chose connector delta ledger (`ConnectorSyncItem`) + delete-by-source semantics over deterministic vector IDs | Lower migration risk, compatible with existing upsert/delete pipeline, still supports hash-skip + reconciliation |
 | 2026-07-15 | Added local health aggregator endpoint instead of adding isolated checks in multiple routes | Single tenant-scoped contract reduced UI/API drift and made local troubleshooting predictable |
 | 2026-08-06 | Replaced OIDC `?token=` redirect with short-lived exchange-code flow and enforced signed state/nonces | Prevents query-token exposure and validates ID tokens against issuer/audience/signature before login issuance |
+| 2026-08-06 | Built CLI as thin client over existing chat/health APIs and normalized argv (`contexto \"...\"` -> `contexto ask`) | Preserved SSE contract and tenant/auth policy while enabling terminal-first workflows without duplicating RAG logic |
 
 ---
 

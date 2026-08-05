@@ -103,6 +103,12 @@ cd backend
 source .venv/bin/activate
 uvicorn app.main:app --reload --port 8000
 
+# One-command local backend bootstrap/start
+cd ..
+bash backend/scripts/start_backend_local.sh --with-infra --install
+# or auth-disabled quick local mode
+bash backend/scripts/start_backend_local.sh --auth-disabled
+
 # Run tests
 pytest -v
 
@@ -121,6 +127,24 @@ npm run dev  # Port 3000
 ```bash
 docker-compose up -d  # Starts Qdrant + PostgreSQL
 ```
+
+### CLI (v0.1)
+```bash
+cd cli
+python -m pip install -e .
+
+# Configure once
+contexto config set base_url http://localhost:8000
+contexto config set api_key ctxo_<your-key>
+contexto config set tenant_id 1
+
+# Ask from terminal
+contexto "what changed in checkout incident handling?"
+contexto ask -m root_cause "why did retries spike?"
+contexto doctor
+```
+
+See [`docs/CLI.md`](docs/CLI.md) for full usage.
 
 ## API Endpoints
 

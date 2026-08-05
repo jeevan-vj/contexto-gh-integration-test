@@ -6,11 +6,78 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models.db import ApiKey
 from app.models.db import IngestionJob, Project, ReindexJob
+from app.security.api_keys import generate_api_key
 from app.vectordb.collections import _EMBEDDING_MODEL_FIELD
 
 
 class TestLocalHealthEndpoint:
+    @patch("app.api.local_health.probe_embedding_health")
+    @patch("app.api.local_health.probe_chat_health")
+    @patch("app.api.local_health.get_qdrant_client")
+    def test_local_health_api_key_matching_tenant_ok(
+        self,
+        mock_qdrant,
+        mock_chat,
+        mock_embedding,
+        client: TestClient,
+        db_session: Session,
+        test_user,
+        test_tenant,
+    ):
+        mock_chat.return_value = {"provider": "openai", "model": "gpt-4o-mini", "ok": True}
+        mock_embedding.return_value = {"provider": "openai", "model": "text-embedding-3-small", "ok": True}
+        qdrant_client = MagicMock()
+        qdrant_client.get_collection.return_value = MagicMock()
+        qdrant_client.scroll.return_value = ([], None)
+        mock_qdrant.return_value = qdrant_client
+
+        full_key, key_hash, key_prefix = generate_api_key()
+        db_session.add(
+            ApiKey(
+                tenant_id=test_tenant.id,
+                user_id=test_user.id,
+                name="health-api-key",
+                key_hash=key_hash,
+                key_prefix=key_prefix,
+            )
+        )
+        db_session.commit()
+
+        response = client.get(
+            "/api/local/health",
+            headers={"Authorization": f"Bearer {full_key}"},
+        )
+        assert response.status_code == 200
+        assert response.json()["tenant_id"] == test_tenant.id
+
+    def test_local_health_api_key_other_tenant_forbidden(
+        self,
+        client: TestClient,
+        db_session: Session,
+        test_user,
+        test_tenant,
+        other_tenant,
+    ):
+        full_key, key_hash, key_prefix = generate_api_key()
+        db_session.add(
+            ApiKey(
+                tenant_id=test_tenant.id,
+                user_id=test_user.id,
+                name="health-api-key",
+                key_hash=key_hash,
+                key_prefix=key_prefix,
+            )
+        )
+        db_session.commit()
+
+        response = client.get(
+            f"/api/local/health?tenant_id={other_tenant.id}",
+            headers={"Authorization": f"Bearer {full_key}"},
+        )
+        assert response.status_code == 403
+
     def test_local_health_requires_auth(self, client: TestClient):
         response = client.get("/api/local/health?tenant_id=1")
         assert response.status_code == 401
