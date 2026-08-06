@@ -1,7 +1,8 @@
 ---
 description: Capture engineering lessons and issue resolutions
 globs:
-alwaysApply: true
+  - docs/engineering/**
+alwaysApply: false
 ---
 
 # Purpose

@@ -9,7 +9,7 @@ import { MessageBubble } from "@/components/chat/message-bubble";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { AgentTrace } from "@/components/chat/agent-trace";
 import { ModeResultPanel } from "@/components/chat/mode-result-panel";
-import { ChatInput } from "@/components/chat/chat-input";
+import { ChatInput, type ChatSubmitOptions } from "@/components/chat/chat-input";
 import { ThreadPanel } from "@/components/chat/thread-panel";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
@@ -134,8 +134,9 @@ export function ChatInterface() {
     });
   }, []);
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent, options: ChatSubmitOptions) {
     e.preventDefault();
+    const webSearch = options.webSearch;
     const hasText = message.trim().length > 0;
     const hasFiles = attachedFiles.length > 0;
     if ((!hasText && !hasFiles) || !tenantId) return;
@@ -189,6 +190,7 @@ export function ChatInterface() {
         attachments: uploadedAttachments,
         modelId: selectedModelId,
         agentMode: selectedAgentMode,
+        webSearch,
       });
       setPendingUserMessage(null);
       setPendingAttachments([]);
@@ -500,6 +502,7 @@ export function ChatInterface() {
             onSubmit={onSubmit}
             loading={loading}
             disabled={!tenantId}
+            agentMode={selectedAgentMode}
             attachedFiles={attachedFiles}
             onFilesAdded={handleFilesAdded}
             onRemoveFile={handleRemoveFile}

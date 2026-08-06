@@ -6,6 +6,7 @@ import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
 import { readChatSseStream } from "@/lib/chat-stream-client";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
+import { buildChatRequestBody } from "@/lib/chat-request";
 import type {
   AgentMode,
   AgentStep,
@@ -41,6 +42,7 @@ type SendMessageArgs = {
   modelId?: string | null;
   agentMode?: AgentMode;
   researchMode?: boolean;
+  webSearch?: boolean;
   regenerateAssistantMessageId?: number | null;
   editUserMessageId?: number | null;
   /** Replace in-memory history before send (regenerate/edit without waiting for refresh). */
@@ -219,20 +221,23 @@ export function useChatStream(): StreamState {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({
-          message: args.message,
-          tenant_id: args.tenantId,
-          project_id: args.projectId ?? null,
-          session_id: activeSessionId,
-          parent_message_id: args.parentMessageId ?? null,
-          chat_history: activeSessionId ? [] : chatHistory,
-          attachments: attachmentRefs,
-          model_id: args.modelId ?? null,
-          agent_mode: args.agentMode ?? null,
-          research_mode: args.researchMode ?? (args.agentMode === "research"),
-          regenerate_assistant_message_id: args.regenerateAssistantMessageId ?? null,
-          edit_user_message_id: args.editUserMessageId ?? null,
-        }),
+        body: JSON.stringify(
+          buildChatRequestBody({
+            message: args.message,
+            tenantId: args.tenantId,
+            projectId: args.projectId,
+            sessionId: activeSessionId,
+            parentMessageId: args.parentMessageId,
+            chatHistory,
+            attachments: attachmentRefs,
+            modelId: args.modelId,
+            agentMode: args.agentMode,
+            researchMode: args.researchMode,
+            webSearch: args.webSearch,
+            regenerateAssistantMessageId: args.regenerateAssistantMessageId,
+            editUserMessageId: args.editUserMessageId,
+          })
+        ),
         signal: controller.signal,
       });
 

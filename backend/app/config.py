@@ -134,6 +134,10 @@ class Settings(BaseSettings):
     rag_llm_grade_enabled: bool = False
     rag_grade_score_threshold: float = 0.4
     rag_max_retrieve_passes: int = 2
+    rag_web_search_enabled: bool = False
+    tavily_api_key: str = ""
+    rag_web_search_max_results: int = 3
+    rag_web_search_timeout_seconds: float = 5.0
     rag_agent_tools_enabled: bool = False
     rag_max_tool_calls: int = 2
     rag_verify_enabled: bool = False

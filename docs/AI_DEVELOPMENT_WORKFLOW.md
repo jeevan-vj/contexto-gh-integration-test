@@ -40,6 +40,27 @@ This workflow captures the operating model that has produced the best results in
    - Record architecture decisions, tradeoffs, implementation problems, and constraints future agents must preserve.
    - Link roadmap items when the change maps to `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`.
 
+## Command activation layer
+
+Use command docs to activate the workflow quickly instead of rewriting prompts each session:
+
+- `/.cursor/commands/next-slice.md` - pick next highest-value item from handoff and backlog docs.
+- `/.cursor/commands/spec-tdd.md` - produce spec and failing tests before implementation.
+- `/.cursor/commands/verify-slice.md` - run focused verification and report tested/not-tested scope.
+- `/.cursor/commands/session-handoff.md` - update `HANDOFF.md` and living docs at stable stopping points.
+- `/.cursor/commands/commit-slice.md` - stage/commit only the current slice when user asks.
+- `/.cursor/commands/adr-new.md` - scaffold ADR records in `docs/architecture/`.
+- `/.cursor/commands/stab-pick.md` - claim next `STAB-*` item and prepare implementation prompt.
+
+Recommended fast path:
+
+1. `/next-slice`
+2. `/spec-tdd`
+3. implement
+4. `/verify-slice`
+5. `/session-handoff`
+6. `/commit-slice` (only when requested)
+
 ## Prompt templates
 
 ### Exploration prompt
@@ -111,3 +132,16 @@ Do not push unless explicitly requested.
 - Keep tests and docs in the same slice as behavior changes.
 - Prefer focused rules over one large generic rule.
 - Treat documentation updates as part of completion, not follow-up work.
+
+### 2026-08-06: Workflow activation and repository memory scaffolding
+
+**Impacted components:** `.cursor/commands/`, `.cursor/rules/`, `HANDOFF.md`, `docs/architecture/`, `docs/engineering/issues.md`, `AGENTS.md`, `docs/AI_DEVELOPMENT_WORKFLOW.md`.
+
+**Decision:** Move repetitive planning/verification rituals into slash command docs, create missing continuity artifacts (`HANDOFF.md`, ADR directory, engineering issues log), and reduce template-heavy always-on rule load.
+
+**Why:** Sessions repeatedly re-planned from scratch despite strong process docs. Missing handoff/ADR/issues artifacts and broad always-on rules created context overhead and memory drift.
+
+**Constraints to preserve:**
+- Keep product boundary and spec-first TDD guardrails as always-on behavior.
+- Keep architectural decisions and hard bug learnings in repository docs, not chat-only memory.
+- Prefer scriptable verification before browser-only checks unless the task is explicitly visual.

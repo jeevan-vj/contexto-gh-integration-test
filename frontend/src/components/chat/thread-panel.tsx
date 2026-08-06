@@ -7,7 +7,7 @@ import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
 import { useModelContext } from "@/hooks/use-model-context";
 import { MessageBubble } from "@/components/chat/message-bubble";
-import { ChatInput } from "@/components/chat/chat-input";
+import { ChatInput, type ChatSubmitOptions } from "@/components/chat/chat-input";
 import { StreamingText } from "@/components/chat/streaming-text";
 import { CitationCard } from "@/components/chat/citation-card";
 
@@ -37,8 +37,9 @@ export function ThreadPanel() {
 
   if (!isOpen || !parentMessage) return null;
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent, options: ChatSubmitOptions) {
     e.preventDefault();
+    const webSearch = options.webSearch;
     if (!message.trim() || !tenantId || !currentSession?.id || !parentMessage) return;
 
     const userMessage = message;
@@ -54,6 +55,7 @@ export function ThreadPanel() {
       parentMessageId: parentMessage.id,
       modelId: selectedModelId,
       agentMode: selectedAgentMode,
+      webSearch,
     });
     
     setPendingUserMessage(null);
@@ -162,8 +164,10 @@ export function ThreadPanel() {
           onSubmit={onSubmit}
           loading={loading}
           disabled={!tenantId}
+          agentMode={selectedAgentMode}
           autoFocus={true}
           attachedFiles={[]}
+          attachmentsDisabled={true}
           onFilesAdded={() => {}}
           onRemoveFile={() => {}}
         />

@@ -27,6 +27,7 @@ from app.agents.retrieval import retrieval_node
 from app.agents.state import AgentState
 from app.agents.synthesis import synthesis_node
 from app.agents.verify import route_after_verify, verify_node
+from app.agents.web_search import web_search_node
 from app.logging import get_logger
 
 logger = get_logger(__name__)
@@ -89,6 +90,12 @@ def _route_after_rerank(state: AgentState) -> str:
     return "grade"
 
 
+def _route_after_web_search(state: AgentState) -> str:
+    if state.get("error_node"):
+        return "end_on_error"
+    return "synthesis"
+
+
 def _clarify_node(state: AgentState) -> AgentState:
     emit_status(get_stream_queue(get_config()), "clarify")
     state["final_answer"] = {
@@ -113,6 +120,7 @@ def compile_graph():
     graph.add_node("agent_tools", _safe_node("agent_tools", agent_tools_node))
     graph.add_node("rerank", _safe_node("rerank", rerank_node))
     graph.add_node("grade", _safe_node("grade", grade_evidence_node))
+    graph.add_node("web_search", _safe_node("web_search", web_search_node))
     graph.add_node("synthesis", _safe_node("synthesis", synthesis_node))
     graph.add_node("verify", _safe_node("verify", verify_node))
     graph.add_node("mode_router", _safe_node("mode_router", mode_router_node))
@@ -161,7 +169,17 @@ def compile_graph():
     graph.add_conditional_edges(
         "grade",
         route_after_grade,
-        {"retrieve": "retrieve", "synthesis": "synthesis", "end_on_error": "end_on_error"},
+        {
+            "retrieve": "retrieve",
+            "web_search": "web_search",
+            "synthesis": "synthesis",
+            "end_on_error": "end_on_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "web_search",
+        _route_after_web_search,
+        {"synthesis": "synthesis", "end_on_error": "end_on_error"},
     )
     graph.add_edge("clarify", END)
     graph.add_conditional_edges(

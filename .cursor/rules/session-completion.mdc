@@ -1,0 +1,12 @@
+---
+description: Completion gate for verification, handoff, and slice hygiene
+alwaysApply: true
+---
+
+# Session Completion Gate
+
+- Do not claim an implementation slice is done until verification status is explicit (what passed, failed, and not run).
+- Prefer scriptable verification (`/verify-slice`, smoke/API/CLI checks) before browser-only checks unless the issue is explicitly UI-visual.
+- For stable milestones or stopping points, update `HANDOFF.md` using `/session-handoff`.
+- Offer `/commit-slice` after a green slice so work does not remain as unnamed multi-scope changes.
+- Keep completion summaries concise and file-grounded.

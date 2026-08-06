@@ -27,7 +27,8 @@ export type Citation = {
     | "ado_work_item"
     | "ado_wiki"
     | "sharepoint_document"
-    | "resolved_incident";
+    | "resolved_incident"
+    | "web_search";
   snippet: string;
   source_url?: string | null;
   page?: number | null;
@@ -49,6 +50,9 @@ export type DonePayload = {
   node_timings?: Record<string, number>;
   retrieve_pass?: number;
   tool_call_count?: number;
+  web_search_used?: boolean;
+  web_search_result_count?: number;
+  web_search_degraded?: boolean;
   agent_mode?: AgentMode;
   mode_summary?: Record<string, unknown> | null;
   verification?: Verification;

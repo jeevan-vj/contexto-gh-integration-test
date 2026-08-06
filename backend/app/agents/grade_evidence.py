@@ -175,6 +175,17 @@ def route_after_grade(state: AgentState) -> str:
         return "end_on_error"
 
     settings = get_settings()
+    capabilities = get_mode_capabilities(state, settings)
+    web_search_configured = (
+        getattr(settings, "rag_web_search_enabled", False) is True
+        and isinstance(getattr(settings, "tavily_api_key", ""), str)
+        and bool(settings.tavily_api_key.strip())
+    )
+    if state.get("web_search_requested", False):
+        if capabilities["strict_policy"] or state.get("web_search_used", False):
+            return "synthesis"
+        return "web_search" if web_search_configured else "synthesis"
+
     if not _grade_enabled(state, settings):
         return "synthesis"
 
@@ -182,4 +193,12 @@ def route_after_grade(state: AgentState) -> str:
     needs_retry = bool(state.get("evidence_weak")) or llm_says_insufficient
     if needs_retry and state.get("retrieve_pass", 1) < settings.rag_max_retrieve_passes:
         return "retrieve"
+    if (
+        needs_retry
+        and state.get("retrieve_pass", 1) >= settings.rag_max_retrieve_passes
+        and web_search_configured
+        and not capabilities["strict_policy"]
+        and not state.get("web_search_used", False)
+    ):
+        return "web_search"
     return "synthesis"

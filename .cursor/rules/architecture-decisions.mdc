@@ -1,7 +1,8 @@
 ---
 description: Maintain Architecture Decision Records (ADR)
 globs:
-alwaysApply: true
+  - docs/architecture/**
+alwaysApply: false
 ---
 
 # Purpose

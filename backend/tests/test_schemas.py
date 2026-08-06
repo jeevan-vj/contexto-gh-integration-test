@@ -46,6 +46,11 @@ class TestChatRequest:
         assert req.message == "How to configure auth?"
         assert req.tenant_id == 1
         assert req.project_id == 2
+        assert req.web_search is False
+
+    def test_explicit_web_search_request(self):
+        req = ChatRequest(message="Find current guidance", tenant_id=1, web_search=True)
+        assert req.web_search is True
 
     def test_optional_project_id(self):
         req = ChatRequest(message="Question", tenant_id=1)

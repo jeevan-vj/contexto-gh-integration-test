@@ -6,6 +6,20 @@ Contexto is a multi-tenant support memory and incident reasoning layer. It helps
 
 Contexto integrates with existing tools and systems of record instead of replacing them.
 
+## Agent Rituals (Start Here)
+
+Use these command docs to keep sessions consistent and low-friction:
+
+- `/.cursor/commands/next-slice.md` - choose the next PR-sized item from handoff + backlog docs.
+- `/.cursor/commands/spec-tdd.md` - lock scope with acceptance criteria and failing tests first.
+- `/.cursor/commands/verify-slice.md` - run focused verification and state what is and is not verified.
+- `/.cursor/commands/session-handoff.md` - update `HANDOFF.md` and living docs before stopping.
+- `/.cursor/commands/commit-slice.md` - stage and commit only the current slice when asked.
+- `/.cursor/commands/adr-new.md` - create the next ADR when architecture changes.
+- `/.cursor/commands/stab-pick.md` - claim the next stability item from `docs/STABILITY_HARDENING_BACKLOG.md`.
+
+Primary continuity artifact for fresh sessions: `HANDOFF.md`.
+
 ## Problem Statement
 
 Support and engineering teams drown in scattered knowledge — PDFs, specs, KT session notes, email threads, video transcripts, and source code — all siloed across different systems with no unified way to search or query them. This causes slow resolution times, inconsistent answers, knowledge loss, and painful onboarding.

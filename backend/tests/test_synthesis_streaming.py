@@ -49,6 +49,19 @@ class TestExtractAnswerFromJsonResponse:
         assert "Line one" in answer
         assert "**Bold**" in answer
 
+    def test_extracts_answer_when_json_string_contains_fenced_code(self):
+        payload = {
+            "answer": "Use this fix:\n\n```python\nresult = process_once(key)\n```",
+            "confidence": 0.9,
+            "citation_ids": ["id-1"],
+            "has_sufficient_evidence": True,
+        }
+
+        answer = _extract_answer_from_json_response(json.dumps(payload))
+
+        assert "Use this fix:" in answer
+        assert "result = process_once(key)" in answer
+
 
 class TestInvokeLlmStreaming:
     def test_json_response_streams_answer_only(self):

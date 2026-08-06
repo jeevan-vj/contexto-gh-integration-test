@@ -12,6 +12,7 @@ STATUS_MESSAGES: dict[str, str] = {
     "agent_tools": "Running knowledge tools…",
     "rerank": "Ranking relevant sources…",
     "grade": "Checking evidence quality…",
+    "web_search": "Searching trusted public links…",
     "synthesis": "Generating answer…",
     "verify": "Verifying groundedness…",
     "mode_router": "Preparing mode-specific output…",

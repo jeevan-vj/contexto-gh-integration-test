@@ -11,4 +11,5 @@ alwaysApply: true
 - Keep behavior, schemas/types, docs, and tests together when contracts change.
 - Work with the current dirty tree. Do not revert unrelated user changes; stage and commit only files changed for the current slice when asked.
 - End implementation sessions by updating the relevant living doc in `docs/` with decisions, problems, solution, and constraints.
+- End stable milestones with `/session-handoff` so a fresh agent can continue immediately from `HANDOFF.md`.
 - Use `docs/AI_DEVELOPMENT_WORKFLOW.md` for prompt templates and the full workflow.

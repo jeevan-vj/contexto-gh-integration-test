@@ -107,6 +107,7 @@ class ChatRequest(BaseModel):
     ] | None = None
     # Backward compatible toggle; when true and agent_mode is null, resolves to research mode.
     research_mode: bool = False
+    web_search: bool = False
     regenerate_assistant_message_id: int | None = None
     edit_user_message_id: int | None = None
     skip_user_message_save: bool = False
@@ -119,6 +120,7 @@ class Citation(BaseModel):
         "github_issue", "github_pr", "github_wiki", "github_discussion",
         "slack_message", "confluence_page", "jira_issue",
         "ado_work_item", "ado_wiki", "sharepoint_document", "resolved_incident",
+        "web_search",
     ]
     snippet: str
     source_url: str | None = None

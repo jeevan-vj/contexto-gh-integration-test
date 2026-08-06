@@ -34,6 +34,10 @@ class AgentState(TypedDict, total=False):
     sub_queries: list[str] | None
     rewritten_query: str | None
     grade_result: dict[str, Any] | None
+    web_search_requested: bool
+    web_search_used: bool
+    web_search_result_count: int
+    web_search_degraded: bool
     verification: dict[str, Any]
     verify_pass: int
     verification_needs_retry: bool

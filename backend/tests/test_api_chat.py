@@ -37,6 +37,91 @@ class TestChatEndpoint:
         assert "data:" in content
 
     @patch("app.api.chat.get_graph")
+    def test_explicit_web_search_passes_request_to_agent(
+        self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Find current guidance",
+            "tenant_id": test_tenant.id,
+            "needs_clarification": False,
+            "final_answer": {"answer": "Combined answer", "confidence": 0.8, "citations": []},
+        }
+
+        with patch("app.api.chat.get_settings") as mock_settings:
+            mock_settings.return_value = MagicMock(
+                rag_web_search_enabled=True,
+                tavily_api_key="test-key",
+                agent_default_mode="pipeline",
+                rate_limit_enabled=False,
+                rate_limit_chat_per_minute=60,
+            )
+            response = client.post(
+                "/api/chat",
+                json={"message": "Find current guidance", "tenant_id": test_tenant.id, "web_search": True},
+                headers=auth_headers,
+            )
+
+        assert response.status_code == 200
+        invoke_input = mock_graph.invoke.call_args.args[0]
+        assert invoke_input["web_search_requested"] is True
+
+    @pytest.mark.parametrize(
+        ("enabled", "api_key"),
+        [(False, "test-key"), (True, "")],
+    )
+    def test_explicit_web_search_rejects_unavailable_configuration(
+        self,
+        enabled: bool,
+        api_key: str,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+    ):
+        with patch("app.api.chat.get_settings") as mock_settings:
+            mock_settings.return_value = MagicMock(
+                rag_web_search_enabled=enabled,
+                tavily_api_key=api_key,
+                rate_limit_enabled=False,
+                rate_limit_chat_per_minute=60,
+            )
+            response = client.post(
+                "/api/chat",
+                json={"message": "Find current guidance", "tenant_id": test_tenant.id, "web_search": True},
+                headers=auth_headers,
+            )
+
+        assert response.status_code == 503
+        assert "Web search is unavailable" in response.json()["detail"]
+        assert "test-key" not in response.text
+
+    def test_explicit_web_search_rejects_strict_policy_mode(
+        self, client: TestClient, auth_headers: dict, test_tenant: Tenant
+    ):
+        with patch("app.api.chat.get_settings") as mock_settings:
+            mock_settings.return_value = MagicMock(
+                rag_web_search_enabled=True,
+                tavily_api_key="test-key",
+                policy_mode_strict=True,
+                rate_limit_enabled=False,
+                rate_limit_chat_per_minute=60,
+            )
+            response = client.post(
+                "/api/chat",
+                json={
+                    "message": "Find current policy",
+                    "tenant_id": test_tenant.id,
+                    "agent_mode": "policy_compliance",
+                    "web_search": True,
+                },
+                headers=auth_headers,
+            )
+
+        assert response.status_code == 422
+        assert "strict policy" in response.json()["detail"].lower()
+
+    @patch("app.api.chat.get_graph")
     def test_chat_streams_tokens(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
         mock_graph = MagicMock()
         mock_compile.return_value = mock_graph
@@ -284,6 +369,9 @@ class TestChatEndpoint:
                 "tenant_id": test_tenant.id,
                 "agent_mode": "fix_plan",
                 "mode_summary": {"fix_steps": ["step 1"]},
+                "web_search_used": True,
+                "web_search_result_count": 2,
+                "web_search_degraded": False,
                 "needs_clarification": False,
                 "final_answer": {
                     "answer": "First Second Third",
@@ -353,3 +441,6 @@ class TestChatEndpoint:
         assert done_data["payload"]["agent_steps"][0]["step"] == "verify"
         assert done_data["payload"]["agent_mode"] == "fix_plan"
         assert done_data["payload"]["mode_summary"]["fix_steps"][0] == "step 1"
+        assert done_data["payload"]["web_search_used"] is True
+        assert done_data["payload"]["web_search_result_count"] == 2
+        assert done_data["payload"]["web_search_degraded"] is False

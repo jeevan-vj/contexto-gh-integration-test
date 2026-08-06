@@ -9,6 +9,7 @@ import {
   CircleDot,
   BookOpen,
   MessageSquare,
+  Globe,
 } from "lucide-react";
 
 function isGitHubType(type: string): boolean {
@@ -42,6 +43,8 @@ function getIcon(citation: Citation) {
       return <BookOpen size={14} className="text-blue-400" />;
     case "github_discussion":
       return <MessageSquare size={14} className="text-yellow-400" />;
+    case "web_search":
+      return <Globe size={14} className="text-cyan-400" />;
     case "source_code":
       return citation.repo
         ? <Github size={14} className="text-gray-300" />
@@ -80,6 +83,7 @@ function getTypeLabel(type: string): string | null {
     case "github_pr": return "PR";
     case "github_wiki": return "Wiki";
     case "github_discussion": return "Discussion";
+    case "web_search": return "Web";
     default: return null;
   }
 }
@@ -92,7 +96,9 @@ export function CitationCard({ citation }: { citation: Citation }) {
   const isCode = citation.source_type === "source_code";
   const isVideo = citation.source_name?.toLowerCase().endsWith(".mp4") || citation.start_time != null;
 
-  const useDirectUrl = isExternalUrl(citation.source_url);
+  const useDirectUrl = citation.source_type === "web_search"
+    ? citation.source_url?.startsWith("https://") === true
+    : isExternalUrl(citation.source_url);
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
   const linkUrl = useDirectUrl
     ? citation.source_url!

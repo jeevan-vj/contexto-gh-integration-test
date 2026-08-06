@@ -1,0 +1,84 @@
+# Reference app deviations policy (Contexto vs Onyx/Jan)
+
+Status
+
+Accepted
+
+Date
+
+2026-08-06
+
+## Context
+
+Contexto uses reference applications (notably Onyx and Jan) to benchmark gaps and identify improvements. Repeated planning sessions often re-run full comparisons from scratch instead of building from a stable set of accepted deviations.
+
+The repository has `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md` and roadmap entries, but no ADR that separates accepted vs rejected deviations.
+
+## Problem
+
+Without a durable deviation policy, engineering time is repeatedly spent re-litigating the same comparisons, and implementation intent drifts between "copy reference app behavior" and "optimize for Contexto's own goal."
+
+## Decision
+
+Adopt a delta-based reference policy:
+
+1. Use reference apps to inform direction, not to drive feature parity.
+2. Keep accepted deviations explicitly documented and stable.
+3. Re-open comparison only for new deltas tied to Contexto's stated goal.
+
+Accepted direction from current analysis:
+
+- Keep Contexto as a memory/reasoning layer, not a broad workflow replacement.
+- Keep synthesis as final grounded answer step with citation-first behavior.
+- Keep tenant/project isolation as non-negotiable invariant across all integrations.
+- Keep connector design focused on reliable ingestion and reconciliation rather than broad UI automation first.
+
+Rejected parity goals for now:
+
+- Chasing full connector count parity with Onyx.
+- Expanding into full chat/workflow/ticket product surfaces.
+- Introducing broad speculative architecture shifts without backlog priority and tests.
+
+## Alternatives Considered
+
+1. Always re-run full reference comparison at planning time.
+2. Ignore reference apps entirely.
+3. Keep a stable deviation ADR and refresh only deltas (selected).
+
+## Trade-offs
+
+Advantages
+
+- Reduces repeated analysis overhead across sessions.
+- Improves prioritization clarity by anchoring to accepted constraints.
+- Keeps comparisons actionable and aligned to the roadmap.
+
+Disadvantages
+
+- Requires disciplined updates when strategic direction changes.
+- Risks stale assumptions if ADR is not maintained alongside roadmap updates.
+
+## Consequences
+
+- Future "compare with reference apps" requests should start from this ADR and only assess changes since last update.
+- Significant direction changes from new reference findings must update this ADR and linked roadmap notes.
+- Handoff and planning prompts should reference this ADR to avoid starting from zero.
+
+## Related Files
+
+- `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`
+- `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
+- `docs/STABILITY_HARDENING_BACKLOG.md`
+- `AGENTS.md`
+
+## References
+
+Pull Requests
+- N/A (documentation initialization slice)
+
+Issues
+- N/A
+
+Documentation
+- `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`
+- `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`

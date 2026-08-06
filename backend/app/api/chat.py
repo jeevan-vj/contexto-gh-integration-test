@@ -280,6 +280,9 @@ async def _stream_chat_response(
                                 "mode_summary": result.get("mode_summary"),
                                 "verification": result.get("verification"),
                                 "agent_steps": result.get("agent_steps"),
+                                "web_search_used": result.get("web_search_used", False),
+                                "web_search_result_count": result.get("web_search_result_count", 0),
+                                "web_search_degraded": result.get("web_search_degraded", False),
                             },
                         ):
                             yield chunk
@@ -334,6 +337,9 @@ async def _stream_chat_response(
                             "mode_summary": result.get("mode_summary") or final.get("mode_summary"),
                             "agent_steps": result.get("agent_steps") or [],
                             "verification": result.get("verification") or final.get("verification"),
+                            "web_search_used": result.get("web_search_used", False),
+                            "web_search_result_count": result.get("web_search_result_count", 0),
+                            "web_search_degraded": result.get("web_search_degraded", False),
                         }
                     ),
                     skip_user_message_save=payload.skip_user_message_save,
@@ -374,6 +380,9 @@ async def _stream_chat_response(
             done_payload["verification"] = result["verification"]
         if result.get("agent_steps") is not None:
             done_payload["agent_steps"] = result["agent_steps"]
+        done_payload["web_search_used"] = result.get("web_search_used", False)
+        done_payload["web_search_result_count"] = result.get("web_search_result_count", 0)
+        done_payload["web_search_degraded"] = result.get("web_search_degraded", False)
         done_payload["agent_mode"] = result.get("agent_mode", "pipeline")
         if result.get("mode_summary") is not None:
             done_payload["mode_summary"] = result.get("mode_summary")
@@ -399,6 +408,9 @@ async def _stream_chat_response(
                         "mode_summary": result.get("mode_summary") or final_answer.get("mode_summary"),
                         "agent_steps": result.get("agent_steps") or [],
                         "verification": result.get("verification") or final_answer.get("verification"),
+                        "web_search_used": result.get("web_search_used", False),
+                        "web_search_result_count": result.get("web_search_result_count", 0),
+                        "web_search_degraded": result.get("web_search_degraded", False),
                     }
                 ),
                 skip_user_message_save=payload.skip_user_message_save,
@@ -439,7 +451,31 @@ def _build_invoke_input(
         "agent_mode": resolved_mode,
         "persona_prompt": persona_prompt,
         "research_mode": payload.research_mode,
+        "web_search_requested": payload.web_search,
     }
+
+
+def _validate_explicit_web_search(payload: ChatRequest, settings) -> None:
+    if not payload.web_search:
+        return
+
+    resolved_mode = normalize_agent_mode(
+        payload.agent_mode,
+        research_mode=payload.research_mode,
+        default_mode=settings.agent_default_mode,
+    )
+    if resolved_mode == "policy_compliance" and settings.policy_mode_strict:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Web search is not available in strict policy compliance mode.",
+        )
+
+    api_key = getattr(settings, "tavily_api_key", "")
+    if not settings.rag_web_search_enabled or not isinstance(api_key, str) or not api_key.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Web search is unavailable because the server is not configured for Tavily.",
+        )
 
 
 def _gatekeeper_precheck(
@@ -491,10 +527,10 @@ async def chat(
     logger.info("chat_request", message_length=len(payload.message), session_id=payload.session_id)
     enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
 
-    from app.config import get_settings
     from app.security.rate_limit import check_tenant_rate_limit
 
     settings = get_settings()
+    _validate_explicit_web_search(payload, settings)
     check_tenant_rate_limit(
         tenant_id=payload.tenant_id,
         limit=settings.rate_limit_chat_per_minute,

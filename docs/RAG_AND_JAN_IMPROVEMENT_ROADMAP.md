@@ -141,6 +141,8 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | A5 | **Synthesis-only final step** (no tool answer without citations) | P1 | ✅ `done` | | Grade loop always routes to `synthesis`; no bypass |
 | A6 | **UI toggle: Pipeline / Research mode** | P2 | ✅ `done` | | Chat **Research mode** checkbox → `research_mode` + grade loop |
 | A7 | **Metrics: retrieve iterations, tool calls** | P2 | ✅ `done` | | `retrieve_pass`, `tool_call_count` on SSE `done`; `node_timings` |
+| A8 | **Bounded Tavily web-search fallback** | P1 | ✅ `done` | | Opt-in fallback runs only after weak KB evidence exhausts bounded retrieval; normalized HTTPS snippets still flow through synthesis |
+| A9 | **Per-message explicit web search** | P1 | ✅ `done` | | Composer selection combines KB + web evidence once, is policy/config gated, and resets after payload capture |
 
 **Anti-patterns to avoid**
 
@@ -208,9 +210,9 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | Embeddings (E*) | 7 | 6 | 0 | 1 |
 | Chunking (C*) | 5 | 5 | 0 | 0 |
 | Retrieval (R*) | 6 | 6 | 0 | 0 |
-| Agentic (A*) | 7 | 7 | 0 | 0 |
+| Agentic (A*) | 9 | 9 | 0 | 0 |
 | Platform (P*) | 6 | 6 | 0 | 0 |
-| **Backlog total** | **39** | **39** | **0** | **0** |
+| **Backlog total** | **41** | **41** | **0** | **0** |
 
 *Baseline B1–B10 already done; backlog counts only open work.*
 
@@ -248,6 +250,8 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-06 | Contexto CLI v0.1 shipped: `cli/` Typer package with positional `ask`, stream/citations/json output, profile/env config precedence, `login`/`whoami`/`context`/`projects`/`doctor`, and backend API-key auth for `/api/chat` + `/api/local/health` plus `agent_mode` passthrough in `/v1/chat/completions`. |
 | 2026-08-06 | Added `backend/scripts/start_backend_local.sh` utility to bootstrap local env defaults, optionally start infra, and run backend in one command for CLI/chat workflows. |
 | 2026-08-06 | Added Cursor slash command `bootstrap-backend` at `.cursor/commands/bootstrap-backend.md` to run backend bootstrap/start flows from chat with default/quick/auth-disabled modes. |
+| 2026-08-06 | A8 shipped: opt-in Tavily fallback after bounded weak-evidence retrieval, HTTPS-only normalized citations, provider degradation to KB-only synthesis, and additive SSE metadata. |
+| 2026-08-06 | A9 shipped: per-message Web search tools menu/chip, request passthrough and reset, pre-stream config/policy rejection, and one-pass KB plus web synthesis routing. |
 
 ---
 
@@ -291,6 +295,9 @@ Record trade-offs here so future work stays consistent.
 | 2026-07-15 | Added local health aggregator endpoint instead of adding isolated checks in multiple routes | Single tenant-scoped contract reduced UI/API drift and made local troubleshooting predictable |
 | 2026-08-06 | Replaced OIDC `?token=` redirect with short-lived exchange-code flow and enforced signed state/nonces | Prevents query-token exposure and validates ID tokens against issuer/audience/signature before login issuance |
 | 2026-08-06 | Built CLI as thin client over existing chat/health APIs and normalized argv (`contexto \"...\"` -> `contexto ask`) | Preserved SSE contract and tenant/auth policy while enabling terminal-first workflows without duplicating RAG logic |
+| 2026-08-06 | Added workflow activation layer (`HANDOFF.md`, ADR/issue scaffolds, slash-command ritual set, smoke-first verify path) | Reduced repeated planning overhead and made session continuity/repo memory explicit for new agents |
+| 2026-08-06 | Tavily is a single-pass fallback after graded KB retrieval is exhausted; strict policy mode never routes externally | Preserves tenant KB priority, bounded graph execution, policy-only grounding, and synthesis-owned final answers |
+| 2026-08-06 | Explicit per-message web search runs after the first KB pass and fails closed when unavailable | Preserves combined tenant-KB grounding while making the user's current-data intent deterministic, bounded, and visible |
 
 ---
 

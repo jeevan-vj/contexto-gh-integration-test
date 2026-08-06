@@ -1,5 +1,8 @@
 import { FormEvent, useRef, useEffect, useCallback, useState, DragEvent } from "react";
-import { Paperclip, Mic, ArrowUp, X, FileText, FileCode, Image as ImageIcon, FileSpreadsheet } from "lucide-react";
+import { Mic, ArrowUp, X, FileText, FileCode, Globe2, Image as ImageIcon, FileSpreadsheet } from "lucide-react";
+
+import { ChatToolMenu } from "@/components/chat/chat-tool-menu";
+import type { AgentMode } from "@/types";
 
 const ACCEPTED_FILE_TYPES =
   "image/*,.pdf,.txt,.md,.csv,.json,.py,.js,.ts,.jsx,.tsx,.java,.go,.rs,.html,.css,.xml,.yaml,.yml,.toml,.sql,.sh,.rb,.cpp,.c,.h,.xlsx,.log";
@@ -14,14 +17,20 @@ interface AttachedFile {
 interface ChatInputProps {
   message: string;
   setMessage: (val: string) => void;
-  onSubmit: (e: FormEvent) => void;
+  onSubmit: (e: FormEvent, options: ChatSubmitOptions) => void;
   loading: boolean;
   disabled: boolean;
+  agentMode?: AgentMode;
   autoFocus?: boolean;
   attachedFiles: AttachedFile[];
+  attachmentsDisabled?: boolean;
   onFilesAdded: (files: File[]) => void;
   onRemoveFile: (index: number) => void;
   uploading?: boolean;
+}
+
+export interface ChatSubmitOptions {
+  webSearch: boolean;
 }
 
 function getFileIcon(file: File) {
@@ -45,8 +54,10 @@ export function ChatInput({
   onSubmit,
   loading,
   disabled,
+  agentMode,
   autoFocus,
   attachedFiles,
+  attachmentsDisabled,
   onFilesAdded,
   onRemoveFile,
   uploading,
@@ -54,6 +65,8 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
+  const strictPolicy = agentMode === "policy_compliance";
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -62,10 +75,20 @@ export function ChatInput({
     }
   }, [message]);
 
+  useEffect(() => {
+    if (strictPolicy) setWebSearch(false);
+  }, [strictPolicy]);
+
+  const handleSubmit = (e: FormEvent) => {
+    const options = { webSearch };
+    setWebSearch(false);
+    onSubmit(e, options);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      onSubmit(e as unknown as FormEvent);
+      handleSubmit(e as unknown as FormEvent);
     }
   };
 
@@ -114,7 +137,7 @@ export function ChatInput({
 
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={handleSubmit}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -180,21 +203,37 @@ export function ChatInput({
         </div>
       )}
 
+      {webSearch && (
+        <div className="flex px-3 pt-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-400/10 px-2.5 py-1 text-xs font-medium text-sky-300">
+            <Globe2 size={13} />
+            Web search
+            <button
+              type="button"
+              onClick={() => setWebSearch(false)}
+              disabled={loading || disabled}
+              aria-label="Remove web search"
+              className="-mr-1 rounded-full p-0.5 text-sky-300 outline-none transition-colors hover:bg-sky-300/15 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300/70 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <X size={12} />
+            </button>
+          </span>
+        </div>
+      )}
+
       {/* Input row */}
       <div className="flex items-end gap-2 p-2">
-        <button
-          type="button"
-          onClick={handleFileSelect}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sidebar-text-muted hover:bg-sidebar-hover hover:text-sidebar-text transition-colors mb-1"
-          disabled={disabled || attachedFiles.length >= MAX_ATTACHMENTS}
-          title={
-            attachedFiles.length >= MAX_ATTACHMENTS
-              ? `Max ${MAX_ATTACHMENTS} files`
-              : "Attach files"
+        <ChatToolMenu
+          disabled={disabled || loading || Boolean(uploading)}
+          fileUploadDisabled={Boolean(attachmentsDisabled) || attachedFiles.length >= MAX_ATTACHMENTS}
+          fileUploadDisabledReason={
+            attachmentsDisabled ? "Attachments are unavailable in threads" : undefined
           }
-        >
-          <Paperclip size={18} />
-        </button>
+          webSearchSelected={webSearch}
+          strictPolicy={strictPolicy}
+          onFileSelect={handleFileSelect}
+          onWebSearchSelect={() => setWebSearch(true)}
+        />
 
         <textarea
           ref={textareaRef}

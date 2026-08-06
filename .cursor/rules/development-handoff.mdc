@@ -1,7 +1,8 @@
 ---
 description: Generate project handoff after stable milestones
 globs:
-alwaysApply: true
+  - HANDOFF.md
+alwaysApply: false
 ---
 
 # Purpose
