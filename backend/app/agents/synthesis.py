@@ -257,6 +257,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_label = "azure_devops_wiki"
         elif source_type == "sharepoint_document":
             evidence_label = "sharepoint_document"
+        elif source_type == "sharepoint_page":
+            evidence_label = "sharepoint_page"
+        elif source_type == "teams_thread":
+            evidence_label = "teams_thread"
+        elif source_type == "onenote_page":
+            evidence_label = "onenote_page"
         elif source_type == "web_search":
             evidence_label = "external_web_search"
         else:
@@ -302,6 +308,9 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             "ado_work_item",
             "ado_wiki",
             "sharepoint_document",
+            "sharepoint_page",
+            "teams_thread",
+            "onenote_page",
             "resolved_incident",
         ):
             meta = payload.get("metadata", {})

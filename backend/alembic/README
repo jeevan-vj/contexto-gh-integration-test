@@ -1,1 +1,9 @@
-Migrations can be added here when needed.
+# Alembic migrations for Contexto (STAB-009)
+
+Generic single-database configuration.
+
+Run from `backend/`:
+
+```bash
+alembic upgrade head
+```

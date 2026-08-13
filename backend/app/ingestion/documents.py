@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import fitz
@@ -9,6 +10,23 @@ from app.ingestion.contextual import infer_markdown_section
 
 def supported_document_suffixes() -> set[str]:
     return {".pdf", ".md", ".markdown", ".txt", ".html", ".htm", ".docx", ".pptx"}
+
+
+def extract_document_text(file_path: Path) -> str:
+    """Extract plain text from a supported document for canonical indexing."""
+    suffix = file_path.suffix.lower()
+    if suffix == ".pdf":
+        pages = _extract_pdf(file_path)
+        return "\n\n".join(f"[Page {page_num}]\n{text}" for page_num, text in pages)
+    if suffix in {".md", ".markdown", ".txt"}:
+        return _extract_markdown(file_path)
+    if suffix in {".html", ".htm"}:
+        return _extract_html(file_path)
+    if suffix == ".docx":
+        return _extract_docx(file_path)
+    if suffix == ".pptx":
+        return _extract_pptx(file_path)
+    raise ValueError(f"Unsupported document format: {suffix}")
 
 
 def _extract_pdf(path: Path) -> list[tuple[int, str]]:
@@ -61,6 +79,7 @@ def ingest_document_file(
     source_url: str,
     source_name: str | None = None,
     source_type: str = "document",
+    source_updated_at: datetime | None = None,
 ) -> int:
     suffix = file_path.suffix.lower()
     name = source_name if source_name is not None else file_path.name
@@ -101,4 +120,5 @@ def ingest_document_file(
         source_name=name,
         source_url=source_url,
         chunks=chunk_items,
+        source_updated_at=source_updated_at,
     )

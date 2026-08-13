@@ -218,3 +218,79 @@ Synthesis JSON extraction failed when answer text contained fenced code
 ### Date
 
 2026-08-06
+
+---
+
+## Issue
+
+Delete-before-upsert vector gap during connector re-index
+
+### Symptoms
+
+- Updated SharePoint/Teams/OneNote content could briefly disappear from retrieval mid-sync.
+- Re-ingesting a source generated new random Qdrant point IDs every run.
+
+### Root Cause
+
+`upsert_chunks()` deleted all points for a source before inserting replacements with random UUID point IDs.
+
+### Solution
+
+- Versioned upsert with stable chunk point IDs and `source_revision` cleanup.
+- Tenant `index_fingerprint` + Alembic migration.
+- Optional CocoIndex pilot behind `COCOINDEX_PILOT_ENABLED`.
+
+### Verification
+
+- `pytest tests/test_indexing_versioned.py tests/test_sharepoint_syncer.py -v`
+
+### Related Files
+
+- `backend/app/indexing/versioned_upsert.py`
+- `docs/architecture/ADR-0003-microsoft-graph-connectors.md`
+
+### Date
+
+2026-08-06
+
+---
+
+## Issue
+
+CocoIndex pilot flag was an import stub (no isolated collection write)
+
+### Symptoms
+
+- `COCOINDEX_PILOT_ENABLED=true` imported `cocoindex` then wrote only to the main Qdrant collection.
+- `COCOINDEX_PILOT_COLLECTION` was unused; SharePoint drive documents bypassed `index_canonical_record` and dropped Graph `source_updated_at`.
+
+### Root Cause
+
+M365-1 shipped a feature-flag scaffold without dual-write/shadow collection implementation; roadmap marked pilot “done” before staging go/no-go existed.
+
+### Solution
+
+- Dual-write shadow pilot to `COCOINDEX_PILOT_COLLECTION` with `COCOINDEX_PILOT_STRICT`.
+- Parameterized `upsert_chunks_versioned(collection_name=...)` + `ensure_collection(collection_name=...)`.
+- SharePoint documents extract text → `CanonicalSourceRecord` with `source_updated_at`.
+- Go/no-go harness/doc under `docs/indexing/COCOINDEX_PILOT_GONOGO.md`.
+
+### Verification
+
+- `pytest tests/test_indexing_versioned.py tests/test_cocoindex_pilot.py tests/test_cocoindex_pilot_eval.py tests/test_sharepoint_syncer.py -v`
+- `python scripts/run_cocoindex_pilot_eval.py --mode contract`
+
+### Prevention
+
+- Do not mark indexing pilots done without a used collection name, dual-write tests, and a go/no-go artifact path.
+- Keep production `COCOINDEX_PILOT_ENABLED=false` until staging GO is signed.
+
+### Related Files
+
+- `backend/app/indexing/cocoindex_pilot.py`
+- `backend/app/indexing/pilot_eval.py`
+- `docs/indexing/COCOINDEX_PILOT_GONOGO.md`
+
+### Date
+
+2026-08-13

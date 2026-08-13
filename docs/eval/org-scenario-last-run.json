@@ -1,0 +1,503 @@
+{
+  "started_at": "2026-08-12T22:58:49.596062+00:00",
+  "scenario": "shopmax-org-inc-8841",
+  "ingest": [],
+  "queries": [
+    {
+      "id": "q1-similar-incident",
+      "agent_mode": "triage",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "PG-001",
+        "timeout",
+        "runbook"
+      ],
+      "citation_hits": [
+        "payment",
+        "SHOP",
+        "runbook",
+        "known"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I'm ready to help. Please go ahead and ask your question about Flash Friday and checkout payments failing with Gateway timeout on payment-gateway 3.1.9. I'll respond using only the evidence provided.",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "In prod during Flash Friday, checkout payments fail with Gateway timeout on payment-gateway 3.1.9. Expected successful capture; actual is pending/timeout. What similar past incidents do we have and what should we check first?",
+      "raw_citations": [
+        {
+          "source_name": "payment-known-issues.md",
+          "source_type": "document",
+          "snippet": "# Payment Gateway - Known Issues and Resolutions\n\n## Issue: PG-001 - Payment Timeout on High Traffic\n**Severity:** High\n**Status:** Resolved in v3.2.1\n**Affected Versions:** v3.0.0 - v3.2.0\n\n### Symptoms\n- Payments timing out during flash sales or peak hours\n- Error message: \"Gat",
+          "source_url": "/api/documents/12/15/payment-known-issues.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "SHOP-8841-payment-timeouts.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue SHOP-8841\n\n**Type:** Incident\n**Project:** SHOP\n**Priority:** Highest\n**Status:** Open\n**Created:** 2026-08-12T09:14:00Z\n**Reporter:** alex.support@shopmax.com\n**Assignee:** Unassigned\n**Labels:** checkout, payments, sev-2, flash-sale\n**Components:** Payment Gateway,",
+          "source_url": "/api/documents/12/15/SHOP-8841-payment-timeouts.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "tmp3vop6pdv.eml",
+          "source_type": "email",
+          "snippet": "Hi team,\n\nEnterprise retailer Northstar Retail is escalating. Their buyers cannot complete checkout during the Flash Friday event. Error shown in storefront:\n\n  Gateway timeout - please try again\n\nInternal refs:\n- Jira: SHOP-8841\n- GitHub: shopmax/checkout-platform#912\n- Pipeline",
+          "source_url": "/api/documents/12/15/sev2-escalation-northstar.eml",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "checkout-incident-runbook.md",
+          "source_type": "document",
+          "snippet": "# Checkout Platform \u2014 Incident Runbook\n\nOwner: Platform SRE\nApplies to: ShopMax Checkout + Payment Gateway\n\n## Severity matrix\n\n| Symptom | Severity | Page |\n|---------|----------|------|\n| Payment success rate < 95% for 5m | SEV-1 | On-call + Incident Commander |\n| Gateway timeo",
+          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "kt-session-incident-response.md",
+          "source_type": "document",
+          "snippet": "### 6. Resolution\n- Confirm full recovery\n- Update status page\n- Close incident\n\n### 7. Post-Mortem\n- Document timeline\n- Identify root cause\n- Define action items\n- Share learnings\n\n## Common Incident Scenarios\n\n### Scenario: Payment Gateway Down\n\n**Symptoms:**\n- All payments fa",
+          "source_url": "/api/documents/12/15/kt-session-incident-response.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    },
+    {
+      "id": "q2-root-cause",
+      "agent_mode": "root_cause",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "pool",
+        "exhaust",
+        "3.2.1",
+        "PG-001",
+        "connection"
+      ],
+      "citation_hits": [
+        "SHOP-8841",
+        "PG-001",
+        "payment",
+        "pool"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**CURRENT QUESTION:** What is the likely root cause of SHOP-8841 payment timeouts on payment-gateway 3.1.9 canary?\n\nEVIDENCE:\n\n[\n  {\n    \"id\": \"a9e8b697-bd1c-5405-831a-36f259927ddd\",\n    \"source_name\": \"SHOP-8841-payment-timeouts.md\",\n    \"source_type\": \"document\",\n    \"evidence_label\": \"knowledge_base\",\n    \"snippet\": \"# ",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "What is the likely root cause of SHOP-8841 payment timeouts on payment-gateway 3.1.9 canary?",
+      "raw_citations": [
+        {
+          "source_name": "SHOP-8841-payment-timeouts.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue SHOP-8841\n\n**Type:** Incident\n**Project:** SHOP\n**Priority:** Highest\n**Status:** Open\n**Created:** 2026-08-12T09:14:00Z\n**Reporter:** alex.support@shopmax.com\n**Assignee:** Unassigned\n**Labels:** checkout, payments, sev-2, flash-sale\n**Components:** Payment Gateway,",
+          "source_url": "/api/documents/12/15/SHOP-8841-payment-timeouts.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment-known-issues.md",
+          "source_type": "document",
+          "snippet": "# Payment Gateway - Known Issues and Resolutions\n\n## Issue: PG-001 - Payment Timeout on High Traffic\n**Severity:** High\n**Status:** Resolved in v3.2.1\n**Affected Versions:** v3.0.0 - v3.2.0\n\n### Symptoms\n- Payments timing out during flash sales or peak hours\n- Error message: \"Gat",
+          "source_url": "/api/documents/12/15/payment-known-issues.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "SHOP-2201-resolved-pool-exhaustion.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue SHOP-2201 (Resolved)\n\n**Type:** Incident\n**Priority:** High\n**Status:** Done\n**Resolved:** 2025-11-18\n**Resolution:** Fixed\n**Labels:** checkout, payments, pg-001, resolved\n\n## Summary\n\nFlash sale payment timeouts \u2014 connection pool exhaustion (PG-001)\n\n## Description",
+          "source_url": "/api/documents/12/15/SHOP-2201-resolved-pool-exhaustion.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "tmp3vop6pdv.eml",
+          "source_type": "email",
+          "snippet": "Hi team,\n\nEnterprise retailer Northstar Retail is escalating. Their buyers cannot complete checkout during the Flash Friday event. Error shown in storefront:\n\n  Gateway timeout - please try again\n\nInternal refs:\n- Jira: SHOP-8841\n- GitHub: shopmax/checkout-platform#912\n- Pipeline",
+          "source_url": "/api/documents/12/15/sev2-escalation-northstar.eml",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "slack-incidents-shop-8841.md",
+          "source_type": "document",
+          "snippet": "# Slack #incidents \u2014 Thread 1760000000.001200\n\n**channel:** #incidents\n**ts:** 1760000000.001200\n**started:** 2026-08-12T09:16:00Z\n\n## Messages\n\n**@alex-support** 09:16\nSEV-2: checkout payments timing out during flash sale. Jira SHOP-8841 opened. Seeing \"Gateway timeout - please ",
+          "source_url": "/api/documents/12/15/slack-incidents-shop-8841.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    },
+    {
+      "id": "q3-fix-plan",
+      "agent_mode": "fix_plan",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "pool_size",
+        "100",
+        "PAYMENT_POOL_RETRY",
+        "3.2.1"
+      ],
+      "citation_hits": [
+        "runbook",
+        "SHOP-2201",
+        "payment",
+        "pool"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I'll do my best to follow the guidelines and provide an executable fix plan for the flash sale payment pool exhaustion including config values and validation.\n\n**Flash Sale Payment Pool Exhaustion Fix Plan**\n\n### **Step 1: Identify the Root Cause**\n\n*   Check the `SHOP-2201-resolved-pool-exhaustion.md` document for the known recurrence of the issue.\n*   Review the `checkout-incident-runbook.md` do",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "Give me an executable fix plan for the flash sale payment pool exhaustion including config values and validation.",
+      "raw_citations": [
+        {
+          "source_name": "SHOP-2201-resolved-pool-exhaustion.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue SHOP-2201 (Resolved)\n\n**Type:** Incident\n**Priority:** High\n**Status:** Done\n**Resolved:** 2025-11-18\n**Resolution:** Fixed\n**Labels:** checkout, payments, pg-001, resolved\n\n## Summary\n\nFlash sale payment timeouts \u2014 connection pool exhaustion (PG-001)\n\n## Description",
+          "source_url": "/api/documents/12/15/SHOP-2201-resolved-pool-exhaustion.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "checkout-incident-runbook.md",
+          "source_type": "document",
+          "snippet": "## Known recurrence: PG-001\n\nHistorical root cause: connection pool too small (`pool_size=10`) under flash-sale load (>500 tx/sec).\nResolved configuration:\n\n```yaml\npayment_gateway:\n  pool_size: 100\n  max_overflow: 50\n  pool_timeout: 30\n```\n\nEnv flags: `PAYMENT_POOL_RETRY_ENABLED",
+          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment_gateway.py",
+          "source_type": "source_code",
+          "snippet": "\"\"\"\nShopMax Payment Gateway Integration Module\nHandles payment processing, refunds, and payment method management.\n\"\"\"\n\nimport time\nimport logging\nfrom dataclasses import dataclass\nfrom enum import Enum\n\nlogger = logging.getLogger(__name__)\n\n\nclass PaymentStatus(Enum):\n    PENDING = \"pending\"\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n    REFUNDED = \"refunded\"\n\n\n@dataclass\nclass PaymentResult:\n    transaction_id: str\n    status: PaymentStatus\n    amount: float\n    message: str\n\n\n# BUG: po",
+          "source_url": "/api/documents/12/15/payment_gateway.py",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "file_path": "payment_gateway.py",
+          "start_line": 1,
+          "end_line": 36,
+          "language": "py",
+          "repo": null
+        },
+        {
+          "source_name": "payment-known-issues.md",
+          "source_type": "document",
+          "snippet": "# Payment Gateway - Known Issues and Resolutions\n\n## Issue: PG-001 - Payment Timeout on High Traffic\n**Severity:** High\n**Status:** Resolved in v3.2.1\n**Affected Versions:** v3.0.0 - v3.2.0\n\n### Symptoms\n- Payments timing out during flash sales or peak hours\n- Error message: \"Gat",
+          "source_url": "/api/documents/12/15/payment-known-issues.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "pr-905-pool-fix.md",
+          "source_type": "document",
+          "snippet": "# GitHub PR #905 \u2014 Increase payment gateway pool defaults\n\n**repo:** shopmax/checkout-platform\n**state:** merged\n**merged:** 2025-11-17\n**author:** @payments-eng\n\n## Title\n\nfix(payments): raise connection pool defaults and enable retry (PG-001)\n\n## Summary\n\nAddresses flash-sale t",
+          "source_url": "/api/documents/12/15/pr-905-pool-fix.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    },
+    {
+      "id": "q4-incident-commander",
+      "agent_mode": "incident_commander",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "SHOP-8841"
+      ],
+      "citation_hits": [
+        "incidents",
+        "SHOP-8841",
+        "pipeline",
+        "war"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I will address your question as it pertains to SHOP-8841.\n\n**Impact:**\n\u2022 The incident has resulted in complete site outages for customers.\n\u2022 The issue is related to payment gateways and checkout processes, which are critical components of the e-commerce platform.\n\n**Current Evidence from Pipeline:**\n\n* [SHOP-8841-payment-timeouts.md](https://github.com/ShopMax/checkout-platform/blob/master/docs SH",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "Act as incident commander for SHOP-8841. Summarize impact, current evidence from pipeline and chat, and next actions.",
+      "raw_citations": [
+        {
+          "source_name": "kt-session-incident-response.md",
+          "source_type": "document",
+          "snippet": "# Knowledge Transfer: Incident Response Procedures\n\n## Session Overview\n**Date:** February 1, 2024\n**Presenter:** Mike Rodriguez (SRE Lead)\n**Audience:** Support & Engineering Teams\n**Duration:** 1.5 hours\n\n## Incident Severity Levels\n\n### SEV-1 (Critical)\n- Complete site outage\n",
+          "source_url": "/api/documents/12/15/kt-session-incident-response.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "slack-incidents-shop-8841.md",
+          "source_type": "document",
+          "snippet": "# Slack #incidents \u2014 Thread 1760000000.001200\n\n**channel:** #incidents\n**ts:** 1760000000.001200\n**started:** 2026-08-12T09:16:00Z\n\n## Messages\n\n**@alex-support** 09:16\nSEV-2: checkout payments timing out during flash sale. Jira SHOP-8841 opened. Seeing \"Gateway timeout - please ",
+          "source_url": "/api/documents/12/15/slack-incidents-shop-8841.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "checkout-incident-runbook.md",
+          "source_type": "document",
+          "snippet": "# Checkout Platform \u2014 Incident Runbook\n\nOwner: Platform SRE\nApplies to: ShopMax Checkout + Payment Gateway\n\n## Severity matrix\n\n| Symptom | Severity | Page |\n|---------|----------|------|\n| Payment success rate < 95% for 5m | SEV-1 | On-call + Incident Commander |\n| Gateway timeo",
+          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "SHOP-8841-payment-timeouts.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue SHOP-8841\n\n**Type:** Incident\n**Project:** SHOP\n**Priority:** Highest\n**Status:** Open\n**Created:** 2026-08-12T09:14:00Z\n**Reporter:** alex.support@shopmax.com\n**Assignee:** Unassigned\n**Labels:** checkout, payments, sev-2, flash-sale\n**Components:** Payment Gateway,",
+          "source_url": "/api/documents/12/15/SHOP-8841-payment-timeouts.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "teams-war-room-shop-8841.md",
+          "source_type": "document",
+          "snippet": "# Teams Channel \u2014 Checkout War Room\n\n**team:** ShopMax Platform\n**channel:** Checkout War Room\n**topic:** SHOP-8841 flash sale payment timeouts\n\n## Thread\n\n**IC (Jamie):** War room open for SHOP-8841. Impact: checkout conversion down ~12% in US-East.\n\n**SRE (Sam):** Pool saturati",
+          "source_url": "/api/documents/12/15/teams-war-room-shop-8841.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    },
+    {
+      "id": "q5-code-evidence",
+      "agent_mode": "research",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "pool_size",
+        "10",
+        "payment_gateway"
+      ],
+      "citation_hits": [
+        "payment_gateway",
+        "source"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I'll do my best to answer your question based on the provided evidence.\n\n**Connection Pool Exhaustion:**\n\n* The hardcoded pool defaults are:\n\t+ `pool_size`: 100 (in [payment-gateway-specs.md](https://github.com/shopmax/checkout-platform/blob/master/payment-gateway-specs.md))\n\t+ `max_overflow`: 50 (in [payment-gateway-specs.md](https://github.com/shopmax/checkout-platform/blob/master/payment-gatewa",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "Where in the payment gateway code does connection pool exhaustion get raised, and what are the hardcoded pool defaults?",
+      "raw_citations": [
+        {
+          "source_name": "pr-905-pool-fix.md",
+          "source_type": "document",
+          "snippet": "# GitHub PR #905 \u2014 Increase payment gateway pool defaults\n\n**repo:** shopmax/checkout-platform\n**state:** merged\n**merged:** 2025-11-17\n**author:** @payments-eng\n\n## Title\n\nfix(payments): raise connection pool defaults and enable retry (PG-001)\n\n## Summary\n\nAddresses flash-sale t",
+          "source_url": "/api/documents/12/15/pr-905-pool-fix.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment-known-issues.md",
+          "source_type": "document",
+          "snippet": "# Payment Gateway - Known Issues and Resolutions\n\n## Issue: PG-001 - Payment Timeout on High Traffic\n**Severity:** High\n**Status:** Resolved in v3.2.1\n**Affected Versions:** v3.0.0 - v3.2.0\n\n### Symptoms\n- Payments timing out during flash sales or peak hours\n- Error message: \"Gat",
+          "source_url": "/api/documents/12/15/payment-known-issues.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment_gateway.py",
+          "source_type": "source_code",
+          "snippet": "\"\"\"\nShopMax Payment Gateway Integration Module\nHandles payment processing, refunds, and payment method management.\n\"\"\"\n\nimport time\nimport logging\nfrom dataclasses import dataclass\nfrom enum import Enum\n\nlogger = logging.getLogger(__name__)\n\n\nclass PaymentStatus(Enum):\n    PENDING = \"pending\"\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n    REFUNDED = \"refunded\"\n\n\n@dataclass\nclass PaymentResult:\n    transaction_id: str\n    status: PaymentStatus\n    amount: float\n    message: str\n\n\n# BUG: po",
+          "source_url": "/api/documents/12/15/payment_gateway.py",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "file_path": "payment_gateway.py",
+          "start_line": 1,
+          "end_line": 36,
+          "language": "py",
+          "repo": null
+        },
+        {
+          "source_name": "checkout-incident-runbook.md",
+          "source_type": "document",
+          "snippet": "## Known recurrence: PG-001\n\nHistorical root cause: connection pool too small (`pool_size=10`) under flash-sale load (>500 tx/sec).\nResolved configuration:\n\n```yaml\npayment_gateway:\n  pool_size: 100\n  max_overflow: 50\n  pool_timeout: 30\n```\n\nEnv flags: `PAYMENT_POOL_RETRY_ENABLED",
+          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "checkout-deploy-4412-failed.md",
+          "source_type": "document",
+          "snippet": "## canary-health-gate log excerpt\n\n```\n[09:10:01] Checking payment_timeout_rate threshold (<=1.0%)\n[09:10:01] payment_timeout_rate=8.41% FAIL\n[09:10:02] Checking payment_gateway_pool_saturation (<=80%)\n[09:10:02] payment_gateway_pool_saturation=100% FAIL\n[09:10:03] Sample app log",
+          "source_url": "/api/documents/12/15/checkout-deploy-4412-failed.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    },
+    {
+      "id": "q6-duplicate-charge-risk",
+      "agent_mode": "policy_compliance",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "mode_pass": false,
+      "keyword_hits": [
+        "idempotency",
+        "PG-002",
+        "duplicate"
+      ],
+      "citation_hits": [
+        "idempotency",
+        "PG-002",
+        "duplicate",
+        "payment"
+      ],
+      "citation_count": 5,
+      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**Duplicate-Charge Risk: Avoiding Retry Without Idempotency Keys**\n\n*   [Web] PG-002: A critical payment gateway issue where duplicate charges can occur if retries are not implemented with idempotency keys.\n*   [KB] Understanding Idempotency in Payment Gateways\n*   **Clarification Question:** What is the purpose of idempot",
+      "error": null,
+      "http_status": 200,
+      "mode_summary_keys": [],
+      "query": "If support tells customers to retry failed payments during this outage, what duplicate-charge risk should we avoid?",
+      "raw_citations": [
+        {
+          "source_name": "slack-incidents-shop-8841.md",
+          "source_type": "document",
+          "snippet": "**@alex-support** 09:24\nAlso watch for duplicate charges if support tells customers to retry \u2014 PG-002 risk without idempotency keys.",
+          "source_url": "/api/documents/12/15/slack-incidents-shop-8841.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment-known-issues.md",
+          "source_type": "document",
+          "snippet": "### Workaround (if upgrade not possible)\nImplement client-side retry with exponential backoff:\n- First retry: 1 second\n- Second retry: 2 seconds\n- Third retry: 4 seconds\n\n---\n\n## Issue: PG-002 - Duplicate Charges on Network Retry\n**Severity:** Critical\n**Status:** Resolved in v3.",
+          "source_url": "/api/documents/12/15/payment-known-issues.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "payment_gateway.py",
+          "source_type": "source_code",
+          "snippet": "amount=amount,\n                message=\"Payment processed successfully\",\n            )\n        except TimeoutError:\n            # BUG: Retry without idempotency key \u2014 can cause duplicate charges\n            logger.warning(f\"Payment timeout for order {order_id}, retrying...\")\n            return self.process_payment(order_id, amount, currency)\n        finally:\n            self._release_connection(conn)",
+          "source_url": "/api/documents/12/15/payment_gateway.py",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "file_path": "payment_gateway.py",
+          "start_line": 1,
+          "end_line": 9,
+          "language": "py",
+          "repo": null
+        },
+        {
+          "source_name": "kt-session-incident-response.md",
+          "source_type": "document",
+          "snippet": "### 6. Resolution\n- Confirm full recovery\n- Update status page\n- Close incident\n\n### 7. Post-Mortem\n- Document timeline\n- Identify root cause\n- Define action items\n- Share learnings\n\n## Common Incident Scenarios\n\n### Scenario: Payment Gateway Down\n\n**Symptoms:**\n- All payments fa",
+          "source_url": "/api/documents/12/15/kt-session-incident-response.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        },
+        {
+          "source_name": "SHOP-8841-payment-timeouts.md",
+          "source_type": "document",
+          "snippet": "## Acceptance / resolution criteria\n\n- Timeout rate < 0.5% for 30 minutes\n- No duplicate charges\n- RCA attached and linked to known-issue PG-001 if confirmed\n\n## Comments\n\n### 2026-08-12T09:18Z \u2014 oncall\nSeeing connection pool exhausted errors in canary pods. Pipeline `checkout-de",
+          "source_url": "/api/documents/12/15/SHOP-8841-payment-timeouts.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-pipeline-connector",
+      "status": "missing",
+      "detail": "catalog_ids=['github', 'slack', 'jira', 'confluence', 'azure_devops', 'sharepoint', 'teams', 'onenote', 'notion', 'google_drive']; pipeline_like=[]",
+      "end_goal_impact": "CI/CD failure evidence cannot sync natively; fixtures only as documents"
+    },
+    {
+      "id": "gap-auto-sort-ticket",
+      "status": "missing",
+      "detail": "No API to auto-label, prioritize, assign, or transition Jira/ADO/GitHub issues from agent output",
+      "end_goal_impact": "Issues are not sorted automatically; humans still triage in the tracker"
+    },
+    {
+      "id": "gap-auto-resolve",
+      "status": "partial",
+      "detail": "Webhook\u2192automation\u2192AgentRun is advisory; POST /api/incident-memory/.../approve optional Jira comment only",
+      "end_goal_impact": "Resolution memory works after human approve; unattended resolve blocked by design (IA1)"
+    },
+    {
+      "id": "gap-fixture-source-types",
+      "status": "partial",
+      "detail": "This E2E uploads markdown/email/zip via ingest APIs \u2192 source_type document|email|source_code",
+      "end_goal_impact": "Citation types won't show jira_issue/slack_message unless live connectors sync"
+    },
+    {
+      "id": "gap-automation-api-reachable",
+      "status": "ok",
+      "detail": "GET /api/automations \u2192 200",
+      "end_goal_impact": "Advisory automation platform exists; write actions remain human-gated"
+    }
+  ],
+  "notes": {
+    "ingest_prior_run": "20/20 fixtures ingested into tenant_id=12 project_id=15 before this --skip-ingest --fast pass",
+    "deep_mode_prior_run": "root_cause+fix_plan passed; triage clarified then timed out; incident_commander timed out on local Ollama",
+    "fast_mode": "All queries forced to agent_mode=pipeline for latency"
+  },
+  "summary": {
+    "ingest_passed": 0,
+    "ingest_total": 0,
+    "queries_passed": 6,
+    "queries_total": 6,
+    "gaps_missing": 2,
+    "gaps_partial": 2,
+    "end_goal_nl_qa": "capable",
+    "end_goal_auto_sort_resolve": "missing"
+  },
+  "tenant_id": 12,
+  "project_id": 15,
+  "finished_at": "2026-08-12T22:59:31.935277+00:00"
+}

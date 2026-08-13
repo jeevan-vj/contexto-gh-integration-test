@@ -120,18 +120,23 @@ This section captures the **current architecture decisions**, the concrete imple
 - Consistent behavior across Jira/Confluence/ADO/SharePoint.
 - Lower operational complexity than introducing 4 webhook protocols immediately.
 
-### Decision 5: SharePoint auth is env-based app credentials, not per-instance PAT
+### Decision 5: Microsoft Graph auth — per-instance credentials with env fallback (ADR-0003, 2026-08-06)
 
 **Decision**
-- SharePoint syncer acquires Graph tokens from:
-  - `SHAREPOINT_TENANT_ID`
-  - `SHAREPOINT_CLIENT_ID`
-  - `SHAREPOINT_CLIENT_SECRET`
-- Instance stores config (sites/libraries), not secrets.
+- SharePoint, Teams, and OneNote use encrypted per-instance credentials on `ConnectorInstance` (`auth_data_encrypted` + optional `config.graph_auth`).
+- Deployment env vars (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`) remain a documented compatibility fallback only.
+- Teams/OneNote OAuth also uses `SHAREPOINT_CLIENT_ID` / `SHAREPOINT_CLIENT_SECRET` (shared Entra app).
+- Connector create/update/delete/sync requires curator/admin; duplicate sync returns HTTP 409 while a sync is running.
 
 **Why**
-- SharePoint PAT model is not first-class like Azure DevOps PAT.
-- App credentials are better suited for org-wide site/document crawling.
+- Multi-tenant product boundary requires tenant-scoped connector secrets.
+- App credentials remain appropriate for org-wide crawling; delegated OAuth covers Teams/OneNote user notebooks.
+
+**Supersedes**
+- Previous env-only SharePoint auth note (pre ADR-0003).
+
+**Operator setup**
+- Live Entra + env + in-app steps are documented in [`docs/M365_INCREMENTAL_SYNC_SPEC.md`](M365_INCREMENTAL_SYNC_SPEC.md) → **Operator configuration checklist**.
 
 ### Decision 6: Keep scheduled full source-code sync for git repos
 
@@ -164,7 +169,10 @@ This section captures the **current architecture decisions**, the concrete imple
 **Solution**
 - Use stable keys for source identity whenever possible:
   - Confluence: `{space}/{page_id}` (not title)
-  - SharePoint: `{site_id}/{drive_id}/{item_id}/{name}`
+  - SharePoint documents: `{site_id}/{drive_id}/{item_id}`
+  - SharePoint pages: `{site_id}/pages/{page_id}`
+  - Teams threads: `{team_id}/{channel_id}/{root_message_id}`
+  - OneNote pages: `{owner}/{notebook_id}/{section_id}/{page_id}`
   - Azure DevOps work items: `{project}/work-items/{id}`
 
 ### Problem C: Datetime comparisons across providers were inconsistent
@@ -187,6 +195,21 @@ This section captures the **current architecture decisions**, the concrete imple
   - ADO: PAT + org/projects/repos/source types
   - SharePoint: sites/libraries + env-backed app credentials
 - Route goes through `createConnectorInstance(...)`.
+
+### Problem F: Teams/OneNote UI missing + delegated Graph auth default (2026-08-12)
+
+**Observed**
+- Teams/OneNote syncers and discovery APIs existed, but setup modal fell through to “not available”.
+- OAuth created instances with `config={}`; Graph auth defaulted to `client_credentials`, breaking `/me/...` discovery.
+
+**Solution**
+- Frontend: Slack-style wizards for `teams` / `onenote` — OAuth → discovery checkboxes → PATCH scopes → sync.
+  - Discovery: `GET .../teams-channels`, `GET .../onenote-sections`
+  - Config keys: `teams_channels` / `onenote_sections` (Graph IDs; names are labels only)
+- Backend: OAuth default config sets `auth_mode: "delegated"`; PATCH of M365 scopes also forces `auth_mode: "delegated"` for existing empty instances.
+
+**Invariant**
+- Do not PATCH Teams scopes via Slack-style `channels: string[]`. Use `teams_channels` list-of-dicts.
 
 ### Problem E: Build verification surfaced unrelated strict typing mismatch
 
@@ -211,6 +234,7 @@ This section captures the **current architecture decisions**, the concrete imple
   - hash-skip unchanged content
   - reconcile deletions explicitly when running full inventory passes
 - Keep source identity stable (`source_name`) so dedup/deletes remain correct.
+- Teams/OneNote instances must keep `config.auth_mode == "delegated"` so Graph uses the OAuth user token for `/me` discovery and sync.
 - Any new source type must be added in:
   - `Citation.source_type` (`backend/app/models/schemas.py`)
   - synthesis evidence labels (`backend/app/agents/synthesis.py`)

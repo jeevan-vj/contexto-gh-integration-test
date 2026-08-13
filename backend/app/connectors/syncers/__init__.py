@@ -32,4 +32,12 @@ def get_syncer(instance: ConnectorInstance) -> BaseSyncer:
         from app.connectors.syncers.sharepoint import SharePointSyncer
 
         return SharePointSyncer(instance)
+    if instance.connector_id == "teams":
+        from app.connectors.syncers.teams import TeamsSyncer
+
+        return TeamsSyncer(instance)
+    if instance.connector_id == "onenote":
+        from app.connectors.syncers.onenote import OneNoteSyncer
+
+        return OneNoteSyncer(instance)
     raise ValueError(f"Unknown connector: {instance.connector_id}")

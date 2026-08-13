@@ -83,6 +83,9 @@ function getTypeLabel(type: string): string | null {
     case "github_pr": return "PR";
     case "github_wiki": return "Wiki";
     case "github_discussion": return "Discussion";
+    case "sharepoint_page": return "SharePoint page";
+    case "teams_thread": return "Teams thread";
+    case "onenote_page": return "OneNote page";
     case "web_search": return "Web";
     default: return null;
   }

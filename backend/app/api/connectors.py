@@ -34,11 +34,26 @@ from app.models.schemas import (
     SyncStatusOut,
 )
 from app.security.oidc import create_connector_oauth_state, verify_connector_oauth_state
+from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
+from app.connectors.sync_lock import SyncConflictError, acquire_sync_lock, get_active_sync_log
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 webhook_router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
 logger = get_logger(__name__)
+
+
+def _require_connector_read(tenant_id: int, current_user: dict) -> None:
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+
+
+def _require_connector_write(tenant_id: int, current_user: dict) -> None:
+    _require_connector_read(tenant_id, current_user)
+    enforce_tenant_role(
+        tenant_id=tenant_id,
+        tenant_roles=current_user.get("tenant_roles", {}),
+        minimum_role=INGEST_MINIMUM_ROLE,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +72,8 @@ def _get_oauth_credentials(connector_id: str) -> tuple[str, str]:
         cid, csec = settings.jira_client_id, settings.jira_client_secret
     elif connector_id == "confluence":
         cid, csec = settings.confluence_client_id, settings.confluence_client_secret
+    elif connector_id in ("teams", "onenote"):
+        cid, csec = settings.sharepoint_client_id, settings.sharepoint_client_secret
     else:
         raise HTTPException(status_code=400, detail=f"OAuth not supported for connector: {connector_id}")
     if not cid or not csec:
@@ -108,7 +125,7 @@ def oauth_authorize(
     client_id, _ = _get_oauth_credentials(connector_id)
     settings = get_settings()
     redirect_uri = settings.connector_oauth_redirect_uri
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_connector_write(tenant_id, current_user)
 
     state_payload = create_connector_oauth_state(
         connector_id=connector_id,
@@ -267,6 +284,12 @@ async def _fetch_display_name_and_default_config(
     if connector_id in ("jira", "confluence"):
         return f"{connector_id.title()} Workspace", {"spaces": [], "projects": [], "base_url": ""}
 
+    if connector_id == "teams":
+        return "Microsoft Teams", {"auth_mode": "delegated", "teams_channels": []}
+
+    if connector_id == "onenote":
+        return "OneNote", {"auth_mode": "delegated", "onenote_sections": []}
+
     return "Connected", {}
 
 
@@ -297,7 +320,7 @@ def create_instance(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ConnectorInstanceOut:
-    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+    _require_connector_write(payload.tenant_id, current_user)
 
     connector_def = get_connector_def(payload.connector_id)
     if not connector_def or not connector_def.implemented:
@@ -337,7 +360,7 @@ def list_instances(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ConnectorInstanceOut]:
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    _require_connector_read(tenant_id, current_user)
     instances = db.scalars(
         select(ConnectorInstance)
         .where(ConnectorInstance.tenant_id == tenant_id)
@@ -355,7 +378,7 @@ def get_instance(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
     return _instance_to_out(inst)
 
 
@@ -369,7 +392,7 @@ def update_instance(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_write(inst.tenant_id, current_user)
 
     cfg = inst.config
     if payload.repos is not None:
@@ -386,6 +409,12 @@ def update_instance(
         cfg["sites"] = payload.sites
     if payload.libraries is not None:
         cfg["libraries"] = payload.libraries
+    if payload.teams_channels is not None:
+        cfg["teams_channels"] = payload.teams_channels
+        cfg["auth_mode"] = "delegated"
+    if payload.onenote_sections is not None:
+        cfg["onenote_sections"] = payload.onenote_sections
+        cfg["auth_mode"] = "delegated"
     if payload.organization is not None:
         cfg["organization"] = payload.organization
     if payload.base_url is not None:
@@ -408,7 +437,7 @@ def delete_instance(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_write(inst.tenant_id, current_user)
 
     db.delete(inst)
     db.commit()
@@ -512,10 +541,21 @@ def trigger_sync(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_write(inst.tenant_id, current_user)
 
     if inst.status not in ("active", "error"):
         raise HTTPException(status_code=400, detail=f"Cannot sync instance in '{inst.status}' state")
+
+    active = get_active_sync_log(db, instance_id)
+    if active is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Sync already in progress",
+                "sync_log_id": active.id,
+                "status_message": active.status_message,
+            },
+        )
 
     settings = get_settings()
     if settings.use_celery:
@@ -545,7 +585,7 @@ def list_sync_logs(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     logs = db.scalars(
         select(SyncLog)
@@ -570,7 +610,7 @@ def get_sync_status(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     active_log = db.scalar(
         select(SyncLog)
@@ -612,7 +652,7 @@ async def list_github_repos(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst or inst.connector_id != "github":
         raise HTTPException(status_code=404, detail="GitHub connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     from app.connectors.crypto import decrypt_auth_data
 
@@ -655,7 +695,7 @@ async def list_slack_channels(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst or inst.connector_id != "slack":
         raise HTTPException(status_code=404, detail="Slack connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     from app.connectors.crypto import decrypt_auth_data
 
@@ -695,7 +735,7 @@ async def list_confluence_spaces(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst or inst.connector_id != "confluence":
         raise HTTPException(status_code=404, detail="Confluence connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     from app.connectors.crypto import decrypt_auth_data
 
@@ -730,7 +770,7 @@ async def list_jira_projects(
     inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
     if not inst or inst.connector_id != "jira":
         raise HTTPException(status_code=404, detail="Jira connector instance not found")
-    enforce_tenant_access(inst.tenant_id, current_user["tenant_ids"])
+    _require_connector_read(inst.tenant_id, current_user)
 
     from app.connectors.crypto import decrypt_auth_data
 
@@ -752,6 +792,128 @@ async def list_jira_projects(
         {"key": p.get("key", ""), "name": p.get("name", ""), "id": p.get("id", "")}
         for p in projects
     ]
+
+
+@router.get("/instances/{instance_id}/sites")
+async def list_sharepoint_sites(
+    instance_id: int,
+    search: str | None = None,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "sharepoint":
+        raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
+    _require_connector_read(inst.tenant_id, current_user)
+
+    from app.connectors.graph.auth import acquire_graph_token_for_instance
+    from app.connectors.graph.client import GraphClient
+
+    token = await acquire_graph_token_for_instance(inst)
+    graph = GraphClient(token=token)
+    params = {"search": search} if search else None
+    data = await graph.get_json("/sites", params=params)
+    return [
+        {
+            "id": s.get("id"),
+            "name": s.get("displayName") or s.get("name"),
+            "web_url": s.get("webUrl"),
+        }
+        for s in data.get("value", [])
+    ]
+
+
+@router.get("/instances/{instance_id}/libraries")
+async def list_sharepoint_libraries(
+    instance_id: int,
+    site_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "sharepoint":
+        raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
+    _require_connector_read(inst.tenant_id, current_user)
+
+    from app.connectors.graph.auth import acquire_graph_token_for_instance
+    from app.connectors.graph.client import GraphClient
+
+    token = await acquire_graph_token_for_instance(inst)
+    graph = GraphClient(token=token)
+    data = await graph.get_json(f"/sites/{site_id}/drives")
+    return [{"id": d.get("id"), "name": d.get("name"), "web_url": d.get("webUrl")} for d in data.get("value", [])]
+
+
+@router.get("/instances/{instance_id}/teams-channels")
+async def list_teams_channels(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "teams":
+        raise HTTPException(status_code=404, detail="Teams connector instance not found")
+    _require_connector_read(inst.tenant_id, current_user)
+
+    from app.connectors.graph.auth import acquire_graph_token_for_instance
+    from app.connectors.graph.client import GraphClient
+
+    token = await acquire_graph_token_for_instance(inst)
+    graph = GraphClient(token=token)
+    results: list[dict] = []
+    async for team in graph.paginate("/me/joinedTeams"):
+        team_id = str(team.get("id") or "")
+        if not team_id:
+            continue
+        channels_data = await graph.get_json(f"/teams/{team_id}/channels")
+        for channel in channels_data.get("value", []):
+            if channel.get("membershipType") != "standard":
+                continue
+            results.append(
+                {
+                    "team_id": team_id,
+                    "team_name": team.get("displayName"),
+                    "channel_id": channel.get("id"),
+                    "channel_name": channel.get("displayName"),
+                }
+            )
+    return results
+
+
+@router.get("/instances/{instance_id}/onenote-sections")
+async def list_onenote_sections(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst or inst.connector_id != "onenote":
+        raise HTTPException(status_code=404, detail="OneNote connector instance not found")
+    _require_connector_read(inst.tenant_id, current_user)
+
+    from app.connectors.graph.auth import acquire_graph_token_for_instance
+    from app.connectors.graph.client import GraphClient
+
+    token = await acquire_graph_token_for_instance(inst)
+    graph = GraphClient(token=token)
+    results: list[dict] = []
+    notebooks = await graph.get_json("/me/onenote/notebooks")
+    for notebook in notebooks.get("value", []):
+        notebook_id = str(notebook.get("id") or "")
+        if not notebook_id:
+            continue
+        sections = await graph.get_json(f"/me/onenote/notebooks/{notebook_id}/sections")
+        for section in sections.get("value", []):
+            results.append(
+                {
+                    "owner": "me",
+                    "notebook_id": notebook_id,
+                    "notebook_name": notebook.get("displayName"),
+                    "section_id": section.get("id"),
+                    "section_name": section.get("displayName"),
+                }
+            )
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -999,3 +1161,58 @@ async def jira_webhook(request: Request, background_tasks: BackgroundTasks, db: 
         "dispatched_to": len(matched),
         "automation_dispatched_to": len(matched_automations),
     }
+
+
+@webhook_router.post("/microsoft")
+async def microsoft_graph_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    validationToken: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Microsoft Graph change notifications (Teams v1)."""
+    settings = get_settings()
+    if validationToken:
+        from fastapi.responses import PlainTextResponse
+
+        return PlainTextResponse(content=validationToken, status_code=200)
+
+    if not settings.m365_teams_notifications_enabled:
+        return {"status": "ignored", "reason": "teams notifications disabled"}
+
+    body = await request.body()
+    payload = json.loads(body)
+    notifications = payload.get("value", [])
+    if not notifications:
+        return {"status": "ignored", "reason": "no notifications"}
+
+    dispatched = 0
+    for note in notifications:
+        client_state = str(note.get("clientState") or "")
+        if not client_state.startswith("ctxo:"):
+            continue
+        try:
+            instance_id = int(client_state.split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+        if not inst or inst.connector_id != "teams":
+            continue
+        resource_data = note.get("resourceData") or {}
+        event_payload = {
+            "teamId": resource_data.get("teamId"),
+            "channelId": resource_data.get("channelId"),
+            "messageId": resource_data.get("id"),
+        }
+        if settings.use_celery:
+            try:
+                from app.background.tasks.connector_sync import sync_connector_incremental
+
+                sync_connector_incremental.delay(instance_id, "teams_message", event_payload)
+            except Exception:
+                background_tasks.add_task(_run_webhook_sync, instance_id, "teams_message", event_payload)
+        else:
+            background_tasks.add_task(_run_webhook_sync, instance_id, "teams_message", event_payload)
+        dispatched += 1
+
+    return {"status": "accepted", "dispatched_to": dispatched}

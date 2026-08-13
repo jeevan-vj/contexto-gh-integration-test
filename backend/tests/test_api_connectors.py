@@ -250,3 +250,85 @@ class TestConnectorLogsAndStatus:
         assert response.status_code == 200
         data = response.json()
         assert "is_syncing" in data
+
+
+class TestM365SetupConfig:
+    @pytest.mark.asyncio
+    async def test_oauth_default_config_teams_is_delegated(self):
+        from app.api.connectors import _fetch_display_name_and_default_config
+
+        name, config = await _fetch_display_name_and_default_config("teams", "token", {})
+        assert name
+        assert config["auth_mode"] == "delegated"
+        assert config["teams_channels"] == []
+
+    @pytest.mark.asyncio
+    async def test_oauth_default_config_onenote_is_delegated(self):
+        from app.api.connectors import _fetch_display_name_and_default_config
+
+        name, config = await _fetch_display_name_and_default_config("onenote", "token", {})
+        assert name
+        assert config["auth_mode"] == "delegated"
+        assert config["onenote_sections"] == []
+
+    def test_patch_teams_channels_sets_auth_mode_delegated(
+        self, client: TestClient, auth_headers: dict, db_session: Session, test_tenant: Tenant
+    ):
+        enc = encrypt_auth_data({"access_token": "x", "token_type": "bearer", "refresh_token": "r"})
+        inst = ConnectorInstance(
+            tenant_id=test_tenant.id,
+            connector_id="teams",
+            display_name="Teams",
+            status="active",
+            auth_data_encrypted=enc,
+            config_json="{}",
+        )
+        db_session.add(inst)
+        db_session.commit()
+        db_session.refresh(inst)
+
+        channels = [{"team_id": "T1", "channel_id": "C1", "team_name": "Ops", "channel_name": "incidents"}]
+        response = client.patch(
+            f"/api/connectors/instances/{inst.id}",
+            headers=auth_headers,
+            json={"teams_channels": channels},
+        )
+        assert response.status_code == 200
+        cfg = response.json()["config"]
+        assert cfg["teams_channels"] == channels
+        assert cfg["auth_mode"] == "delegated"
+
+    def test_patch_onenote_sections_sets_auth_mode_delegated(
+        self, client: TestClient, auth_headers: dict, db_session: Session, test_tenant: Tenant
+    ):
+        enc = encrypt_auth_data({"access_token": "x", "token_type": "bearer", "refresh_token": "r"})
+        inst = ConnectorInstance(
+            tenant_id=test_tenant.id,
+            connector_id="onenote",
+            display_name="OneNote",
+            status="active",
+            auth_data_encrypted=enc,
+            config_json="{}",
+        )
+        db_session.add(inst)
+        db_session.commit()
+        db_session.refresh(inst)
+
+        sections = [
+            {
+                "owner": "me",
+                "notebook_id": "N1",
+                "section_id": "S1",
+                "notebook_name": "KB",
+                "section_name": "Incidents",
+            }
+        ]
+        response = client.patch(
+            f"/api/connectors/instances/{inst.id}",
+            headers=auth_headers,
+            json={"onenote_sections": sections},
+        )
+        assert response.status_code == 200
+        cfg = response.json()["config"]
+        assert cfg["onenote_sections"] == sections
+        assert cfg["auth_mode"] == "delegated"

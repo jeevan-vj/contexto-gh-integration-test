@@ -89,6 +89,14 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
       const sites = (c.sites as string[]) || [];
       return `${sites.length} ${sites.length === 1 ? "site" : "sites"}`;
     }
+    if (instance.connector_id === "teams") {
+      const channels = (c.teams_channels as unknown[]) || [];
+      return `${channels.length} ${channels.length === 1 ? "channel" : "channels"}`;
+    }
+    if (instance.connector_id === "onenote") {
+      const sections = (c.onenote_sections as unknown[]) || [];
+      return `${sections.length} ${sections.length === 1 ? "section" : "sections"}`;
+    }
     return "configured";
   })();
 

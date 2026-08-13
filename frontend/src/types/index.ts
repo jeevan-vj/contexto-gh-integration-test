@@ -27,6 +27,9 @@ export type Citation = {
     | "ado_work_item"
     | "ado_wiki"
     | "sharepoint_document"
+    | "sharepoint_page"
+    | "teams_thread"
+    | "onenote_page"
     | "resolved_incident"
     | "web_search";
   snippet: string;
@@ -170,6 +173,21 @@ export interface JiraProject {
   key: string;
   name: string;
   id: string;
+}
+
+export interface TeamsChannel {
+  team_id: string;
+  team_name: string;
+  channel_id: string;
+  channel_name: string;
+}
+
+export interface OneNoteSection {
+  owner: string;
+  notebook_id: string;
+  notebook_name: string;
+  section_id: string;
+  section_name: string;
 }
 
 export interface ConnectorInstance {

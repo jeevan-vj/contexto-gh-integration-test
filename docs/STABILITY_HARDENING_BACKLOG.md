@@ -128,7 +128,7 @@ flowchart LR
 ### STAB-005: Apply RBAC Parity To Ingestion And Connector Operations
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: RBAC, ingestion, connectors
 - Target files:
   - `backend/app/api/ingest.py`
@@ -194,7 +194,7 @@ flowchart LR
 ### STAB-008: Prevent Overlapping Connector Syncs And Classify Retries
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: Celery, connectors, background jobs
 - Target files:
   - `backend/app/api/connectors.py`
@@ -216,7 +216,7 @@ flowchart LR
 ### STAB-009: Introduce Alembic Migration Discipline
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: Database, CI, deploy safety
 - Target files:
   - `backend/app/models/db.py`

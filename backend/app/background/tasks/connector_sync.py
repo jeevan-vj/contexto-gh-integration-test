@@ -11,6 +11,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.connectors.sync_lock import (
+    PermanentSyncError,
+    SyncConflictError,
+    acquire_sync_lock,
+    classify_sync_exception,
+    complete_sync_log,
+    fail_sync_log,
+)
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal, SyncLog
@@ -18,28 +26,29 @@ from app.models.db import ConnectorInstance, SessionLocal, SyncLog
 logger = get_logger(__name__)
 
 
-def _run_sync_core(instance_id: int, repo: str | None = None) -> None:
-    """Core sync logic: load instance, run syncer, update SyncLog. Used by Celery task."""
+def _run_sync_core(instance_id: int, repo: str | None = None, sync_log_id: int | None = None) -> None:
+    """Core sync logic: load instance, run syncer, update SyncLog."""
     db = SessionLocal()
-    log = None
-    inst = None
+    lock = None
     try:
         inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
         if not inst or inst.status not in ("active", "error"):
             return
 
-        log = SyncLog(
-            connector_instance_id=inst.id,
-            sync_type="full" if not repo else "repo",
-            status="running",
-            status_message="Starting sync...",
-            started_at=datetime.now(UTC),
-        )
-        db.add(log)
-        db.commit()
-        db.refresh(log)
+        if sync_log_id is None:
+            try:
+                lock = acquire_sync_lock(
+                    db,
+                    instance_id=instance_id,
+                    sync_type="full" if not repo else "repo",
+                )
+                sync_log_id = lock.sync_log_id
+            except SyncConflictError:
+                logger.info("sync_skipped_already_running", instance_id=instance_id)
+                return
 
-        sync_log_id = log.id
+        sync_log_id = sync_log_id or lock.sync_log_id if lock else sync_log_id
+        assert sync_log_id is not None
         _last_progress_time = [0.0]
 
         def on_progress(message: str, items_so_far: int) -> None:
@@ -67,17 +76,13 @@ def _run_sync_core(instance_id: int, repo: str | None = None) -> None:
         else:
             result = asyncio.run(syncer.sync())
 
-        log = db.scalar(select(SyncLog).where(SyncLog.id == sync_log_id))
-        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-        if log and inst:
-            log.status = "completed" if not result.errors else "completed_with_errors"
-            log.items_synced = result.items_synced
-            log.status_message = f"Done — {result.items_synced} items indexed"
-            log.error_message = "; ".join(result.errors[:3]) if result.errors else None
-            log.completed_at = datetime.now(UTC)
-            inst.last_sync_at = datetime.now(UTC)
-            inst.error_message = log.error_message
-            db.commit()
+        complete_sync_log(
+            db,
+            sync_log_id=sync_log_id,
+            items_synced=result.items_synced,
+            errors=result.errors,
+            instance_id=instance_id,
+        )
 
         logger.info(
             "sync_completed",
@@ -88,22 +93,21 @@ def _run_sync_core(instance_id: int, repo: str | None = None) -> None:
         )
     except Exception as exc:
         logger.exception("sync_failed", instance_id=instance_id, repo=repo)
+        error_class = classify_sync_exception(exc)
+        permanent = error_class is PermanentSyncError
         try:
-            if log:
-                log = db.scalar(select(SyncLog).where(SyncLog.id == log.id))
-                if log:
-                    log.status = "failed"
-                    log.status_message = f"Failed: {str(exc)[:200]}"
-                    log.error_message = str(exc)[:500]
-                    log.completed_at = datetime.now(UTC)
-            if inst:
-                inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-                if inst:
-                    inst.status = "error"
-                    inst.error_message = str(exc)[:500]
-            db.commit()
+            if sync_log_id is not None:
+                fail_sync_log(
+                    db,
+                    sync_log_id=sync_log_id,
+                    instance_id=instance_id,
+                    error_message=str(exc),
+                    permanent=permanent,
+                )
         except Exception:
             pass
+        if permanent:
+            return
         raise
     finally:
         db.close()
@@ -172,46 +176,47 @@ def sync_connector_instance(self, instance_id: int, repo: str | None = None) -> 
     expires=3600,
 )
 def sync_connector_incremental(self, instance_id: int, event_type: str, payload: dict) -> dict:
-    """Incremental sync from webhook (Phase 5)."""
+    """Incremental sync from webhook."""
     db = SessionLocal()
-    log = None
+    sync_log_id: int | None = None
     try:
         inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
         if not inst or inst.status != "active":
             return {"status": "skipped", "reason": "instance not active"}
 
-        log = SyncLog(
-            connector_instance_id=inst.id,
-            sync_type="webhook",
-            status="running",
-            started_at=datetime.now(UTC),
-        )
-        db.add(log)
-        db.commit()
-        db.refresh(log)
+        lock = acquire_sync_lock(db, instance_id=instance_id, sync_type="webhook")
+        sync_log_id = lock.sync_log_id
 
         syncer = get_syncer(inst)
         result = asyncio.run(syncer.sync_incremental(event_type, payload))
 
-        log.status = "completed"
-        log.items_synced = result.items_synced
-        log.completed_at = datetime.now(UTC)
-        inst.last_sync_at = datetime.now(UTC)
-        db.commit()
+        complete_sync_log(
+            db,
+            sync_log_id=sync_log_id,
+            items_synced=result.items_synced,
+            errors=result.errors,
+            instance_id=instance_id,
+        )
 
         return {"status": "completed", "instance_id": instance_id, "items": result.items_synced}
+    except SyncConflictError:
+        return {"status": "skipped", "reason": "sync already running"}
     except Exception as exc:
         logger.exception("webhook_sync_failed", instance_id=instance_id, event_type=event_type)
+        error_class = classify_sync_exception(exc)
         try:
-            if log:
-                log = db.scalar(select(SyncLog).where(SyncLog.id == log.id))
-                if log:
-                    log.status = "failed"
-                    log.error_message = str(exc)[:500]
-                    log.completed_at = datetime.now(UTC)
-                    db.commit()
+            if sync_log_id is not None:
+                fail_sync_log(
+                    db,
+                    sync_log_id=sync_log_id,
+                    instance_id=instance_id,
+                    error_message=str(exc),
+                    permanent=error_class is PermanentSyncError,
+                )
         except Exception:
             pass
+        if error_class is PermanentSyncError:
+            return {"status": "failed", "reason": str(exc)}
         raise
     finally:
         db.close()

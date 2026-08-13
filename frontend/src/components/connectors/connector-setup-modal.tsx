@@ -7,7 +7,9 @@ import type {
   ConfluenceSpace,
   GitHubRepo,
   JiraProject,
+  OneNoteSection,
   SlackChannel,
+  TeamsChannel,
 } from "@/types";
 import {
   createConnectorInstance,
@@ -16,9 +18,17 @@ import {
   fetchSlackChannels,
   fetchConfluenceSpaces,
   fetchJiraProjects,
+  fetchTeamsChannels,
+  fetchOneNoteSections,
   updateConnectorInstance,
   triggerConnectorSync,
 } from "@/lib/api-client";
+import {
+  oneNoteSectionKey,
+  teamsChannelKey,
+  toOneNoteSectionsConfig,
+  toTeamsChannelsConfig,
+} from "@/lib/m365-connector-config";
 import { ConnectorIcon } from "./connector-icons";
 
 const CONNECTOR_LABELS: Record<string, { title: string; desc: string }> = {
@@ -33,6 +43,14 @@ const CONNECTOR_LABELS: Record<string, { title: string; desc: string }> = {
   sharepoint: {
     title: "Connect SharePoint",
     desc: "Sync SharePoint sites and document libraries",
+  },
+  teams: {
+    title: "Connect Microsoft Teams",
+    desc: "Sync channel threads into your knowledge base for incident memory",
+  },
+  onenote: {
+    title: "Connect OneNote",
+    desc: "Sync notebook sections into your knowledge base",
   },
 };
 
@@ -132,6 +150,32 @@ export function ConnectorSetupModal({
   if (connectorId === "sharepoint") {
     return (
       <SharePointSetupModal
+        connectorId={connectorId}
+        tenantId={tenantId}
+        projectId={projectId}
+        instance={instance}
+        labels={labels}
+        onClose={onClose}
+        onComplete={onComplete}
+      />
+    );
+  }
+  if (connectorId === "teams") {
+    return (
+      <TeamsSetupModal
+        connectorId={connectorId}
+        tenantId={tenantId}
+        projectId={projectId}
+        instance={instance}
+        labels={labels}
+        onClose={onClose}
+        onComplete={onComplete}
+      />
+    );
+  }
+  if (connectorId === "onenote") {
+    return (
+      <OneNoteSetupModal
         connectorId={connectorId}
         tenantId={tenantId}
         projectId={projectId}
@@ -1295,6 +1339,365 @@ function SharePointSetupModal({
           </button>
         </div>
       </div>
+    </BaseModalFrame>
+  );
+}
+
+function TeamsSetupModal({
+  connectorId,
+  tenantId,
+  projectId,
+  instance,
+  labels,
+  onClose,
+  onComplete,
+}: SetupModalProps & { labels: { title: string; desc: string } }) {
+  type Step = "connect" | "select_channels" | "done";
+  const [step, setStep] = useState<Step>(instance ? "select_channels" : "connect");
+  const [channels, setChannels] = useState<TeamsChannel[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(() => {
+    const existing = (instance?.config?.teams_channels as TeamsChannel[] | undefined) || [];
+    return existing.map(teamsChannelKey);
+  });
+  const [loading, setLoading] = useState(false);
+  const [channelsLoading, setChannelsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (instance && step === "select_channels") loadChannels();
+  }, [instance, step]);
+
+  async function loadChannels() {
+    if (!instance) return;
+    setChannelsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await fetchTeamsChannels(instance.id);
+      setChannels(data);
+    } catch {
+      setChannels([]);
+      setLoadError("Failed to load Teams channels. Reconnect or try again.");
+    } finally {
+      setChannelsLoading(false);
+    }
+  }
+
+  async function handleOAuth() {
+    setLoading(true);
+    try {
+      const { authorize_url } = await getConnectorOAuthUrl(connectorId, tenantId, projectId);
+      window.location.href = authorize_url;
+    } catch {
+      setLoading(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!instance) return;
+    setLoading(true);
+    try {
+      const selected = channels.filter((ch) => selectedKeys.includes(teamsChannelKey(ch)));
+      await updateConnectorInstance(instance.id, {
+        teams_channels: toTeamsChannelsConfig(selected),
+      });
+      await triggerConnectorSync(instance.id);
+      setStep("done");
+    } catch {
+      // stay on page
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const steps: Step[] = ["connect", "select_channels", "done"];
+  const stepIndex = steps.indexOf(step);
+
+  if (step === "done") {
+    return (
+      <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={3} currentStepIndex={2} onClose={onClose}>
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-600/20">
+            <Check size={24} className="text-green-400" />
+          </div>
+          <h3 className="text-base font-semibold">Connected!</h3>
+          <p className="text-sm text-sidebar-text-muted">
+            Syncing {selectedKeys.length} {selectedKeys.length === 1 ? "channel" : "channels"}.
+            You can track progress in the Connected tab.
+          </p>
+          <button
+            onClick={() => {
+              onComplete();
+              onClose();
+            }}
+            className="rounded-lg bg-accent px-6 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+          >
+            Done
+          </button>
+        </div>
+      </BaseModalFrame>
+    );
+  }
+
+  return (
+    <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={3} currentStepIndex={stepIndex} onClose={onClose}>
+      {step === "connect" && (
+        <div className="space-y-4">
+          <p className="text-sm text-sidebar-text-muted">
+            Authorize Contexto to read your joined Teams and standard channels. We&apos;ll redirect you to Microsoft for authentication.
+          </p>
+          <button
+            onClick={handleOAuth}
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+          >
+            {loading ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />}
+            Connect with Microsoft Teams
+          </button>
+        </div>
+      )}
+      {step === "select_channels" && (
+        <div className="space-y-4">
+          <p className="text-sm text-sidebar-text-muted">Select which Teams channels to sync:</p>
+          {channelsLoading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 size={20} className="animate-spin text-accent" />
+            </div>
+          ) : (
+            <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+              {channels.map((ch) => {
+                const key = teamsChannelKey(ch);
+                return (
+                  <label
+                    key={key}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border border-input-border p-3 transition-colors hover:border-accent/50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedKeys.includes(key)}
+                      onChange={() =>
+                        setSelectedKeys((prev) =>
+                          prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+                        )
+                      }
+                      className="h-4 w-4 rounded border-input-border accent-accent"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-sm font-medium">
+                        {ch.team_name} / {ch.channel_name}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+              {channels.length === 0 && (
+                <p className="py-4 text-center text-sm text-sidebar-text-muted">
+                  {loadError || "No standard Teams channels found."}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={onClose}
+              className="rounded-lg border border-input-border px-4 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={
+                loading ||
+                channelsLoading ||
+                channels.filter((ch) => selectedKeys.includes(teamsChannelKey(ch))).length === 0
+              }
+              className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            >
+              {loading && <Loader2 size={14} className="animate-spin" />}
+              Save &amp; Start Sync
+            </button>
+          </div>
+        </div>
+      )}
+    </BaseModalFrame>
+  );
+}
+
+function OneNoteSetupModal({
+  connectorId,
+  tenantId,
+  projectId,
+  instance,
+  labels,
+  onClose,
+  onComplete,
+}: SetupModalProps & { labels: { title: string; desc: string } }) {
+  type Step = "connect" | "select_sections" | "done";
+  const [step, setStep] = useState<Step>(instance ? "select_sections" : "connect");
+  const [sections, setSections] = useState<OneNoteSection[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(() => {
+    const existing = (instance?.config?.onenote_sections as OneNoteSection[] | undefined) || [];
+    return existing.map(oneNoteSectionKey);
+  });
+  const [loading, setLoading] = useState(false);
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (instance && step === "select_sections") loadSections();
+  }, [instance, step]);
+
+  async function loadSections() {
+    if (!instance) return;
+    setSectionsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await fetchOneNoteSections(instance.id);
+      setSections(data);
+    } catch {
+      setSections([]);
+      setLoadError("Failed to load OneNote sections. Reconnect or try again.");
+    } finally {
+      setSectionsLoading(false);
+    }
+  }
+
+  async function handleOAuth() {
+    setLoading(true);
+    try {
+      const { authorize_url } = await getConnectorOAuthUrl(connectorId, tenantId, projectId);
+      window.location.href = authorize_url;
+    } catch {
+      setLoading(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!instance) return;
+    setLoading(true);
+    try {
+      const selected = sections.filter((section) => selectedKeys.includes(oneNoteSectionKey(section)));
+      await updateConnectorInstance(instance.id, {
+        onenote_sections: toOneNoteSectionsConfig(selected),
+      });
+      await triggerConnectorSync(instance.id);
+      setStep("done");
+    } catch {
+      // stay on page
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const steps: Step[] = ["connect", "select_sections", "done"];
+  const stepIndex = steps.indexOf(step);
+
+  if (step === "done") {
+    return (
+      <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={3} currentStepIndex={2} onClose={onClose}>
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-600/20">
+            <Check size={24} className="text-green-400" />
+          </div>
+          <h3 className="text-base font-semibold">Connected!</h3>
+          <p className="text-sm text-sidebar-text-muted">
+            Syncing {selectedKeys.length} {selectedKeys.length === 1 ? "section" : "sections"}.
+            You can track progress in the Connected tab.
+          </p>
+          <button
+            onClick={() => {
+              onComplete();
+              onClose();
+            }}
+            className="rounded-lg bg-accent px-6 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+          >
+            Done
+          </button>
+        </div>
+      </BaseModalFrame>
+    );
+  }
+
+  return (
+    <BaseModalFrame connectorId={connectorId} labels={labels} stepCount={3} currentStepIndex={stepIndex} onClose={onClose}>
+      {step === "connect" && (
+        <div className="space-y-4">
+          <p className="text-sm text-sidebar-text-muted">
+            Authorize Contexto to read your OneNote notebooks. We&apos;ll redirect you to Microsoft for authentication.
+          </p>
+          <button
+            onClick={handleOAuth}
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+          >
+            {loading ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />}
+            Connect with OneNote
+          </button>
+        </div>
+      )}
+      {step === "select_sections" && (
+        <div className="space-y-4">
+          <p className="text-sm text-sidebar-text-muted">Select which OneNote sections to sync:</p>
+          {sectionsLoading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 size={20} className="animate-spin text-accent" />
+            </div>
+          ) : (
+            <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+              {sections.map((section) => {
+                const key = oneNoteSectionKey(section);
+                return (
+                  <label
+                    key={key}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border border-input-border p-3 transition-colors hover:border-accent/50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedKeys.includes(key)}
+                      onChange={() =>
+                        setSelectedKeys((prev) =>
+                          prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+                        )
+                      }
+                      className="h-4 w-4 rounded border-input-border accent-accent"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-sm font-medium">
+                        {section.notebook_name} / {section.section_name}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+              {sections.length === 0 && (
+                <p className="py-4 text-center text-sm text-sidebar-text-muted">
+                  {loadError || "No OneNote sections found."}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={onClose}
+              className="rounded-lg border border-input-border px-4 py-2 text-sm text-sidebar-text-muted hover:bg-sidebar-hover"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={
+                loading ||
+                sectionsLoading ||
+                sections.filter((section) => selectedKeys.includes(oneNoteSectionKey(section)))
+                  .length === 0
+              }
+              className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            >
+              {loading && <Loader2 size={14} className="animate-spin" />}
+              Save &amp; Start Sync
+            </button>
+          </div>
+        </div>
+      )}
     </BaseModalFrame>
   );
 }

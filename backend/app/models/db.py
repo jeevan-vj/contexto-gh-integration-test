@@ -56,6 +56,7 @@ class Tenant(Base):
     persona_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     index_embedding_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     index_embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    index_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     index_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -464,6 +465,8 @@ def _ensure_tenant_index_columns() -> None:
     if "index_updated_at" not in columns:
         datetime_type = "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME"
         statements.append(f"ALTER TABLE tenants ADD COLUMN index_updated_at {datetime_type}")
+    if "index_fingerprint" not in columns:
+        statements.append("ALTER TABLE tenants ADD COLUMN index_fingerprint VARCHAR(64)")
 
     if not statements:
         return

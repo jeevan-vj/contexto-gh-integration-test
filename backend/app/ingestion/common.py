@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from qdrant_client.http import models as qm
 
 from app.config import get_settings
+from app.indexing.fingerprint import update_tenant_index_metadata
+from app.indexing.versioned_upsert import upsert_chunks_versioned
 from app.ingestion.chunking import (
     chunk_text_recursive,
     chunk_text_sentence,
@@ -40,8 +42,43 @@ def upsert_chunks(
     source_url: str,
     chunks: list[dict],
     repo: str | None = None,
+    source_updated_at: datetime | None = None,
 ) -> int:
-    """Upsert chunks, replacing any existing chunks for this source (delete-before-upsert)."""
+    """Upsert chunks using versioned replacement (stable IDs + revision cleanup)."""
+    settings = get_settings()
+    if settings.indexing_use_legacy_delete_before:
+        return upsert_chunks_legacy_delete_before(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            source_type=source_type,
+            source_name=source_name,
+            source_url=source_url,
+            chunks=chunks,
+            repo=repo,
+        )
+    return upsert_chunks_versioned(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_type=source_type,
+        source_name=source_name,
+        source_url=source_url,
+        chunks=chunks,
+        repo=repo,
+        source_updated_at=source_updated_at,
+    )
+
+
+def upsert_chunks_legacy_delete_before(
+    *,
+    tenant_id: int,
+    project_id: int,
+    source_type: str,
+    source_name: str,
+    source_url: str,
+    chunks: list[dict],
+    repo: str | None = None,
+) -> int:
+    """Legacy delete-before-upsert path retained for rollback only."""
     delete_chunks_by_source(
         tenant_id=tenant_id,
         project_id=project_id,
@@ -80,6 +117,7 @@ def upsert_chunks(
     sparse_vectors = None
     if hybrid:
         from app.vectordb.sparse import embed_sparse
+
         sparse_vectors = embed_sparse(embed_texts)
 
     points: list[qm.PointStruct] = []
@@ -107,10 +145,7 @@ def upsert_chunks(
             payload["repo"] = repo
 
         if hybrid:
-            vector = {
-                "dense": dense_vectors[i],
-                "sparse": sparse_vectors[i],
-            }
+            vector = {"dense": dense_vectors[i], "sparse": sparse_vectors[i]}
         else:
             vector = dense_vectors[i]
 
@@ -118,39 +153,9 @@ def upsert_chunks(
 
     client = get_qdrant_client()
     client.upsert(collection_name=settings.qdrant_collection, points=points)
-
     _update_tenant_index_metadata(tenant_id, settings)
-
-    if settings.rag_kg_enabled and settings.use_celery:
-        try:
-            from app.background.tasks.kg import process_kg_extraction
-
-            process_kg_extraction.delay(
-                tenant_id=tenant_id,
-                project_id=project_id,
-                source_name=source_name,
-                source_type=source_type,
-            )
-        except Exception as e:
-            from app.logging import get_logger
-
-            get_logger(__name__).warning("kg_enqueue_failed", error=str(e))
-
     return len(points)
 
 
 def _update_tenant_index_metadata(tenant_id: int, settings) -> None:
-    """Record which embedding model last wrote this tenant's index (E2/J3)."""
-    from sqlalchemy import select
-
-    db = SessionLocal()
-    try:
-        tenant = db.scalar(select(Tenant).where(Tenant.id == tenant_id))
-        if tenant is None:
-            return
-        tenant.index_embedding_provider = settings.embedding_provider
-        tenant.index_embedding_model = _embedding_model_name(settings)
-        tenant.index_updated_at = datetime.now(UTC).replace(tzinfo=None)
-        db.commit()
-    finally:
-        db.close()
+    update_tenant_index_metadata(tenant_id, settings)

@@ -13,10 +13,12 @@ import type {
   GitHubRepo,
   JiraProject,
   ModelOption,
+  OneNoteSection,
   Project,
   SlackChannel,
   SyncLog,
   SyncStatus,
+  TeamsChannel,
   Verification,
 } from "@/types";
 
@@ -225,6 +227,8 @@ export async function updateConnectorInstance(
     projects?: string[];
     sites?: string[];
     libraries?: string[];
+    teams_channels?: Record<string, unknown>[];
+    onenote_sections?: Record<string, unknown>[];
     organization?: string;
     base_url?: string;
     enabled?: boolean;
@@ -314,6 +318,22 @@ export async function fetchJiraProjects(
 ): Promise<JiraProject[]> {
   return apiFetch<JiraProject[]>(
     `/api/connectors/instances/${instanceId}/projects`
+  );
+}
+
+export async function fetchTeamsChannels(
+  instanceId: number
+): Promise<TeamsChannel[]> {
+  return apiFetch<TeamsChannel[]>(
+    `/api/connectors/instances/${instanceId}/teams-channels`
+  );
+}
+
+export async function fetchOneNoteSections(
+  instanceId: number
+): Promise<OneNoteSection[]> {
+  return apiFetch<OneNoteSection[]>(
+    `/api/connectors/instances/${instanceId}/onenote-sections`
   );
 }
 

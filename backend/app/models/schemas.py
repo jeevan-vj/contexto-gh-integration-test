@@ -119,7 +119,8 @@ class Citation(BaseModel):
         "document", "video", "email", "resolved_chat", "source_code",
         "github_issue", "github_pr", "github_wiki", "github_discussion",
         "slack_message", "confluence_page", "jira_issue",
-        "ado_work_item", "ado_wiki", "sharepoint_document", "resolved_incident",
+        "ado_work_item", "ado_wiki", "sharepoint_document", "sharepoint_page",
+        "teams_thread", "onenote_page", "resolved_incident",
         "web_search",
     ]
     snippet: str
@@ -334,6 +335,8 @@ class ConnectorConfigUpdate(BaseModel):
     projects: list[str] | None = None
     sites: list[str] | None = None
     libraries: list[str] | None = None
+    teams_channels: list[dict] | None = None
+    onenote_sections: list[dict] | None = None
     organization: str | None = None
     base_url: str | None = None
     enabled: bool | None = None

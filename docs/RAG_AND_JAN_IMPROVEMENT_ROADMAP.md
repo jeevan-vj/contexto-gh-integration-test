@@ -252,6 +252,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-06 | Added Cursor slash command `bootstrap-backend` at `.cursor/commands/bootstrap-backend.md` to run backend bootstrap/start flows from chat with default/quick/auth-disabled modes. |
 | 2026-08-06 | A8 shipped: opt-in Tavily fallback after bounded weak-evidence retrieval, HTTPS-only normalized citations, provider degradation to KB-only synthesis, and additive SSE metadata. |
 | 2026-08-06 | A9 shipped: per-message Web search tools menu/chip, request passthrough and reset, pre-stream config/policy rejection, and one-pass KB plus web synthesis routing. |
+| 2026-08-13 | CI-IDX-1..3: SharePoint docs via canonical indexing; dual-write CocoIndex shadow pilot + strict mode; go/no-go harness/doc (staging GO still pending). |
 
 ---
 
@@ -314,3 +315,41 @@ Record trade-offs here so future work stays consistent.
 | ID | Item | Priority | Status | Owner | Acceptance criteria |
 |----|------|----------|--------|-------|---------------------|
 | IA1 | Jira-first incident automation (`jira` webhook events -> automation run -> human approval -> optional Jira write-back -> canonical incident memory) | P0 | ✅ `done` | | `POST /api/webhooks/jira` dispatches configured automations, approved runs can optionally post Jira comments, `resolved_incident` memory is persisted/retrievable, and GitHub automation behavior remains unchanged |
+
+---
+
+## 14. Microsoft 365 incremental sync
+
+| ID | Item | Priority | Status | Notes |
+|----|------|----------|--------|-------|
+| M365-0 | ADR/spec, connector RBAC, sync lock, Alembic baseline | P1 | ✅ `done` | ADR-0003, `docs/M365_INCREMENTAL_SYNC_SPEC.md`, STAB-005/008/009 foundations |
+| M365-1 | Vector correctness + gated CocoIndex pilot | P1 | ✅ `done` | `app/indexing/versioned_upsert.py`, `cocoindex_pilot.py`, E8–E10 |
+| M365-2 | Shared Microsoft Graph foundation | P1 | ✅ `done` | `app/connectors/graph/*`, discovery APIs |
+| M365-3 | SharePoint documents + modern pages | P1 | ✅ `done` | delta + `sharepoint_page`, per-instance auth |
+| M365-4 | Teams channel thread memory | P2 | ✅ `done` | `teams_thread`, polling + optional webhook incremental |
+| M365-5 | OneNote section polling | P2 | ✅ `done` | `onenote_page`, delegated OAuth |
+| M365-UI | Teams/OneNote setup pickers | P1 | ✅ `done` | OAuth → discovery checkboxes → PATCH `teams_channels` / `onenote_sections`; delegated `auth_mode` |
+| E8 | Index fingerprint on tenant | P1 | ✅ `done` | `tenants.index_fingerprint` + Alembic `0001` |
+| E9 | Versioned vector replacement | P1 | ✅ `done` | stable point IDs + `source_revision` cleanup |
+| E10 | Connector-aware canonical indexing | P1 | ✅ `done` | `CanonicalSourceRecord` + CocoIndex pilot gate |
+| CI-IDX-1 | Harden versioned path (SharePoint docs → canonical, `source_updated_at`, delete failure logs, legacy flag) | P1 | ✅ `done` | SharePoint docs via `index_canonical_record`; `INDEXING_USE_LEGACY_DELETE_BEFORE` wired |
+| CI-IDX-2 | Real dual-write shadow pilot | P1 | ✅ `done` | `COCOINDEX_PILOT_COLLECTION` + `COCOINDEX_PILOT_STRICT`; parameterized `upsert_chunks_versioned` |
+| CI-IDX-3 | Staging go/no-go harness | P1 | ✅ `done` | [`docs/indexing/COCOINDEX_PILOT_GONOGO.md`](indexing/COCOINDEX_PILOT_GONOGO.md); `scripts/run_cocoindex_pilot_eval.py` — staging sign-off still pending |
+
+**2026-08-06 implementation notes**
+
+- Per-instance Graph credentials with env fallback; project-scoped auth (no Microsoft item ACL trim in v1).
+- Cursor/delta advances only after successful scope indexing; duplicate sync returns HTTP 409.
+- CocoIndex remains opt-in via `COCOINDEX_PILOT_ENABLED`; versioned upsert is default production path until pilot gates pass in staging benchmarks.
+
+**2026-08-12 implementation notes**
+
+- Teams/OneNote connector setup UI wired to discovery APIs; SharePoint textarea setup unchanged.
+- OAuth default + PATCH of M365 scopes set `auth_mode: delegated` so Graph `/me` discovery works.
+
+**2026-08-13 implementation notes (CI-IDX harden)**
+
+- Replaced CocoIndex import stub with dual-write shadow pilot; production write always uses versioned upsert.
+- SharePoint drive documents extract text then index via `CanonicalSourceRecord` (preserves Graph `source_updated_at`).
+- Go/no-go gates documented; contract mode green in CI; live staging GO still required before enablement.
+

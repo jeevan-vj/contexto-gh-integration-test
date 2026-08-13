@@ -86,13 +86,18 @@ def _extract_dense_vector_size(collection_info, hybrid: bool) -> int | None:
     return None
 
 
-def ensure_collection(vector_size: int | None = None) -> int:
+def ensure_collection(
+    vector_size: int | None = None,
+    *,
+    collection_name: str | None = None,
+) -> int:
     """Ensure Qdrant collection exists with correct vector dimension.
-    
+
     Returns the vector dimension used.
     Raises EmbeddingDimensionMismatchError if existing collection has wrong dimension.
     """
     settings = get_settings()
+    target_collection = collection_name or settings.qdrant_collection
     client = get_qdrant_client()
 
     if vector_size is None:
@@ -100,7 +105,7 @@ def ensure_collection(vector_size: int | None = None) -> int:
 
     logger.info(
         "ensure_collection_start",
-        collection=settings.qdrant_collection,
+        collection=target_collection,
         expected_vector_size=vector_size,
         embedding_provider=settings.embedding_provider,
     )
@@ -109,13 +114,13 @@ def ensure_collection(vector_size: int | None = None) -> int:
 
     hybrid = settings.rag_hybrid_search_enabled
 
-    if settings.qdrant_collection in collections:
-        collection_info = client.get_collection(settings.qdrant_collection)
+    if target_collection in collections:
+        collection_info = client.get_collection(target_collection)
         existing_size = _extract_dense_vector_size(collection_info, hybrid)
 
         if existing_size and existing_size != vector_size:
             raise EmbeddingDimensionMismatchError(
-                f"Collection '{settings.qdrant_collection}' has vector size {existing_size}, "
+                f"Collection '{target_collection}' has vector size {existing_size}, "
                 f"but embedding model requires {vector_size}. "
                 f"Delete the collection or switch to a compatible embedding model."
             )
@@ -128,36 +133,36 @@ def ensure_collection(vector_size: int | None = None) -> int:
             )
             if not has_named_dense or not has_sparse:
                 raise EmbeddingDimensionMismatchError(
-                    f"Hybrid search is enabled but collection '{settings.qdrant_collection}' "
+                    f"Hybrid search is enabled but collection '{target_collection}' "
                     f"lacks named 'dense'/'sparse' vectors. "
                     f"Run 'python scripts/migrate_hybrid.py' to migrate, then restart."
                 )
 
         logger.info(
             "collection_exists_validated",
-            collection=settings.qdrant_collection,
+            collection=target_collection,
             vector_size=existing_size,
             hybrid=hybrid,
         )
     else:
         if hybrid:
             client.create_collection(
-                collection_name=settings.qdrant_collection,
+                collection_name=target_collection,
                 vectors_config={
                     "dense": qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
                 },
                 sparse_vectors_config={
-                    "sparse": qm.SparseVectorParams(modifier=qm.Modifier.IDF),
+                    "sparse": qm.SparseVectorParams(modifier=qm.modifier.IDF),
                 },
             )
         else:
             client.create_collection(
-                collection_name=settings.qdrant_collection,
+                collection_name=target_collection,
                 vectors_config=qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
             )
         logger.info(
             "collection_created",
-            collection=settings.qdrant_collection,
+            collection=target_collection,
             vector_size=vector_size,
             hybrid=hybrid,
         )
@@ -168,7 +173,7 @@ def ensure_collection(vector_size: int | None = None) -> int:
             if field_name == "created_at":
                 schema_type = qm.PayloadSchemaType.INTEGER
             client.create_payload_index(
-                collection_name=settings.qdrant_collection,
+                collection_name=target_collection,
                 field_name=field_name,
                 field_schema=schema_type,
             )

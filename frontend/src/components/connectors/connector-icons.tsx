@@ -17,6 +17,8 @@ const iconMap: Record<string, React.ReactNode> = {
   confluence: <BookOpen size={24} />,
   azure_devops: <Layout size={24} />,
   sharepoint: <Building2 size={24} />,
+  teams: <MessageSquare size={24} />,
+  onenote: <BookOpen size={24} />,
   notion: <FileText size={24} />,
   google_drive: <HardDrive size={24} />,
 };
@@ -28,6 +30,8 @@ const colorMap: Record<string, string> = {
   confluence: "bg-blue-500",
   azure_devops: "bg-sky-700",
   sharepoint: "bg-teal-700",
+  teams: "bg-indigo-700",
+  onenote: "bg-purple-700",
   notion: "bg-gray-700",
   google_drive: "bg-green-600",
 };

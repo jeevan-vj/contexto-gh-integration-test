@@ -41,6 +41,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+index = [
+  "cocoindex>=1.0.11",
+]
 rerank = [
   "cohere>=5.0.0",
   "flashrank>=0.2.0",

@@ -332,7 +332,17 @@ GITHUB_CLIENT_SECRET=xxx              # From GitHub OAuth App
 GITHUB_WEBHOOK_SECRET=xxx             # Random hex string for webhook HMAC verification
 CONNECTOR_ENCRYPTION_KEY=xxx          # Fernet key for encrypting OAuth tokens at rest
 GITHUB_OAUTH_REDIRECT_URI=http://localhost:8000/api/connectors/oauth/callback
+CONNECTOR_OAUTH_REDIRECT_URI=http://localhost:8000/api/connectors/oauth/callback
 FRONTEND_BASE_URL=http://localhost:3000
+
+# Microsoft 365 / Graph (SharePoint app creds + Teams/OneNote OAuth share client id/secret)
+# Full operator checklist: docs/M365_INCREMENTAL_SYNC_SPEC.md
+SHAREPOINT_TENANT_ID=
+SHAREPOINT_CLIENT_ID=
+SHAREPOINT_CLIENT_SECRET=
+# M365_TEAMS_ENABLED=true
+# M365_ONENOTE_ENABLED=true
+# M365_TEAMS_NOTIFICATIONS_ENABLED=false
 
 # Frontend
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
@@ -356,6 +366,11 @@ pytest --cov=app tests/
 ```bash
 cd backend
 python scripts/e2e_test.py
+
+# Org scenario (multi-source ShopMax incident → NL Q&A + gap probes)
+# See data/shopmax-org-scenario/ and docs/eval/ORG_SCENARIO_GAPS.md
+python scripts/e2e_org_scenario.py --out ../docs/eval/org-scenario-last-run.json
+python scripts/e2e_org_scenario.py --skip-ingest --fast --tenant-id <id> --project-id <id>
 ```
 
 ## Common Tasks

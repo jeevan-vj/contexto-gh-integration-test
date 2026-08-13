@@ -99,10 +99,20 @@ class Settings(BaseSettings):
     azure_devops_client_id: str = ""
     azure_devops_client_secret: str = ""
 
-    # SharePoint Connector (Microsoft Graph app credentials)
+    # SharePoint / Microsoft Graph (deployment fallback credentials)
     sharepoint_tenant_id: str = ""
     sharepoint_client_id: str = ""
     sharepoint_client_secret: str = ""
+
+    # Microsoft 365 program feature flags
+    m365_sharepoint_pages_enabled: bool = True
+    m365_teams_enabled: bool = True
+    m365_teams_notifications_enabled: bool = False
+    m365_onenote_enabled: bool = True
+    cocoindex_pilot_enabled: bool = False
+    cocoindex_pilot_collection: str = "knowledge_chunks_cocoindex_pilot"
+    cocoindex_pilot_strict: bool = False
+    indexing_use_legacy_delete_before: bool = False
 
     # Celery / Redis (connector sync)
     celery_broker_url: str = "redis://localhost:6379/0"
