@@ -419,3 +419,48 @@ Corrected to `qm.Modifier.IDF` (same as `scripts/migrate_hybrid.py`).
 ### Date
 
 2026-08-13
+
+## Issue
+
+Document path traversal and zip slip on local storage / source-code ingest
+
+### Symptoms
+
+- `GET /api/documents/{tenant}/{project}/{filename}` could resolve `..` / URL-encoded parent segments outside the tenant/project upload root.
+- `POST /api/ingest/source-code` used `ZipFile.extractall` without validating member paths (absolute / `../` zip slip).
+- Upload filenames with `..` could escape the project storage directory on save.
+
+### Root Cause
+
+Local storage joined user-controlled paths without resolve + `is_relative_to` containment. Zip extract trusted archive member names.
+
+### Investigation
+
+- STAB-006 backlog acceptance criteria; confirmed naive join and `extractall` in `local.py` / `ingest.py`.
+
+### Solution
+
+- Added `app/storage/path_safety.py` (`sanitize_storage_relative_path`, `resolve_under_root`, `safe_extractall`).
+- Wired containment into `LocalStorage`, document serve (`400` on unsafe paths), and source-code zip ingest.
+
+### Verification
+
+- `pytest tests/test_documents.py tests/test_api_ingest.py::TestIngestSourceCodeZipSlip tests/test_api_ingest.py::TestIngestDocumentPathTraversal -v`
+
+### Prevention
+
+- Keep all user-controlled storage paths going through `resolve_under_root`.
+- Never call `ZipFile.extractall` without `safe_extractall` (or equivalent member checks).
+
+### Related Files
+
+- `backend/app/storage/path_safety.py`
+- `backend/app/storage/local.py`
+- `backend/app/api/documents.py`
+- `backend/app/api/ingest.py`
+- `backend/tests/test_documents.py`
+- `backend/tests/test_api_ingest.py`
+
+### Date
+
+2026-08-13

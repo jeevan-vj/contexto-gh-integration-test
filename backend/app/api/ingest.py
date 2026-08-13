@@ -31,6 +31,7 @@ from app.models.schemas import (
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
 from app.storage import get_storage_provider
+from app.storage.path_safety import UnsafePathError, safe_extractall
 
 
 def _require_ingest_role(tenant_id: int, current_user: dict) -> None:
@@ -112,6 +113,11 @@ def ingest_documents(
         logger.info("ingestion_completed", job_id=job.id, source_type="document", chunk_count=chunk_count)
     except ContextoError:
         raise
+    except UnsafePathError as exc:
+        job.status = "failed"
+        logger.warning("ingestion_unsafe_path", job_id=job.id, error=str(exc))
+        db.commit()
+        raise HTTPException(status_code=400, detail="Unsafe document path") from exc
     except Exception as exc:
         job.status = "failed"
         logger.exception("ingestion_failed", job_id=job.id, source_type="document")
@@ -226,7 +232,7 @@ def ingest_source_code(
     extract_dir = Path(tempfile.mkdtemp())
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            zf.extractall(extract_dir)
+            safe_extractall(zf, extract_dir)
 
         # If zip has a single top-level directory, use that as the root
         top_items = list(extract_dir.iterdir())
@@ -250,6 +256,11 @@ def ingest_source_code(
         job.status = "failed"
         db.commit()
         raise HTTPException(status_code=400, detail="Invalid zip archive") from exc
+    except UnsafePathError as exc:
+        job.status = "failed"
+        logger.warning("ingestion_zip_slip_rejected", job_id=job.id, error=str(exc))
+        db.commit()
+        raise HTTPException(status_code=400, detail="Unsafe zip member path") from exc
     except Exception as exc:
         job.status = "failed"
         logger.exception("ingestion_failed", job_id=job.id, source_type="source_code")

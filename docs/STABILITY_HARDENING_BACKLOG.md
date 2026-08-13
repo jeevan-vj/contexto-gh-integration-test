@@ -150,11 +150,12 @@ flowchart LR
 ### STAB-006: Block Document Path Traversal And Zip Slip
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: Ingestion, document serving, storage
 - Target files:
   - `backend/app/api/documents.py`
   - `backend/app/storage/local.py`
+  - `backend/app/storage/path_safety.py`
   - `backend/app/api/ingest.py`
   - `backend/tests/test_documents.py`
   - `backend/tests/test_api_ingest.py`
@@ -372,7 +373,27 @@ flowchart LR
   - `HANDOFF.md`
 - Follow-up risks:
   - Existing member-minted keys remain valid until revoked by a curator/admin.
-  - Next hardening candidates: STAB-006 (path traversal / zip slip), STAB-007 (liveness/readiness).
+  - Next hardening candidates: STAB-007 (liveness/readiness), STAB-010 (frontend route protection).
+
+### 2026-08-13: STAB-006
+
+- Status: `done`
+- Summary:
+  - Added `app/storage/path_safety.py` with `sanitize_storage_relative_path`, `resolve_under_root`, and `safe_extractall`.
+  - `LocalStorage` resolves all save/get/delete paths under `{base}/{tenant_id}/{project_id}` and rejects absolute / `..` paths.
+  - Document serve returns `400` on unsafe paths (including URL-decoded `%2e%2e` forms).
+  - Source-code zip ingest validates members before extract; absolute and parent paths return `400`.
+- Tests added:
+  - `backend/tests/test_documents.py`
+  - Zip-slip + upload-filename traversal cases in `backend/tests/test_api_ingest.py`
+- Verification commands:
+  - `pytest tests/test_documents.py tests/test_api_ingest.py::TestIngestSourceCodeZipSlip tests/test_api_ingest.py::TestIngestDocumentPathTraversal -v`
+- Docs updated:
+  - `docs/STABILITY_HARDENING_BACKLOG.md`
+  - `docs/engineering/issues.md`
+  - `HANDOFF.md`
+- Follow-up risks:
+  - Next hardening candidates: STAB-007 (liveness/readiness), STAB-010 (frontend route protection).
 
 ### 2026-07-15
 

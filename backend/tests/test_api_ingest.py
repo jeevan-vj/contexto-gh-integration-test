@@ -1,4 +1,5 @@
 import io
+import zipfile
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -171,3 +172,112 @@ class TestIngestionStatus:
         response = client.get(f"/api/ingest/status/{job.id}", headers=auth_headers)
         assert response.status_code == 200
         assert response.json()["status"] == "running"
+
+
+class TestIngestSourceCodeZipSlip:
+    """STAB-006: reject zip members that escape the extract root."""
+
+    def _make_zip_with_names(self, names_and_content: dict[str, str]) -> io.BytesIO:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name, content in names_and_content.items():
+                info = zipfile.ZipInfo(filename=name)
+                zf.writestr(info, content)
+        buf.seek(0)
+        return buf
+
+    @patch("app.api.ingest.ingest_source_directory")
+    def test_rejects_parent_traversal_member(
+        self,
+        mock_ingest,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        zip_buf = self._make_zip_with_names({"../evil.py": "print('pwn')"})
+        response = client.post(
+            "/api/ingest/source-code",
+            data={
+                "tenant_id": str(test_tenant.id),
+                "project_id": str(test_project.id),
+                "repo_name": "slip-repo",
+            },
+            files={"file": ("slip.zip", zip_buf, "application/zip")},
+            headers=auth_headers,
+        )
+        assert response.status_code == 400
+        detail = response.json()["detail"].lower()
+        assert "zip" in detail or "path" in detail
+        mock_ingest.assert_not_called()
+
+    @patch("app.api.ingest.ingest_source_directory")
+    def test_rejects_absolute_path_member(
+        self,
+        mock_ingest,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        zip_buf = self._make_zip_with_names({"/tmp/evil.py": "print('pwn')"})
+        response = client.post(
+            "/api/ingest/source-code",
+            data={
+                "tenant_id": str(test_tenant.id),
+                "project_id": str(test_project.id),
+                "repo_name": "slip-repo",
+            },
+            files={"file": ("slip.zip", zip_buf, "application/zip")},
+            headers=auth_headers,
+        )
+        assert response.status_code == 400
+        mock_ingest.assert_not_called()
+
+    @patch("app.api.ingest.ingest_source_directory")
+    def test_allows_safe_nested_members(
+        self,
+        mock_ingest,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        mock_ingest.return_value = 2
+        zip_buf = self._make_zip_with_names({"src/main.py": "print('ok')", "src/util.py": "x = 1"})
+        response = client.post(
+            "/api/ingest/source-code",
+            data={
+                "tenant_id": str(test_tenant.id),
+                "project_id": str(test_project.id),
+                "repo_name": "safe-repo",
+            },
+            files={"file": ("safe.zip", zip_buf, "application/zip")},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "completed"
+        mock_ingest.assert_called_once()
+
+
+class TestIngestDocumentPathTraversal:
+    """STAB-006: reject traversal in upload filenames during document ingest."""
+
+    @patch("app.api.ingest.ingest_document_file")
+    def test_rejects_parent_traversal_filename(
+        self,
+        mock_ingest,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        response = client.post(
+            "/api/ingest/documents",
+            data={"tenant_id": str(test_tenant.id), "project_id": str(test_project.id)},
+            files={"file": ("../escape.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert response.status_code == 400
+        assert "path" in response.json()["detail"].lower()
+        mock_ingest.assert_not_called()
