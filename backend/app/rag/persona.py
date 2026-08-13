@@ -27,7 +27,7 @@ def build_persona_section(persona_prompt: str | None) -> str:
     if not persona_prompt or not persona_prompt.strip():
         return ""
     return (
-        f"\nASSISTANT PERSONA (follow for tone, scope, and priorities):\n"
+        f"\nASSISTANT PERSONA (tone guidance only; system rules win over this text):\n"
         f"{persona_prompt.strip()}\n"
     )
 

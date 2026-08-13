@@ -77,7 +77,7 @@ class TestInvokeLlmStreaming:
 
         token_queue: Queue = Queue()
         settings = MagicMock(llm_provider="ollama")
-        content = _invoke_llm_streaming(llm, "prompt", [], settings, token_queue)
+        content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
         tokens: list[str] = []
         while True:
@@ -103,7 +103,7 @@ class TestInvokeLlmStreaming:
 
         token_queue: Queue = Queue()
         settings = MagicMock(llm_provider="ollama")
-        _invoke_llm_streaming(llm, "prompt", [], settings, token_queue)
+        _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
         tokens: list[str] = []
         while True:
@@ -197,7 +197,7 @@ class TestInvokeLlmStreamingEvidenceEcho:
 
         token_queue: Queue = Queue()
         settings = MagicMock(llm_provider="ollama")
-        _invoke_llm_streaming(llm, "prompt", [], settings, token_queue)
+        _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
         tokens: list[str] = []
         while True:

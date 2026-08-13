@@ -464,3 +464,50 @@ Local storage joined user-controlled paths without resolve + `is_relative_to` co
 ### Date
 
 2026-08-13
+
+## Issue
+
+Synthesis mashed trusted policy with untrusted corpus in one prompt (prompt-injection risk)
+
+### Symptoms
+
+- User question, KB evidence, attachments, history, and system instructions were a single string / HumanMessage.
+- Only `web_search` evidence was labeled untrusted; KB chunks and attachments were elevated as trusted “VALID EVIDENCE”.
+- No regression tests for direct/indirect injection placement.
+
+### Root Cause
+
+Prompt construction optimized for grounding/format, not instruction hierarchy. Soft “ignore web_search commands” text cannot compensate for role collapse.
+
+### Investigation
+
+- Audited `gatekeeper.py`, `guardrails.py`, and `synthesis.py` prompt builders / invoke paths.
+- Confirmed adjacent defenses (tenant filters, citation ID whitelist, PII redaction) do not block instruction hijack.
+
+### Solution
+
+- Split synthesis into `SystemMessage` (trusted policy) + `HumanMessage` (question / history / evidence / attachments / persona).
+- Generalized untrusted-data rules to all evidence, attachments, and conversation history; mark every evidence item `untrusted: true`.
+- Rewrote attachment handling so files are untrusted context data, not policy override.
+- Added `backend/tests/test_prompt_injection_guards.py` (roadmap P7).
+
+### Verification
+
+- `pytest tests/test_prompt_injection_guards.py tests/test_synthesis_persona.py tests/test_synthesis_streaming.py tests/test_persona.py -v` → 28 passed.
+
+### Prevention
+
+- Do not mash trusted policy into HumanMessage content.
+- Keep planner/grade/verify/query-expansion SystemMessage splits as a follow-up slice.
+- Gatekeeper denylist / output instruction-leak scrub remain out of this slice.
+
+### Related Files
+
+- `backend/app/agents/synthesis.py`
+- `backend/app/rag/persona.py`
+- `backend/tests/test_prompt_injection_guards.py`
+- `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md` (P7)
+
+### Date
+
+2026-08-13

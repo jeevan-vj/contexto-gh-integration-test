@@ -165,6 +165,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | P4 | **GitHub Actions CI** (pytest + vitest + e2e) | P1 | ✅ `done` | | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
 | P5 | **OIDC / SSO** | P3 | ✅ `done` | | [`docs/OIDC_SSO.md`](./OIDC_SSO.md); `/api/auth/oidc/*` + login SSO button |
 | P6 | **RBAC** (curator/admin) | P3 | ✅ `done` | | `user_tenants.role`; ingest=curator+; admin APIs; `PATCH .../members/{id}/role` |
+| P7 | **Prompt-injection hygiene (synthesis)** | P1 | ✅ `done` | | SystemMessage vs HumanMessage split; all evidence/attachments/history marked untrusted; tests in `test_prompt_injection_guards.py`; notes in [`docs/engineering/issues.md`](./engineering/issues.md) |
 
 ---
 
@@ -258,6 +259,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-13 | CI-IDX-1..3: SharePoint docs via canonical indexing; dual-write CocoIndex shadow pilot + strict mode; go/no-go harness/doc (staging GO still pending). |
 | 2026-08-13 | STAB-004: API key create/list/revoke require curator/admin; project_id tenant ownership validated; revoke endpoint; project-scoped keys cannot widen via headers (`deps_chat_auth.resolve_tenant_project`). |
 | 2026-08-13 | STAB-006: path containment for local document storage/serve + zip-slip rejection on source-code ingest (`app/storage/path_safety.py`). |
+| 2026-08-13 | P7 prompt-injection hygiene: synthesis `SystemMessage`/`HumanMessage` split; all evidence/attachments/history untrusted; `test_prompt_injection_guards.py`. |
 
 ---
 
