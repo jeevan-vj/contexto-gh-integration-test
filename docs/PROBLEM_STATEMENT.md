@@ -20,6 +20,24 @@ It connects to tools teams already use, remembers resolved customer/project issu
 
 Contexto must **integrate with systems of record**, not replace them.
 
+### End-state outcome (do not drift)
+
+When a production issue hits a customer/project, an engineer asks Contexto and immediately gets similar past incidents and resolutions, relevant evidence, grounded action guidance, and citations — without rebuilding context from scratch.
+
+### Value loop
+
+1. Ingest/sync from systems of record  
+2. Remember in tenant/project-scoped indexes  
+3. Retrieve similar historical evidence  
+4. Synthesize cited, grounded guidance  
+5. Expose via chat UI, API, CLI, and MCP (callable memory infrastructure — not UI-only)
+
+### Product spine
+
+Retrieval quality, ingestion/sync fidelity, tenant/project isolation, and citation-backed grounding are the product. The LLM reasons over that memory; it is not the product. “Agentic” means constrained orchestration (Gatekeeper → Retrieve → Synthesis), not free-form multi-agent autonomy.
+
+Agent operating copy and anti-drift checks: [`AGENTS.md`](../AGENTS.md), [`.cursor/rules/project-goal-guardrails.mdc`](../.cursor/rules/project-goal-guardrails.mdc), [`docs/architecture/ADR-0001-contexto-system-boundary.md`](architecture/ADR-0001-contexto-system-boundary.md).
+
 ## Product Boundary (What Contexto Is And Is Not)
 
 ### Contexto is responsible for
@@ -67,3 +85,7 @@ Instead of manually searching old tickets and docs, the team asks Contexto. Cont
 - Increased reuse of prior resolutions across time.
 - Fewer unsupported answers due to citation-backed responses.
 - Clear tenant-safe audit trail for every recommendation.
+
+## Living decision (2026-08-13)
+
+Anti-drift narrative (end-state outcome, value loop, product spine, constrained agent graph, anti-drift checks) was made explicit in this file, `AGENTS.md`, and `.cursor/rules/project-goal-guardrails.mdc` so agents and architects do not reinterpret Contexto as a chatbot/workflow suite. Boundary ADRs remain ADR-0001 / ADR-0002.

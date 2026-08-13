@@ -6,6 +6,8 @@ Contexto is a multi-tenant support memory and incident reasoning layer. It helps
 
 Contexto integrates with existing tools and systems of record instead of replacing them.
 
+**Before proposing features or architecture changes:** read [End Goal (North Star) — Do Not Drift](#end-goal-north-star--do-not-drift) and enforce [`.cursor/rules/project-goal-guardrails.mdc`](.cursor/rules/project-goal-guardrails.mdc).
+
 ## Agent Rituals (Start Here)
 
 Use these command docs to keep sessions consistent and low-friction:
@@ -33,6 +35,44 @@ The highest-value problem to solve is repeated production issues across customer
 3. **Enforces multi-tenant isolation** — each organization's data is walled off, with project-level organization
 4. **Applies security guardrails** — PII redaction, tenant boundary enforcement, JWT auth, and document access validation
 
+## End Goal (North Star) — Do Not Drift
+
+**End goal:** when a production issue hits a customer/project, an engineer asks Contexto and immediately gets similar past incidents + resolutions, relevant evidence (tickets/docs/code/chat), grounded triage/RCA/fix-plan/incident-command guidance, and citations — without rebuilding context from scratch.
+
+**Value loop (product spine):**
+1. **Ingest/sync** from systems of record (docs, tickets, code, chat artifacts)
+2. **Remember** resolved issues in tenant/project-scoped indexes
+3. **Retrieve** similar historical evidence for a new question/incident
+4. **Synthesize** cited, grounded guidance (not unsupported invention)
+5. **Expose** that memory via chat UI, OpenAI-compatible API, CLI, and MCP — Contexto is callable memory infrastructure, not only a UI
+
+**What the product is (and is not):**
+- Contexto **is** a multi-tenant support memory + incident reasoning layer.
+- Contexto **is not** a chatbot product, ticket tracker, wiki, team messenger, or Cursor competitor.
+- The **LLM is not the product**. Retrieval quality, tenant/project isolation, stable ingestion identity, and citation-backed grounding are the product. The model is a reasoning engine over that memory.
+- **Agentic** here means a **constrained LangGraph orchestration** (`Gatekeeper → Clarify | Retrieve → Synthesis`), not free-form multi-agent autonomy. Prefer deterministic control flow with LLM nodes over unbounded agent swarms.
+
+**Prioritize work that advances the end goal:**
+- Recall of prior customer/project issues and resolutions
+- Ingestion/sync fidelity from authoritative tools (stable `source_name`, dedup, reconciliation)
+- Grounded outputs: triage, root cause, fix plan, incident commander
+- Tenant/project isolation, access control, citation quality
+- Integration/trigger paths so teams use Contexto from tools they already have
+
+**Out of scope by default** (decline or defer unless an ADR explicitly expands boundary):
+- Generic ticket/workflow manager replacing Jira/ADO
+- Generic chat platform replacing Slack/Teams
+- Docs/wiki authoring replacing Confluence/SharePoint
+- Source-code editing competing with Cursor
+- Broad PM suite unrelated to incident memory and resolution recall
+- Chasing reference-app feature-count parity (Onyx/Jan inform direction; see ADR-0002)
+
+**Anti-drift checks before proposing or shipping a feature:**
+1. Does it improve memory, retrieval, grounded incident guidance, isolation, or SoR integration?
+2. Does it replace a system of record instead of integrating with it? → stop.
+3. Does it treat “more agents / more chat UI / more workflow” as progress without better recall or citations? → stop.
+4. Would removing citations/tenant filters still “work”? → that design is wrong.
+
 ## Product Boundary (Guardrail)
 
 Contexto should not evolve into a replacement for tools that already do their core jobs well.
@@ -44,7 +84,9 @@ Contexto should not evolve into a replacement for tools that already do their co
 - Cursor remains the implementation/coding execution surface.
 - Contexto remains the cross-source memory, retrieval, and incident reasoning layer.
 
-The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB articles, KT sessions, and source code via natural language — getting grounded answers with source citations instead of manual document hunting.
+Formal ADRs: [`docs/architecture/ADR-0001-contexto-system-boundary.md`](docs/architecture/ADR-0001-contexto-system-boundary.md), [`docs/architecture/ADR-0002-reference-app-deviations.md`](docs/architecture/ADR-0002-reference-app-deviations.md). Cursor agents also enforce [`.cursor/rules/project-goal-guardrails.mdc`](.cursor/rules/project-goal-guardrails.mdc).
+
+The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB articles, KT sessions, and source code via natural language — getting grounded answers with source citations instead of manual document hunting. Demo proof: [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md).
 
 > Full problem statement: [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md)
 
@@ -202,6 +244,8 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 
 ## Agent Graph (LangGraph)
 
+Constrained orchestration (not free-form multi-agent). Same memory path; modes (triage / root_cause / fix_plan / incident commander) change the synthesis contract, not the product boundary.
+
 ```
 START → Gatekeeper → [needs_clarification?]
                           │
@@ -218,9 +262,11 @@ START → Gatekeeper → [needs_clarification?]
 
 ### Nodes
 1. **Gatekeeper**: Validates query, checks if clarification needed
-2. **Retrieve**: Vector search in Qdrant for relevant chunks
-3. **Synthesis**: Generates answer with citations from retrieved context
+2. **Retrieve**: Tenant/project-scoped vector search in Qdrant for relevant chunks (the memory hit)
+3. **Synthesis**: Generates grounded answer with citations + confidence from retrieved context
 4. **Clarify**: Returns clarification request to user
+
+**Invariant:** synthesis must remain citation-first and evidence-bound. Do not add unbounded tool-calling agent loops that bypass retrieval grounding or tenant filters.
 
 ### Synthesis streaming (important for local/Ollama models)
 
