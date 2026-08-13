@@ -152,7 +152,7 @@ def ensure_collection(
                     "dense": qm.VectorParams(size=vector_size, distance=qm.Distance.COSINE),
                 },
                 sparse_vectors_config={
-                    "sparse": qm.SparseVectorParams(modifier=qm.modifier.IDF),
+                    "sparse": qm.SparseVectorParams(modifier=qm.Modifier.IDF),
                 },
             )
         else:

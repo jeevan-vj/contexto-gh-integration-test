@@ -8,11 +8,11 @@ Set in `.env`:
 RAG_PROFILE=staging   # or production | default
 ```
 
-| Profile | Hybrid | Rerank | KG | Contextual (C2) | Grade loop (A2) |
-|---------|--------|--------|-----|-----------------|-----------------|
-| `default` | env only | env only | env only | env only | env only |
-| `staging` | on | on | on | on | on |
-| `production` | on | on | off | on | off |
+| Profile | Hybrid | Rerank | KG | Contextual (C2) | Grade loop (A2) | Diversity (R7) | Recency (R8) |
+|---------|--------|--------|-----|-----------------|-----------------|----------------|--------------|
+| `default` | env only | env only | env only | env only | env only | env only | env only |
+| `staging` | on | on | on | on | on | on | on |
+| `production` | on | on | off | on | off | on | on |
 
 Profile overrides apply after env load via `get_settings()` → `apply_rag_profile()`.
 
@@ -32,6 +32,13 @@ From [`backend/app/config.py`](../backend/app/config.py) defaults — tune using
 | `rag_chunk_size` / `rag_chunk_overlap` | 900 / 150 | Unified ingest chunking (C1) |
 | `rag_contextual_retrieval_enabled` | false | Prepend doc/section context to embed text (C2); raw text in citations |
 | `rag_grade_evidence_enabled` | false | Bounded re-retrieve after weak rerank scores (A2); see [`AGENT_MODES.md`](./AGENT_MODES.md) |
+| `rag_diversity_caps_enabled` | false | Cap chunks per `source_name` / `source_type` after rerank (R7) |
+| `rag_diversity_max_per_source_name` | 2 | Max chunks from one source document/thread |
+| `rag_diversity_max_per_source_type` | 4 | Max chunks from one source type (e.g. Slack) |
+| `rag_recency_decay_enabled` | false | Source-type half-life score decay after retrieve (R8) |
+| `rag_recency_half_lives_json` | `""` | Optional JSON overrides, e.g. `{"slack_message":7}` |
+
+Recency half-life defaults (days): Slack/Teams/resolved chat+incident = 30; GitHub/Jira tickets = 90; documents/code/wiki/SharePoint/etc. = 0 (no decay). See [`CEREBRAS_KB_ALIGNMENT.md`](./CEREBRAS_KB_ALIGNMENT.md) and [`backend/app/agents/ranking.py`](../backend/app/agents/ranking.py).
 
 ## Golden eval (R4)
 

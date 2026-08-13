@@ -2,17 +2,21 @@
 
 Current branch: `main`
 
-Current milestone: STAB-004 API key hardening shipped; value-prop demo still ready
+Current milestone: R7/R8 ranking controls shipped (diversity + recency)
 
-Completion percentage: Demo ready locally; stability P1 STAB-004 done; CocoIndex staging GO still open
+Completion percentage: Demo ready; STAB-004 done; R7/R8 done; CocoIndex staging GO still open
 
 ---
 
 ## Completed (this slice)
 
-- **STAB-004 (2026-08-13):** API key create/list/revoke require curator/admin; `project_id` must belong to tenant; `DELETE /api/tenants/{id}/api-keys/{key_id}` revokes (`is_active=false`); project-scoped keys cannot widen via `X-Contexto-Project-Id` / body project mismatch (`resolve_tenant_project` → 403).
-- **Value-prop proof (prior):** ShopMax Org Scenario seeded; see [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md).
-- **CI-IDX-1..3 (prior):** CocoIndex harden — code complete; staging GO pending.
+- **R7/R8 (2026-08-13):** Source diversity caps + source-type-aware recency decay.
+  - Pure helpers in [`backend/app/agents/ranking.py`](backend/app/agents/ranking.py)
+  - Recency after incident boost in `retrieval_node`
+  - Diversity at end of `rerank_node` (even when reranker off)
+  - Staging/production profiles enable both flags
+- **STAB-004 (prior):** API key RBAC / revoke / project validation
+- **Value-prop proof (prior):** [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md)
 
 ---
 
@@ -20,21 +24,22 @@ Completion percentage: Demo ready locally; stability P1 STAB-004 done; CocoIndex
 
 **Passed**
 
-- `pytest tests/test_api_keys.py tests/test_openai_compat.py tests/test_api_chat_api_key.py -v` (19 passed)
+- `pytest tests/test_ranking_controls.py tests/test_rag_profile.py tests/test_agents.py -v`
+- `pytest tests/test_hybrid_search.py -v` — 1 pre-existing fail unrelated (`qm.modifier` AttributeError on Qdrant client); ranking-related cases passed
 
 **Not run**
 
 - Full backend suite
-- Staging CocoIndex `--mode staging` GO
-- Live Microsoft sandbox sync
+- Live golden eval with `RAG_PROFILE=staging`
+- Staging CocoIndex GO
 
 ---
 
 ## Important decisions
 
-- API key management uses the same minimum role as ingest (`INGEST_MINIMUM_ROLE` = curator), not admin-only.
-- Project-scoped API keys: conflicting project header is a hard 403 (not silent clamp).
-- ADR-0003 amended (prior): CocoIndex pilot remains dual-write shadow until signed GO.
+- Diversity caps apply to the **final shortlist** (post-rerank), not the candidate pool.
+- Recency uses half-life by `source_type`; documents/code/wiki = 0 (no decay). Missing timestamps skip decay.
+- Cerebras KB patterns: [`docs/CEREBRAS_KB_ALIGNMENT.md`](docs/CEREBRAS_KB_ALIGNMENT.md)
 
 ---
 
@@ -42,20 +47,21 @@ Completion percentage: Demo ready locally; stability P1 STAB-004 done; CocoIndex
 
 1. **STAB-006** (P1): document path traversal + zip slip containment.
 2. Or **STAB-007** (P1): real liveness/readiness checks.
-3. Operator: CocoIndex staging GO per [`docs/indexing/COCOINDEX_PILOT_GONOGO.md`](docs/indexing/COCOINDEX_PILOT_GONOGO.md) — keep production pilot off.
-4. Existing member-minted API keys remain valid until a curator/admin revokes them.
+3. Operator: CocoIndex staging GO; optional golden eval with ranking flags on.
+4. Cerebras follow-ups: Slack canonical threads, hybrid consistency across MCP/tools.
 
 ---
 
 ## Key files
 
-- `backend/app/api/api_keys.py`
-- `backend/app/api/deps_chat_auth.py`
-- `backend/app/api/chat.py`
-- `backend/tests/test_api_keys.py`
-- `backend/tests/test_openai_compat.py`
-- `backend/tests/test_api_chat_api_key.py`
-- `docs/STABILITY_HARDENING_BACKLOG.md`
+- `backend/app/agents/ranking.py`
+- `backend/app/agents/retrieval.py`
+- `backend/app/agents/rerank.py`
+- `backend/app/config.py`
+- `backend/app/rag/profile.py`
+- `backend/tests/test_ranking_controls.py`
+- `docs/RAG_TUNING.md`
+- `docs/CEREBRAS_KB_ALIGNMENT.md`
 
 ---
 

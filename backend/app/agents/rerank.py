@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
+from app.agents.ranking import apply_diversity_caps
 from app.agents.state import AgentState
 from app.config import Settings, get_settings
 from app.logging import get_logger
 
 
 logger = get_logger(__name__)
+
+
+def _apply_diversity(state: AgentState, settings: Settings) -> AgentState:
+    """Apply source diversity caps to the current shortlist (even if reranker off)."""
+    chunks = state.get("retrieved_chunks", [])
+    # Strict `is True` so MagicMock settings in tests do not auto-enable.
+    enabled = getattr(settings, "rag_diversity_caps_enabled", False) is True
+    if not enabled or not chunks:
+        state["diversity_caps_used"] = False
+        return state
+
+    capped = apply_diversity_caps(
+        chunks,
+        max_per_name=int(getattr(settings, "rag_diversity_max_per_source_name", 2) or 2),
+        max_per_type=int(getattr(settings, "rag_diversity_max_per_source_type", 4) or 4),
+        enabled=True,
+    )
+    state["retrieved_chunks"] = capped
+    state["insufficient_evidence"] = len(capped) == 0
+    state["diversity_caps_used"] = True
+    logger.info(
+        "diversity_caps_applied",
+        input_count=len(chunks),
+        output_count=len(capped),
+        max_per_name=settings.rag_diversity_max_per_source_name,
+        max_per_type=settings.rag_diversity_max_per_source_type,
+    )
+    return state
 
 
 def _rerank_cohere(query: str, chunks: list[dict], top_k: int, settings: Settings) -> list[dict]:
@@ -98,12 +127,12 @@ def rerank_node(state: AgentState) -> AgentState:
 
     if not settings.rag_reranker_enabled:
         state["rerank_used"] = False
-        return state
+        return _apply_diversity(state, settings)
 
     chunks = state.get("retrieved_chunks", [])
     if not chunks:
         state["rerank_used"] = False
-        return state
+        return _apply_diversity(state, settings)
 
     pre_rerank_top = chunks[0]["score"] if chunks else None
     try:
@@ -125,7 +154,7 @@ def rerank_node(state: AgentState) -> AgentState:
         )
         state["rerank_used"] = False
         state["rerank_degraded"] = True
-        return state
+        return _apply_diversity(state, settings)
 
     state["retrieved_chunks"] = reranked
     state["insufficient_evidence"] = len(reranked) == 0
@@ -140,4 +169,4 @@ def rerank_node(state: AgentState) -> AgentState:
         pre_rerank_top_score=pre_rerank_top,
         post_rerank_top_score=post_rerank_top,
     )
-    return state
+    return _apply_diversity(state, settings)

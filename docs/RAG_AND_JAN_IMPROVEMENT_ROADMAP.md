@@ -6,6 +6,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 
 - [Jan](https://github.com/janhq/jan) — local chat, OpenAI-compat server, MCP client patterns
 - [Contexto vs Onyx gap analysis](./CONTEXTO_VS_ONYX_GAP_ANALYSIS.md) — enterprise RAG benchmark
+- [Cerebras KB alignment](./CEREBRAS_KB_ALIGNMENT.md) — [How we built our knowledge base](https://www.cerebras.ai/blog/how-we-built-our-knowledge-base) (retrieval/freshness patterns; not product parity)
 - Completed work: Jan-inspired chat resilience + `/v1/chat/completions` (see git history / prior plan)
 
 **Legend**
@@ -113,6 +114,8 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | R4 | **Golden-set eval harness** | P0 | ✅ `done` | | [`golden_eval_cases.json`](../backend/data/golden_eval_cases.json), `run_golden_eval.py` |
 | R5 | **Tune `rag_score_threshold` / top_k** | P1 | ✅ `done` | | Baselines in [`RAG_TUNING.md`](./RAG_TUNING.md) |
 | R6 | **Production feature-flag profile** | P1 | ✅ `done` | | `RAG_PROFILE=production` in `app/rag/profile.py` |
+| R7 | **Source diversity caps** | P1 | ✅ `done` | | `apply_diversity_caps` in [`ranking.py`](../backend/app/agents/ranking.py); end of `rerank_node`; staging/production on |
+| R8 | **Source-type recency decay** | P1 | ✅ `done` | | `apply_recency_decay` after incident boost in `retrieval_node`; half-lives JSON override |
 
 ---
 
@@ -300,6 +303,9 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-06 | Added workflow activation layer (`HANDOFF.md`, ADR/issue scaffolds, slash-command ritual set, smoke-first verify path) | Reduced repeated planning overhead and made session continuity/repo memory explicit for new agents |
 | 2026-08-06 | Tavily is a single-pass fallback after graded KB retrieval is exhausted; strict policy mode never routes externally | Preserves tenant KB priority, bounded graph execution, policy-only grounding, and synthesis-owned final answers |
 | 2026-08-06 | Explicit per-message web search runs after the first KB pass and fails closed when unavailable | Preserves combined tenant-KB grounding while making the user's current-data intent deterministic, bounded, and visible |
+| 2026-08-06 | Cerebras KB blog used as retrieval-pattern reference (hybrid/RRF/rerank/threads/recency) | Informs ranking + conversational memory; does not change product boundary (ADR-0001) |
+| 2026-08-13 | Documented Cerebras alignment in [`CEREBRAS_KB_ALIGNMENT.md`](./CEREBRAS_KB_ALIGNMENT.md) | Durable concept map: follow core hybrid stack; close Slack-thread + recency/diversity gaps; reject directory/plugin/parity chase |
+| 2026-08-13 | R7/R8: diversity caps + source-type recency decay | Caps after rerank; decay after retrieve boost; docs/runbooks half-life 0; staging/production profiles enable both |
 
 ---
 

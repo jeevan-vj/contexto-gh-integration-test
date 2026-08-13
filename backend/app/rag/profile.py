@@ -15,6 +15,8 @@ RAG_PROFILES: dict[str, dict[str, bool | int | float]] = {
         "rag_planner_enabled": True,
         "rag_agent_tools_enabled": True,
         "rag_verify_enabled": True,
+        "rag_diversity_caps_enabled": True,
+        "rag_recency_decay_enabled": True,
     },
     "production": {
         "rag_hybrid_search_enabled": True,
@@ -23,6 +25,8 @@ RAG_PROFILES: dict[str, dict[str, bool | int | float]] = {
         "rag_contextual_retrieval_enabled": True,
         "rag_grade_evidence_enabled": False,
         "mcp_require_api_key": True,
+        "rag_diversity_caps_enabled": True,
+        "rag_recency_decay_enabled": True,
     },
 }
 

@@ -220,6 +220,14 @@ class Settings(BaseSettings):
     rag_rerank_top_k: int = 8
     rag_rerank_candidate_multiplier: int = 3
 
+    # Ranking controls (R7/R8) — post-retrieve diversity + source-type recency
+    rag_diversity_caps_enabled: bool = False
+    rag_diversity_max_per_source_name: int = 2
+    rag_diversity_max_per_source_type: int = 4
+    rag_recency_decay_enabled: bool = False
+    # JSON object of source_type -> half-life days; merged onto defaults in ranking.py
+    rag_recency_half_lives_json: str = ""
+
     @computed_field
     @property
     def backend_cors_origins(self) -> list[str]:

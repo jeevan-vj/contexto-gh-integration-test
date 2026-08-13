@@ -43,6 +43,8 @@ class PipelineMetrics:
     rerank_provider: str | None = None
     pre_rerank_top_score: float | None = None
     post_rerank_top_score: float | None = None
+    recency_decay_used: bool = False
+    diversity_caps_used: bool = False
 
     # Error tracking
     error_node: str | None = None
@@ -77,6 +79,8 @@ class PipelineMetrics:
             hybrid_search_used=self.hybrid_search_used,
             rerank_used=self.rerank_used,
             rerank_provider=self.rerank_provider,
+            recency_decay_used=self.recency_decay_used,
+            diversity_caps_used=self.diversity_caps_used,
         )
 
 
@@ -99,6 +103,8 @@ def extract_metrics(result: dict) -> PipelineMetrics:
 
     m.hybrid_search_used = result.get("hybrid_search_used", False)
     m.rerank_used = result.get("rerank_used", False)
+    m.recency_decay_used = result.get("recency_decay_used", False)
+    m.diversity_caps_used = result.get("diversity_caps_used", False)
     m.error_node = result.get("error_node")
 
     return m

@@ -1,4 +1,5 @@
 from app.agents.modes import get_mode_capabilities
+from app.agents.ranking import apply_recency_decay, parse_half_lives_json
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.llm import get_embeddings
@@ -232,6 +233,16 @@ def retrieval_node(state: AgentState) -> AgentState:
         final_chunks = _filter_policy_chunks(final_chunks)
     final_chunks = _boost_resolved_incident_chunks(final_chunks, retrieval_query)
 
+    # Strict `is True` so MagicMock settings in tests do not auto-enable.
+    recency_enabled = getattr(settings, "rag_recency_decay_enabled", False) is True
+    if recency_enabled:
+        final_chunks = apply_recency_decay(
+            final_chunks,
+            half_lives=parse_half_lives_json(getattr(settings, "rag_recency_half_lives_json", "") or ""),
+            enabled=True,
+        )
+    state["recency_decay_used"] = recency_enabled and len(final_chunks) > 0
+
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0
     state["hybrid_search_used"] = hybrid
@@ -246,5 +257,6 @@ def retrieval_node(state: AgentState) -> AgentState:
         rewritten_query_used=retrieval_query != original_query,
         expansion_used=expansion_used,
         hybrid=hybrid,
+        recency_decay_used=state["recency_decay_used"],
     )
     return state

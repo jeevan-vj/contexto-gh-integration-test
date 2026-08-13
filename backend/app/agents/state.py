@@ -24,6 +24,8 @@ class AgentState(TypedDict, total=False):
     hybrid_search_used: bool
     rerank_used: bool
     rerank_degraded: bool
+    recency_decay_used: bool
+    diversity_caps_used: bool
     retrieve_pass: int
     evidence_weak: bool
     force_query_expansion: bool

@@ -10,9 +10,9 @@ Date
 
 ## Context
 
-Contexto uses reference applications (notably Onyx and Jan) to benchmark gaps and identify improvements. Repeated planning sessions often re-run full comparisons from scratch instead of building from a stable set of accepted deviations.
+Contexto uses reference applications (notably Onyx and Jan) and selected architecture write-ups (notably Cerebras Knowledge) to benchmark gaps and identify improvements. Repeated planning sessions often re-run full comparisons from scratch instead of building from a stable set of accepted deviations.
 
-The repository has `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md` and roadmap entries, but no ADR that separates accepted vs rejected deviations.
+The repository has `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`, `docs/CEREBRAS_KB_ALIGNMENT.md`, and roadmap entries; this ADR separates accepted vs rejected deviations.
 
 ## Problem
 
@@ -32,12 +32,14 @@ Accepted direction from current analysis:
 - Keep synthesis as final grounded answer step with citation-first behavior.
 - Keep tenant/project isolation as non-negotiable invariant across all integrations.
 - Keep connector design focused on reliable ingestion and reconciliation rather than broad UI automation first.
+- From Cerebras: adopt hybrid dense+sparse + RRF/IDF, rerank, thread-canonical conversational memory, and source-aware ranking controls when they improve incident recall — documented in `docs/CEREBRAS_KB_ALIGNMENT.md`.
 
 Rejected parity goals for now:
 
 - Chasing full connector count parity with Onyx.
 - Expanding into full chat/workflow/ticket product surfaces.
 - Introducing broad speculative architecture shifts without backlog priority and tests.
+- Copying Cerebras employee-directory / open-plugin / Postgres-only vector choices; those conflict with multi-tenant Qdrant + bounded LangGraph.
 
 ## Alternatives Considered
 
@@ -67,6 +69,7 @@ Disadvantages
 ## Related Files
 
 - `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`
+- `docs/CEREBRAS_KB_ALIGNMENT.md`
 - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
 - `docs/STABILITY_HARDENING_BACKLOG.md`
 - `AGENTS.md`
@@ -81,4 +84,6 @@ Issues
 
 Documentation
 - `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`
+- `docs/CEREBRAS_KB_ALIGNMENT.md`
 - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
+- [Cerebras — How we built our knowledge base](https://www.cerebras.ai/blog/how-we-built-our-knowledge-base)

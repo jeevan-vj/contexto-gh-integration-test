@@ -381,3 +381,41 @@ Synthesis injects retrieved chunks as `json.dumps(evidence)` in the prompt. Smal
 ### Date
 
 2026-08-13
+
+---
+
+## Issue
+
+Hybrid collection create failed: `qm.modifier` AttributeError
+
+### Symptoms
+
+- `TestCollectionHybridSetup::test_creates_hybrid_collection_when_enabled` failed with:
+  `AttributeError: module 'qdrant_client.http.models.models' has no attribute 'modifier'. Did you mean: 'Modifier'?`
+- Hybrid collection creation path would crash at runtime the same way.
+
+### Root Cause
+
+Typo in `collections.py`: `qm.modifier.IDF` (lowercase) instead of enum `qm.Modifier.IDF`.
+
+### Solution
+
+Corrected to `qm.Modifier.IDF` (same as `scripts/migrate_hybrid.py`).
+
+### Verification
+
+- `pytest tests/test_hybrid_search.py -v` — all passed
+
+### Prevention
+
+- Prefer importing `Modifier` explicitly (`from qdrant_client.http.models import Modifier`) if this recurs.
+- Keep hybrid collection create covered by unit tests.
+
+### Related Files
+
+- `backend/app/vectordb/collections.py`
+- `backend/tests/test_hybrid_search.py`
+
+### Date
+
+2026-08-13
