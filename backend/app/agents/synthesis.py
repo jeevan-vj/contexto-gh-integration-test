@@ -19,6 +19,9 @@ INSUFFICIENT_EVIDENCE_RESPONSE = (
     "Please try rephrasing your question or contact support for further assistance."
 )
 
+CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
+StreamFormat = str  # pending | text | json | delimited
+
 
 class SynthesisOutput(BaseModel):
     answer: str
@@ -53,10 +56,61 @@ def _truncate_history(history_text: str, budget_chars: int) -> str:
     return history_text[:budget_chars] + "\n... [history truncated]"
 
 
+_EVIDENCE_HEADING_RE = re.compile(
+    r"(?:^|\n)\s*(?:\*\*|__|`|#+\s*)?(?:Evidence|EVIDENCE)\s*:?(?:\*\*|__|`)?\s*:?\s*(?:\n+\s*)?\[",
+    re.IGNORECASE,
+)
+_EVIDENCE_OBJECT_KEYS = frozenset({"id", "source_name", "snippet", "source_type", "source_url"})
+
+
+def _looks_like_evidence_json(candidate: str) -> bool:
+    """True when text is (or starts) an evidence chunk array from the synthesis prompt."""
+    stripped = candidate.strip()
+    if not stripped.startswith("["):
+        return False
+    if '"source_name"' in stripped and ('"snippet"' in stripped or '"id"' in stripped):
+        return True
+    try:
+        data = json.loads(stripped)
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(data, list) or not data:
+        return False
+    first = data[0]
+    if not isinstance(first, dict):
+        return False
+    return len(set(first.keys()) & _EVIDENCE_OBJECT_KEYS) >= 2
+
+
+def _strip_echoed_evidence_suffix(text: str) -> str:
+    """Drop model-echoed EVIDENCE JSON / delimiter tails from user-facing answer text."""
+    if not text:
+        return text
+
+    if CITATIONS_JSON_DELIMITER in text:
+        text = text.split(CITATIONS_JSON_DELIMITER, 1)[0].rstrip()
+
+    match = _EVIDENCE_HEADING_RE.search(text)
+    if match:
+        # Heading matched through the opening '[' — cut before the heading.
+        return text[: match.start()].rstrip()
+
+    # Trailing raw JSON array without an Evidence heading (common with small local models).
+    idx = text.rfind("\n[")
+    if idx != -1 and _looks_like_evidence_json(text[idx + 1 :]):
+        return text[:idx].rstrip()
+    if text.lstrip().startswith("[") and _looks_like_evidence_json(text):
+        return ""
+
+    return text
+
+
 def _clean_answer_text(text: str) -> str:
     """Remove internal/meta lines when model drifts from expected JSON answer style."""
     if not text:
         return ""
+
+    text = _strip_echoed_evidence_suffix(text)
 
     blocked_prefixes = [
         "citation ids:",
@@ -531,6 +585,7 @@ INSTRUCTIONS:
 - If the question is ambiguous or could mean multiple things, set "clarification_question" to a smart follow-up question that helps narrow it down
 - You can BOTH answer what you know AND ask for clarification in the same response
 - Never mention internal fields like has_sufficient_evidence, citation_ids, or JSON instructions in the user-facing answer text
+- Never paste, reprint, or echo the raw EVIDENCE JSON block (or an "Evidence:" section) into the answer text
 
 ANSWER FORMATTING:
 - Use bullet points (•) when listing multiple items
@@ -557,10 +612,6 @@ OUTPUT FORMAT - Return ONLY this JSON object, nothing else:
 Note: Set "clarification_question" to a helpful follow-up question string when the query is ambiguous, or null when no clarification is needed. You can still provide a partial answer in "answer" alongside the clarification."""
 
 
-CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
-StreamFormat = str  # pending | text | json | delimited
-
-
 def _detect_synthesis_stream_format(accumulated: str) -> StreamFormat:
     """Classify partial LLM output so we don't stream JSON metadata to the client."""
     if CITATIONS_JSON_DELIMITER in accumulated:
@@ -580,15 +631,20 @@ def _detect_synthesis_stream_format(accumulated: str) -> StreamFormat:
     return "text"
 
 
-def _streamable_synthesis_delta(full: str, streamed_len: int, stream_format: StreamFormat) -> str:
+def _user_visible_stream_prefix(full: str, stream_format: StreamFormat) -> str:
+    """Return the prefix of streamed model output that is safe to show in the UI."""
     if stream_format in ("pending", "json"):
         return ""
-
     if stream_format == "delimited":
-        end = full.index(CITATIONS_JSON_DELIMITER)
-        return full[streamed_len:end]
+        return full[: full.index(CITATIONS_JSON_DELIMITER)]
+    return _strip_echoed_evidence_suffix(full)
 
-    return full[streamed_len:]
+
+def _streamable_synthesis_delta(full: str, streamed_len: int, stream_format: StreamFormat) -> str:
+    visible = _user_visible_stream_prefix(full, stream_format)
+    if streamed_len >= len(visible):
+        return ""
+    return visible[streamed_len:]
 
 
 def _extract_answer_from_json_response(content: str) -> str:
@@ -631,7 +687,8 @@ Note: Set "clarification_question" to a helpful follow-up question string when t
 2. Then output exactly this line on its own: {CITATIONS_JSON_DELIMITER}
 3. Then output a single line of JSON: {{"citation_ids": ["chunk-id-1", "chunk-id-2"], "confidence": 0.9}}
 
-Do NOT output the delimiter or JSON before your answer. The answer text will be streamed to the user first.""",
+Do NOT output the delimiter or JSON before your answer. The answer text will be streamed to the user first.
+Do NOT include an "Evidence:" section or raw evidence JSON arrays in the answer text.""",
     )
 
 
@@ -697,13 +754,8 @@ def _invoke_llm_streaming(llm, prompt: str, attachments: list[dict], settings, t
             answer = _extract_answer_from_json_response(full)
             if answer:
                 token_queue.put(answer)
-        elif stream_format == "delimited":
-            end = full.index(CITATIONS_JSON_DELIMITER)
-            trailing = full[streamed_len:end]
-            if trailing:
-                token_queue.put(trailing)
-        elif stream_format == "text":
-            trailing = full[streamed_len:]
+        else:
+            trailing = _streamable_synthesis_delta(full, streamed_len, stream_format)
             if trailing:
                 token_queue.put(trailing)
 

@@ -1,7 +1,208 @@
 {
-  "started_at": "2026-08-12T22:58:49.596062+00:00",
+  "started_at": "2026-08-13T01:28:35.349116+00:00",
   "scenario": "shopmax-org-inc-8841",
-  "ingest": [],
+  "ingest": [
+    {
+      "path": "data/shopmax-org-scenario/knowledge/checkout-incident-runbook.md",
+      "status": 200,
+      "body": {
+        "job_id": 95,
+        "status": "completed",
+        "source_name": "checkout-incident-runbook.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/tickets/SHOP-2201-resolved-pool-exhaustion.md",
+      "status": 200,
+      "body": {
+        "job_id": 96,
+        "status": "completed",
+        "source_name": "SHOP-2201-resolved-pool-exhaustion.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/tickets/SHOP-8841-payment-timeouts.md",
+      "status": 200,
+      "body": {
+        "job_id": 97,
+        "status": "completed",
+        "source_name": "SHOP-8841-payment-timeouts.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/github/issue-912-pool-exhausted.md",
+      "status": 200,
+      "body": {
+        "job_id": 98,
+        "status": "completed",
+        "source_name": "issue-912-pool-exhausted.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/github/pr-905-pool-fix.md",
+      "status": 200,
+      "body": {
+        "job_id": 99,
+        "status": "completed",
+        "source_name": "pr-905-pool-fix.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/pipelines/checkout-deploy-4412-failed.md",
+      "status": 200,
+      "body": {
+        "job_id": 100,
+        "status": "completed",
+        "source_name": "checkout-deploy-4412-failed.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/chat/slack-incidents-shop-8841.md",
+      "status": 200,
+      "body": {
+        "job_id": 101,
+        "status": "completed",
+        "source_name": "slack-incidents-shop-8841.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/chat/teams-war-room-shop-8841.md",
+      "status": 200,
+      "body": {
+        "job_id": 102,
+        "status": "completed",
+        "source_name": "teams-war-room-shop-8841.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/customer-portal-known-issues.md",
+      "status": 200,
+      "body": {
+        "job_id": 103,
+        "status": "completed",
+        "source_name": "customer-portal-known-issues.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/customer-portal-specs.md",
+      "status": 200,
+      "body": {
+        "job_id": 104,
+        "status": "completed",
+        "source_name": "customer-portal-specs.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/inventory-known-issues.md",
+      "status": 200,
+      "body": {
+        "job_id": 105,
+        "status": "completed",
+        "source_name": "inventory-known-issues.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/inventory-system-specs.md",
+      "status": 200,
+      "body": {
+        "job_id": 106,
+        "status": "completed",
+        "source_name": "inventory-system-specs.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/kt-session-checkout-flow.md",
+      "status": 200,
+      "body": {
+        "job_id": 107,
+        "status": "completed",
+        "source_name": "kt-session-checkout-flow.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/kt-session-incident-response.md",
+      "status": 200,
+      "body": {
+        "job_id": 108,
+        "status": "completed",
+        "source_name": "kt-session-incident-response.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/order-known-issues.md",
+      "status": 200,
+      "body": {
+        "job_id": 109,
+        "status": "completed",
+        "source_name": "order-known-issues.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/order-management-specs.md",
+      "status": 200,
+      "body": {
+        "job_id": 110,
+        "status": "completed",
+        "source_name": "order-management-specs.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/payment-gateway-specs.md",
+      "status": 200,
+      "body": {
+        "job_id": 111,
+        "status": "completed",
+        "source_name": "payment-gateway-specs.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/ecommerce-kb/payment-known-issues.md",
+      "status": 200,
+      "body": {
+        "job_id": 112,
+        "status": "completed",
+        "source_name": "payment-known-issues.md",
+        "source_type": "document"
+      }
+    },
+    {
+      "path": "data/shopmax-org-scenario/email/sev2-escalation-northstar.eml",
+      "status": 200,
+      "body": {
+        "job_id": 113,
+        "status": "completed",
+        "source_name": "sev2-escalation-northstar.eml",
+        "source_type": "email"
+      }
+    },
+    {
+      "repo": "shopmax-checkout-platform",
+      "status": 200,
+      "body": {
+        "job_id": 114,
+        "status": "completed",
+        "source_name": "shopmax-checkout-platform",
+        "source_type": "source_code"
+      }
+    }
+  ],
   "queries": [
     {
       "id": "q1-similar-incident",
@@ -12,6 +213,7 @@
       "mode_pass": false,
       "keyword_hits": [
         "PG-001",
+        "pool",
         "timeout",
         "runbook"
       ],
@@ -19,10 +221,11 @@
         "payment",
         "SHOP",
         "runbook",
+        "pool",
         "known"
       ],
       "citation_count": 5,
-      "answer_preview": "I'm ready to help. Please go ahead and ask your question about Flash Friday and checkout payments failing with Gateway timeout on payment-gateway 3.1.9. I'll respond using only the evidence provided.",
+      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**Similar past incidents:**\n\n* [SHOP-8841-payment-timeouts.md](https://api.tenant.knowledgebase.com/documents/12/15 SHOP-8841-payment-timeouts.md) - Flash sale payment timeouts\n* [tmp3vop6pdv.eml](https://api.tenant.knowledgebase.com/documents/12/15 sev2-escalation-northstar.eml) - Jira issue SHOP-8841 with timeout error\n\n",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -56,19 +259,19 @@
           "end_time": null
         },
         {
-          "source_name": "checkout-incident-runbook.md",
-          "source_type": "document",
-          "snippet": "# Checkout Platform \u2014 Incident Runbook\n\nOwner: Platform SRE\nApplies to: ShopMax Checkout + Payment Gateway\n\n## Severity matrix\n\n| Symptom | Severity | Page |\n|---------|----------|------|\n| Payment success rate < 95% for 5m | SEV-1 | On-call + Incident Commander |\n| Gateway timeo",
-          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
+          "source_name": "tmpgsayycxq.eml",
+          "source_type": "email",
+          "snippet": "Hi team,\n\nEnterprise retailer Northstar Retail is escalating. Their buyers cannot complete checkout during the Flash Friday event. Error shown in storefront:\n\n  Gateway timeout - please try again\n\nInternal refs:\n- Jira: SHOP-8841\n- GitHub: shopmax/checkout-platform#912\n- Pipeline",
+          "source_url": "/api/documents/12/15/sev2-escalation-northstar.eml",
           "page": null,
           "start_time": null,
           "end_time": null
         },
         {
-          "source_name": "kt-session-incident-response.md",
+          "source_name": "checkout-incident-runbook.md",
           "source_type": "document",
-          "snippet": "### 6. Resolution\n- Confirm full recovery\n- Update status page\n- Close incident\n\n### 7. Post-Mortem\n- Document timeline\n- Identify root cause\n- Define action items\n- Share learnings\n\n## Common Incident Scenarios\n\n### Scenario: Payment Gateway Down\n\n**Symptoms:**\n- All payments fa",
-          "source_url": "/api/documents/12/15/kt-session-incident-response.md",
+          "snippet": "# Checkout Platform \u2014 Incident Runbook\n\nOwner: Platform SRE\nApplies to: ShopMax Checkout + Payment Gateway\n\n## Severity matrix\n\n| Symptom | Severity | Page |\n|---------|----------|------|\n| Payment success rate < 95% for 5m | SEV-1 | On-call + Incident Commander |\n| Gateway timeo",
+          "source_url": "/api/documents/12/15/checkout-incident-runbook.md",
           "page": null,
           "start_time": null,
           "end_time": null
@@ -96,7 +299,7 @@
         "pool"
       ],
       "citation_count": 5,
-      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**CURRENT QUESTION:** What is the likely root cause of SHOP-8841 payment timeouts on payment-gateway 3.1.9 canary?\n\nEVIDENCE:\n\n[\n  {\n    \"id\": \"a9e8b697-bd1c-5405-831a-36f259927ddd\",\n    \"source_name\": \"SHOP-8841-payment-timeouts.md\",\n    \"source_type\": \"document\",\n    \"evidence_label\": \"knowledge_base\",\n    \"snippet\": \"# ",
+      "answer_preview": "I'll do my best to follow the instructions and provide an accurate response.\n\n**CURRENT QUESTION:** What is the likely root cause of SHOP-8841 payment timeouts on payment-gateway 3.1.9 canary?\n\nEVIDENCE:\n\n[\n  {\n    \"id\": \"a9e8b697-bd1c-5405-831a-36f259927ddd\",\n    \"source_name\": \"SHOP-8841-payment-timeouts.md\",\n    \"source_type\": \"document\",\n    \"evidence_label\": \"knowledge_base\",\n    \"snippet\": \"",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -130,7 +333,7 @@
           "end_time": null
         },
         {
-          "source_name": "tmp3vop6pdv.eml",
+          "source_name": "tmpgsayycxq.eml",
           "source_type": "email",
           "snippet": "Hi team,\n\nEnterprise retailer Northstar Retail is escalating. Their buyers cannot complete checkout during the Flash Friday event. Error shown in storefront:\n\n  Gateway timeout - please try again\n\nInternal refs:\n- Jira: SHOP-8841\n- GitHub: shopmax/checkout-platform#912\n- Pipeline",
           "source_url": "/api/documents/12/15/sev2-escalation-northstar.eml",
@@ -139,10 +342,10 @@
           "end_time": null
         },
         {
-          "source_name": "slack-incidents-shop-8841.md",
-          "source_type": "document",
-          "snippet": "# Slack #incidents \u2014 Thread 1760000000.001200\n\n**channel:** #incidents\n**ts:** 1760000000.001200\n**started:** 2026-08-12T09:16:00Z\n\n## Messages\n\n**@alex-support** 09:16\nSEV-2: checkout payments timing out during flash sale. Jira SHOP-8841 opened. Seeing \"Gateway timeout - please ",
-          "source_url": "/api/documents/12/15/slack-incidents-shop-8841.md",
+          "source_name": "tmp3vop6pdv.eml",
+          "source_type": "email",
+          "snippet": "Hi team,\n\nEnterprise retailer Northstar Retail is escalating. Their buyers cannot complete checkout during the Flash Friday event. Error shown in storefront:\n\n  Gateway timeout - please try again\n\nInternal refs:\n- Jira: SHOP-8841\n- GitHub: shopmax/checkout-platform#912\n- Pipeline",
+          "source_url": "/api/documents/12/15/sev2-escalation-northstar.eml",
           "page": null,
           "start_time": null,
           "end_time": null
@@ -169,7 +372,7 @@
         "pool"
       ],
       "citation_count": 5,
-      "answer_preview": "I'll do my best to follow the guidelines and provide an executable fix plan for the flash sale payment pool exhaustion including config values and validation.\n\n**Flash Sale Payment Pool Exhaustion Fix Plan**\n\n### **Step 1: Identify the Root Cause**\n\n*   Check the `SHOP-2201-resolved-pool-exhaustion.md` document for the known recurrence of the issue.\n*   Review the `checkout-incident-runbook.md` do",
+      "answer_preview": "I'll do my best to follow the guidelines and provide an executable fix plan for the flash sale payment pool exhaustion including config values and validation.\n\n**Flash Sale Payment Pool Exhaustion Fix Plan**\n\n### **Problem Statement:**\nThe payment pool is exhausting due to high transaction rates during flash sales, causing timeouts and errors.\n\n### **Config Values:**\n\n* `pool_size`: 100 (initial c",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -235,16 +438,17 @@
       "citation_pass": true,
       "mode_pass": false,
       "keyword_hits": [
-        "SHOP-8841"
+        "SHOP-8841",
+        "canary"
       ],
       "citation_hits": [
+        "4412",
         "incidents",
         "SHOP-8841",
-        "pipeline",
         "war"
       ],
       "citation_count": 5,
-      "answer_preview": "I will address your question as it pertains to SHOP-8841.\n\n**Impact:**\n\u2022 The incident has resulted in complete site outages for customers.\n\u2022 The issue is related to payment gateways and checkout processes, which are critical components of the e-commerce platform.\n\n**Current Evidence from Pipeline:**\n\n* [SHOP-8841-payment-timeouts.md](https://github.com/ShopMax/checkout-platform/blob/master/docs SH",
+      "answer_preview": "I will address your question according to the provided guidelines.\n\n**Impact**\n\n* The incident has resulted in a complete site outage.\n* There are multiple incidents related to payment timeouts and gateway issues, including [SHOP-8841-payment-timeouts.md](https://github.com/shopmax/checkout-platform/blob/master/Shops/ShopMax/Checkout/Checkout-Deploy-4412-Failed.md#canary-health-gate-log-excerpt), ",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -314,7 +518,7 @@
         "source"
       ],
       "citation_count": 5,
-      "answer_preview": "I'll do my best to answer your question based on the provided evidence.\n\n**Connection Pool Exhaustion:**\n\n* The hardcoded pool defaults are:\n\t+ `pool_size`: 100 (in [payment-gateway-specs.md](https://github.com/shopmax/checkout-platform/blob/master/payment-gateway-specs.md))\n\t+ `max_overflow`: 50 (in [payment-gateway-specs.md](https://github.com/shopmax/checkout-platform/blob/master/payment-gatewa",
+      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**Connection Pool Exhaustion**\n\n* The hardcoded pool defaults are not explicitly mentioned in the evidence.\n* However, it's worth noting that the `pool_size` parameter is set to 10 in the `payment_gateway.py` file, which might be causing connection pool exhaustion. [Web] [Payment Gateway - Known Issues and Resolutions](#kn",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -391,7 +595,7 @@
         "payment"
       ],
       "citation_count": 5,
-      "answer_preview": "I'll do my best to follow the guidelines and provide an accurate response.\n\n**Duplicate-Charge Risk: Avoiding Retry Without Idempotency Keys**\n\n*   [Web] PG-002: A critical payment gateway issue where duplicate charges can occur if retries are not implemented with idempotency keys.\n*   [KB] Understanding Idempotency in Payment Gateways\n*   **Clarification Question:** What is the purpose of idempot",
+      "answer_preview": "I will address your question based on the provided evidence.\n\n**Duplicate-Charge Risk**\n\nIf support tells customers to retry failed payments during this outage, it's essential to avoid duplicate-charge risk. The evidence suggests that retrying without idempotency keys can create duplicate charges (PG-002).\n\n* [Web] PG-001: Payment Timeout on High Traffic\n* [KB] ShopMax Payment Gateway Integration ",
       "error": null,
       "http_status": 200,
       "mode_summary_keys": [],
@@ -482,14 +686,9 @@
       "end_goal_impact": "Advisory automation platform exists; write actions remain human-gated"
     }
   ],
-  "notes": {
-    "ingest_prior_run": "20/20 fixtures ingested into tenant_id=12 project_id=15 before this --skip-ingest --fast pass",
-    "deep_mode_prior_run": "root_cause+fix_plan passed; triage clarified then timed out; incident_commander timed out on local Ollama",
-    "fast_mode": "All queries forced to agent_mode=pipeline for latency"
-  },
   "summary": {
-    "ingest_passed": 0,
-    "ingest_total": 0,
+    "ingest_passed": 20,
+    "ingest_total": 20,
     "queries_passed": 6,
     "queries_total": 6,
     "gaps_missing": 2,
@@ -499,5 +698,5 @@
   },
   "tenant_id": 12,
   "project_id": 15,
-  "finished_at": "2026-08-12T22:59:31.935277+00:00"
+  "finished_at": "2026-08-13T01:29:28.928925+00:00"
 }

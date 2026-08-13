@@ -11,9 +11,10 @@ Typical org knowledge (docs, tickets, git, pipelines, chat, email) → unified t
 
 ## What we ran
 
-1. **Ingest (full):** 18 markdown fixtures + ecommerce KB + email + source zip → **20/20 HTTP 200** into tenant `ShopMax Org Scenario` / project `Checkout Platform` (tenant_id=12, project_id=15 on this machine).
+1. **Ingest (full):** scenario markdown + ecommerce KB (specs, known issues, **KT sessions**) + email + source zip → **20/20 HTTP 200** into tenant `ShopMax Org Scenario` / project `Checkout Platform` (tenant_id=12, project_id=15 on this machine).
 2. **Deep agent modes (local Ollama `llama3.2:1b`):** `root_cause` and `fix_plan` **passed** with grounded keywords + citations; `triage` asked clarifying questions then timed out; `incident_commander` **timed out** (~5–10+ min with verify/grade loops).
-3. **Fast pass (`--fast` → `pipeline` mode):** **6/6 queries passed** keyword/citation checks in ~43s.
+3. **Fast pass (`--fast` → `pipeline` mode):** **6/6 queries passed** keyword/citation checks (~54s on 2026-08-13 re-seed).
+4. **Value-prop live ask (MCP):** Flash Friday timeout query returned **PG-001** + pool exhaustion linkage with citations to `payment-known-issues.md`, `SHOP-8841`, escalation email, runbook. Demo guide: [`VALUE_PROP_DEMO.md`](VALUE_PROP_DEMO.md).
 
 ## Capability vs end goal
 

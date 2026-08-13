@@ -516,6 +516,7 @@ Primary extension guide:
 - **`RAG_KG_ENABLED=true`** adds KG entity extraction during retrieval (~60s+ with local Ollama). Default off in `.env.example`; keep off for fast local dev.
 - **Ollama large models** (e.g. `qwen3.5` 9.7B) can take 60s+ for synthesis with RAG context; UI stays on "Searching knowledge base…" / "Generating answer" — not a frontend hang.
 - **Synthesis JSON leak:** If raw `{"answer":...}` appears in chat, check backend has streaming filter (`test_synthesis_streaming.py`) and frontend `normalizeAssistantAnswer()`.
+- **Evidence JSON echo:** Small local models (e.g. `llama3.2`) may append `Evidence:` + the retrieved chunk array into the answer. Backend `_strip_echoed_evidence_suffix` / stream filtering and frontend `normalizeAssistantAnswer` strip that; citations still arrive via SSE `citation` events.
 
 ## Security Considerations
 

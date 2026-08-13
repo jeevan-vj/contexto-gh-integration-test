@@ -294,3 +294,90 @@ M365-1 shipped a feature-flag scaffold without dual-write/shadow collection impl
 ### Date
 
 2026-08-13
+
+## Issue
+
+Celery GitHub sync returns `403 Forbidden` under Cursor agent proxy
+
+### Symptoms
+
+- `POST /api/connectors/instances/{id}/sync` completes with `completed_with_errors`
+- Error: `{repo}: 403 Forbidden`, `items_synced=0`
+- Direct `httpx` / `gh api` from the same machine succeeds against the same private repo
+
+### Root Cause
+
+Celery workers started from Cursor agent shells inherit `HTTP_PROXY`/`HTTPS_PROXY` pointing at `127.0.0.1:63535` (sandbox proxy). GitHub API calls through that proxy fail with ProxyError/`403 Forbidden`.
+
+### Investigation
+
+- Compared `ps eww` env on celery PIDs vs interactive shell
+- In-process `GitHubSyncer.sync()` without proxy synced issues successfully
+
+### Solution
+
+- Restart celery with proxies cleared, e.g. `env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY NO_PROXY='*' celery -A app.celery_app worker ...`
+- Or run sync in-process for local verification
+
+### Verification
+
+- Proxy-free in-process sync indexed `jeevan-vj/contexto-gh-integration-test` issues
+- Webhook → automation + chat cited `github_issue` for issue #3
+
+### Prevention
+
+- When debugging connector 403s locally, inspect celery process env for Cursor proxy vars first
+
+### Related Files
+
+- `backend/app/connectors/syncers/github.py`
+- `backend/app/background/tasks/connector_sync.py`
+
+### Date
+
+2026-08-13
+
+## Issue
+
+Local models echo synthesis EVIDENCE JSON into chat answers
+
+### Symptoms
+
+- Chat bubble showed a normal prose answer, then an `Evidence:` section with a raw JSON array of chunks (`id`, `source_name`, `snippet`, `source_url`).
+- Reproduced with Ollama `llama3.2` on project overview questions.
+
+### Root Cause
+
+Synthesis injects retrieved chunks as `json.dumps(evidence)` in the prompt. Small local models ignore the streaming delimiter format and paste that EVIDENCE block back into the plain-text answer. Stream tokens went to the UI before `_clean_answer_text` ran on the persisted final answer; frontend history also kept the streamed text.
+
+### Investigation
+
+- Matched on-screen JSON fields to `_build_evidence_with_ids` / prompt EVIDENCE payload.
+- Confirmed existing JSON-wrapper filter only handled `{"answer":...}`, not trailing evidence arrays.
+
+### Solution
+
+- Added `_strip_echoed_evidence_suffix` and applied it in `_clean_answer_text` and stream delta filtering (`_user_visible_stream_prefix`).
+- Strengthened synthesis prompts to forbid echoing EVIDENCE JSON.
+- Extended frontend `normalizeAssistantAnswer` / `stripEchoedEvidence` for live stream + history defense.
+
+### Verification
+
+- `pytest tests/test_synthesis_streaming.py -v` (15 passed)
+- `npm test -- src/lib/assistant-answer.test.ts` (6 passed)
+
+### Prevention
+
+- Keep evidence-echo cases in `test_synthesis_streaming.py` and `assistant-answer.test.ts`.
+- Prefer stronger models for synthesis when local models keep drifting from output format.
+
+### Related Files
+
+- `backend/app/agents/synthesis.py`
+- `backend/tests/test_synthesis_streaming.py`
+- `frontend/src/lib/assistant-answer.ts`
+- `frontend/src/lib/assistant-answer.test.ts`
+
+### Date
+
+2026-08-13

@@ -113,3 +113,100 @@ class TestInvokeLlmStreaming:
             tokens.append(item)
 
         assert "".join(tokens) == f"{answer}\n"
+
+
+class TestCleanAnswerTextEvidenceEcho:
+    def test_strips_evidence_heading_and_json_array(self):
+        from app.agents.synthesis import _clean_answer_text
+
+        answer = (
+            "This is a technical support project for an e-commerce platform.\n\n"
+            "Evidence:\n"
+            '[\n'
+            '  {\n'
+            '    "id": "abc",\n'
+            '    "source_name": "kt-session-checkout-flow.md",\n'
+            '    "source_type": "document",\n'
+            '    "snippet": "Knowledge Transfer",\n'
+            '    "source_url": "/api/documents/1/1/kt.md"\n'
+            "  }\n"
+            "]"
+        )
+        cleaned = _clean_answer_text(answer)
+        assert cleaned == "This is a technical support project for an e-commerce platform."
+        assert "Evidence" not in cleaned
+        assert "source_name" not in cleaned
+
+    def test_strips_bold_evidence_heading(self):
+        from app.agents.synthesis import _clean_answer_text
+
+        answer = "Short answer.\n\n**Evidence:**\n" + json.dumps(
+            [{"id": "1", "source_name": "a.md", "snippet": "x"}]
+        )
+        cleaned = _clean_answer_text(answer)
+        assert cleaned == "Short answer."
+
+    def test_strips_trailing_evidence_json_without_heading(self):
+        from app.agents.synthesis import _clean_answer_text
+
+        payload = json.dumps(
+            [
+                {
+                    "id": "chunk-1",
+                    "source_name": "payment_gateway.py",
+                    "source_type": "source_code",
+                    "snippet": "class PaymentGateway:",
+                }
+            ]
+        )
+        answer = f"The gateway handles charges.\n\n{payload}"
+        cleaned = _clean_answer_text(answer)
+        assert cleaned == "The gateway handles charges."
+
+    def test_keeps_legitimate_evidence_wording(self):
+        from app.agents.synthesis import _clean_answer_text
+
+        answer = "Based on the evidence in the KB, checkout uses Stripe."
+        assert _clean_answer_text(answer) == answer
+
+
+class TestInvokeLlmStreamingEvidenceEcho:
+    def test_text_response_does_not_stream_echoed_evidence(self):
+        prose = "This project covers payment gateway support."
+        evidence_tail = (
+            "\n\nEvidence:\n"
+            + json.dumps(
+                [
+                    {
+                        "id": "x",
+                        "source_name": "kt.md",
+                        "source_type": "document",
+                        "snippet": "KT session",
+                    }
+                ],
+                indent=2,
+            )
+        )
+        full = prose + evidence_tail
+
+        llm = MagicMock()
+        llm.stream.return_value = [
+            MagicMock(content=prose),
+            MagicMock(content=evidence_tail),
+        ]
+
+        token_queue: Queue = Queue()
+        settings = MagicMock(llm_provider="ollama")
+        _invoke_llm_streaming(llm, "prompt", [], settings, token_queue)
+
+        tokens: list[str] = []
+        while True:
+            item = token_queue.get()
+            if item is None:
+                break
+            tokens.append(item)
+
+        streamed = "".join(tokens)
+        assert streamed.strip() == prose
+        assert "Evidence" not in streamed
+        assert "source_name" not in streamed
