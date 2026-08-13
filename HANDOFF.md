@@ -2,16 +2,17 @@
 
 Current branch: `main`
 
-Current milestone: Value-prop demo tenant seeded + proven (ShopMax Org Scenario)
+Current milestone: STAB-004 API key hardening shipped; value-prop demo still ready
 
-Completion percentage: Demo ready locally; CocoIndex staging GO still open
+Completion percentage: Demo ready locally; stability P1 STAB-004 done; CocoIndex staging GO still open
 
 ---
 
 ## Completed (this slice)
 
-- **Value-prop proof (2026-08-13):** Re-seeded tenant **ShopMax Org Scenario** (`tenant_id=12`) / project **Checkout Platform** (`project_id=15`) with docs, KT, tickets, GitHub, chat, pipeline, email, source code. E2E: ingest **20/20**, queries **6/6**. Live ask recalled **PG-001** for Flash Friday timeouts with citations. Demo: [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md). Login: `org-scenario@shopmax.com` / `org-scenario-pass-2026`.
-- **CI-IDX-1..3** (prior): CocoIndex harden — code complete; staging GO pending (see below).
+- **STAB-004 (2026-08-13):** API key create/list/revoke require curator/admin; `project_id` must belong to tenant; `DELETE /api/tenants/{id}/api-keys/{key_id}` revokes (`is_active=false`); project-scoped keys cannot widen via `X-Contexto-Project-Id` / body project mismatch (`resolve_tenant_project` → 403).
+- **Value-prop proof (prior):** ShopMax Org Scenario seeded; see [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md).
+- **CI-IDX-1..3 (prior):** CocoIndex harden — code complete; staging GO pending.
 
 ---
 
@@ -19,50 +20,47 @@ Completion percentage: Demo ready locally; CocoIndex staging GO still open
 
 **Passed**
 
-- `pytest tests/test_indexing_versioned.py tests/test_cocoindex_pilot.py tests/test_cocoindex_pilot_eval.py tests/test_sharepoint_syncer.py -v` (21 tests)
-- `python scripts/run_cocoindex_pilot_eval.py --mode contract` (contract helpers; does not grant production GO)
+- `pytest tests/test_api_keys.py tests/test_openai_compat.py tests/test_api_chat_api_key.py -v` (19 passed)
 
 **Not run**
 
 - Full backend suite
+- Staging CocoIndex `--mode staging` GO
 - Live Microsoft sandbox sync
-- Staging `--mode staging` Qdrant isolation / overlap / freshness measurement
-- CocoIndex production enablement (intentionally off)
 
 ---
 
 ## Important decisions
 
-- ADR-0003 amended: pilot = dual-write shadow, not import stub; query path stays on main collection until signed GO.
-- Full CocoIndex ETL + Postgres metadata store deferred (needs superseding ADR).
-- Production default remains versioned upsert (`COCOINDEX_PILOT_ENABLED=false`).
+- API key management uses the same minimum role as ingest (`INGEST_MINIMUM_ROLE` = curator), not admin-only.
+- Project-scoped API keys: conflicting project header is a hard 403 (not silent clamp).
+- ADR-0003 amended (prior): CocoIndex pilot remains dual-write shadow until signed GO.
 
 ---
 
 ## Next steps
 
-1. **Demo now:** login per [`docs/eval/VALUE_PROP_DEMO.md`](docs/eval/VALUE_PROP_DEMO.md); ask Flash Friday timeout question; show PG-001 citations.
-2. Operator Entra/sandbox setup per [`docs/M365_INCREMENTAL_SYNC_SPEC.md`](docs/M365_INCREMENTAL_SYNC_SPEC.md).
-3. Enable CocoIndex pilot in staging only; run `--mode staging` eval; fill [`docs/indexing/COCOINDEX_PILOT_GONOGO.md`](docs/indexing/COCOINDEX_PILOT_GONOGO.md).
-4. Do not flip production pilot/query routing without signed GO.
+1. **STAB-006** (P1): document path traversal + zip slip containment.
+2. Or **STAB-007** (P1): real liveness/readiness checks.
+3. Operator: CocoIndex staging GO per [`docs/indexing/COCOINDEX_PILOT_GONOGO.md`](docs/indexing/COCOINDEX_PILOT_GONOGO.md) — keep production pilot off.
+4. Existing member-minted API keys remain valid until a curator/admin revokes them.
 
 ---
 
 ## Key files
 
-- `backend/app/indexing/cocoindex_pilot.py`
-- `backend/app/indexing/versioned_upsert.py`
-- `backend/app/indexing/pilot_eval.py`
-- `backend/app/connectors/syncers/sharepoint.py`
-- `backend/app/ingestion/documents.py`
-- `backend/app/vectordb/collections.py`
-- `docs/indexing/COCOINDEX_PILOT_GONOGO.md`
-- `docs/architecture/ADR-0003-microsoft-graph-connectors.md`
+- `backend/app/api/api_keys.py`
+- `backend/app/api/deps_chat_auth.py`
+- `backend/app/api/chat.py`
+- `backend/tests/test_api_keys.py`
+- `backend/tests/test_openai_compat.py`
+- `backend/tests/test_api_chat_api_key.py`
+- `docs/STABILITY_HARDENING_BACKLOG.md`
 
 ---
 
 ## Next recommended prompt
 
 ```
-Run staging CocoIndex go/no-go: enable COCOINDEX_PILOT_ENABLED on a sandbox tenant, sync SharePoint/Teams/OneNote, measure freshness/isolation/hybrid overlap with scripts/run_cocoindex_pilot_eval.py --mode staging, and record pass/fail in docs/indexing/COCOINDEX_PILOT_GONOGO.md. Keep production pilot off.
+Implement STAB-006 (document path traversal + zip slip) with TDD: reject encoded/plain `..` and zip absolute/parent paths under tenant/project upload root; add regression tests in test_documents.py / test_api_ingest.py; keep safe nested paths working.
 ```

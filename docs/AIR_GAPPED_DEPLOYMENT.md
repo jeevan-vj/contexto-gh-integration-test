@@ -44,7 +44,8 @@ Point Jan (or any OpenAI-compat client) **inbound** to Contexto:
 ```bash
 # Contexto outbound API for Jan "custom provider"
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-# Create tenant API key: POST /api/tenants/{id}/api-keys
+# Create tenant API key (curator/admin): POST /api/tenants/{id}/api-keys
+# Revoke: DELETE /api/tenants/{id}/api-keys/{key_id}
 ```
 
 Jan **outbound** (local model):

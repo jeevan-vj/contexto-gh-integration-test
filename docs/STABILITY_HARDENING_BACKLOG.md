@@ -1,6 +1,6 @@
 # Stability Hardening Backlog
 
-Last updated: 2026-07-15
+Last updated: 2026-08-13
 
 This backlog tracks the robustness and stability work for Contexto. Future agents should pick one item at a time, implement it with tests first, update the item status, and append a progress note before ending the session.
 
@@ -105,7 +105,7 @@ flowchart LR
 ### STAB-004: Enforce API Key RBAC, Revoke, And Project Validation
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: API keys, OpenAI-compatible API, tenant isolation
 - Target files:
   - `backend/app/api/api_keys.py`
@@ -348,6 +348,31 @@ flowchart LR
   - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
 
 ## Progress Log
+
+### 2026-08-13: STAB-004
+
+- Status: `done`
+- Summary:
+  - API key create/list/revoke now require curator or admin (`INGEST_MINIMUM_ROLE`).
+  - `project_id` on create must belong to the tenant (foreign/unknown → 422).
+  - Added `DELETE /api/tenants/{tenant_id}/api-keys/{key_id}` (sets `is_active=False`).
+  - `resolve_tenant_project` rejects project/tenant header mismatches for project-scoped keys (403); revoked keys already fail lookup (`is_active`).
+  - Removed redundant chat-path scope checks that 403'd when project-scoped keys omitted `project_id` (scope now solely in `resolve_tenant_project`).
+- Tests added:
+  - `backend/tests/test_api_keys.py`
+  - Extended `backend/tests/test_openai_compat.py` (revoked key + project scope header matrix)
+  - Extended `backend/tests/test_api_chat_api_key.py` (project widen + omit project uses key scope)
+- Verification commands:
+  - `pytest tests/test_api_keys.py tests/test_openai_compat.py tests/test_api_chat_api_key.py -v`
+- Docs updated:
+  - `docs/STABILITY_HARDENING_BACKLOG.md`
+  - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
+  - `docs/AIR_GAPPED_DEPLOYMENT.md`
+  - `AGENTS.md`
+  - `HANDOFF.md`
+- Follow-up risks:
+  - Existing member-minted keys remain valid until revoked by a curator/admin.
+  - Next hardening candidates: STAB-006 (path traversal / zip slip), STAB-007 (liveness/readiness).
 
 ### 2026-07-15
 

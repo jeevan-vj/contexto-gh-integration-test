@@ -506,14 +506,7 @@ async def chat(
         payload.tenant_id,
         payload.project_id,
     )
-    if current_user.get("auth_type") == "api_key" and payload.tenant_id != resolved_tenant_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant mismatch for API key scope")
-    if (
-        current_user.get("auth_type") == "api_key"
-        and current_user.get("api_key_project_id") is not None
-        and payload.project_id != resolved_project_id
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project mismatch for API key scope")
+    # Scope enforcement lives in resolve_tenant_project (API key tenant/project mismatches → 403).
     payload = payload.model_copy(update={"tenant_id": resolved_tenant_id, "project_id": resolved_project_id})
 
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())

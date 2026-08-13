@@ -223,7 +223,9 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 ### Chat
 - `POST /api/chat` - Send message, returns SSE stream (`token`, `status`, `citation`, `done`, `error`)
 - `POST /v1/chat/completions` - OpenAI-compatible RAG chat (JWT + `X-Contexto-Tenant-Id` or `ctxo_` API key)
-- `POST /api/tenants/{id}/api-keys` - Create tenant-scoped API keys for automation
+- `POST /api/tenants/{id}/api-keys` - Create tenant-scoped API key (curator/admin; optional `project_id` must belong to tenant)
+- `GET /api/tenants/{id}/api-keys` - List API keys (curator/admin)
+- `DELETE /api/tenants/{id}/api-keys/{key_id}` - Revoke API key (curator/admin; rejected by chat auth once inactive)
 
 ### Documents
 - `GET /api/documents/{tenant_id}/{project_id}/{filename}` - Serve stored document file (requires auth)
