@@ -164,6 +164,11 @@ def upsert_chunks_versioned(
             "created_at": now,
             "metadata": meta,
         }
+        # Promote actor fields to top-level for Qdrant filterability (briefings).
+        for key in ("actor_id", "actor_login", "assignee_id", "assignee_login"):
+            value = meta.get(key)
+            if value is not None and value != "":
+                payload[key] = str(value)
         if repo is not None:
             payload["repo"] = repo
 

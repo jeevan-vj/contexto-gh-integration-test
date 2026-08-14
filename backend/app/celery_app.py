@@ -13,6 +13,7 @@ app = Celery(
     include=[
         "app.background.tasks.connector_sync",
         "app.background.tasks.automation",
+        "app.background.tasks.briefing",
         "app.background.tasks.kg",
         "app.background.tasks.reindex",
         "app.background.tasks.ingest",

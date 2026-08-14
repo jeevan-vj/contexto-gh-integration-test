@@ -2,21 +2,20 @@
 
 Current branch: `main` (local dirty tree)
 
-Current milestone: FP\* AI Chat Performance (extends B9)
+Current milestone: BRIEF-\* Scheduled Personal Briefings (in-app MVP)
 
-Completion percentage: FP1–FP7 implemented; lab/CI budgets verified; Playwright browser run blocked in this environment
+Completion percentage: BRIEF-0..3 done; BRIEF-4 deferred
 
 ---
 
 ## Completed (this slice)
 
-- **FP1–FP7 (2026-08-14):** ChatGPT-class streaming performance foundations.
-  - Scoped stream stores + unified rAF flush: [`frontend/src/stores/chat-stream-store.ts`](frontend/src/stores/chat-stream-store.ts), [`frontend/src/lib/stream-flush-scheduler.ts`](frontend/src/lib/stream-flush-scheduler.ts), [`frontend/src/hooks/use-chat-stream.ts`](frontend/src/hooks/use-chat-stream.ts)
-  - Isolated live bubble + windowed transcript: [`live-assistant-bubble.tsx`](frontend/src/components/chat/live-assistant-bubble.tsx), [`chat-transcript.tsx`](frontend/src/components/chat/chat-transcript.tsx)
-  - Incremental markdown + pinned scroll: [`incremental-markdown.ts`](frontend/src/lib/incremental-markdown.ts), [`use-pinned-scroll.ts`](frontend/src/hooks/use-pinned-scroll.ts)
-  - Persist-before-done + cursor messages API: [`backend/app/api/chat.py`](backend/app/api/chat.py), [`backend/app/api/sessions.py`](backend/app/api/sessions.py), Alembic `0003`
-  - Bootstrap cache + production Next/Docker + CI budget gate
-  - Perf marks / budgets: [`chat-perf.ts`](frontend/src/lib/chat-perf.ts), [`performance-budgets.json`](frontend/performance-budgets.json)
+- **BRIEF-0..3 (2026-08-14):** Citation-backed personal Morning Focus / End-of-Day briefings.
+  - Spec: [`docs/SCHEDULED_BRIEFINGS_SPEC.md`](docs/SCHEDULED_BRIEFINGS_SPEC.md)
+  - Activity evidence: authoritative `source_updated_at` + actor fields; GitHub commits; Slack thread IDs/permalinks; `scroll_activity_chunks`
+  - Models/API: `UserExternalIdentity`, `BriefingDefinition`, `BriefingRun`; Alembic `0004`
+  - Scheduler: Celery Beat `dispatch_due_briefings` (60s) + manual run
+  - UI: `/dashboard/briefings` with identities, schedule, run history + citations
 
 ---
 
@@ -24,66 +23,59 @@ Completion percentage: FP1–FP7 implemented; lab/CI budgets verified; Playwrigh
 
 **Passed**
 
-- `cd frontend && npm run test` → 54 passed
-- `cd frontend && npx tsc --noEmit`
-- `cd frontend && npm run build`
-- `cd frontend && node scripts/check-bundle-budget.mjs` → **174.2 KB gzip / 200 KB**
-- `cd backend && pytest tests/test_api_sessions.py tests/test_api_chat.py -q` → 23 passed
+- `pytest tests/test_connector_activity_metadata.py tests/test_briefing_evidence.py tests/test_briefing_api.py tests/test_briefing_scheduler.py tests/test_briefing_runner.py` → 24 passed
+- `cd frontend && npm test -- --run src/app/dashboard/briefings/page.test.ts src/lib/api-client.briefings.test.ts` → 5 passed
 
 **Not run / blocked**
 
-- Playwright `e2e/chat-perf.spec.ts` — Chromium download blocked by corporate proxy/Zscaler
-- Full backend `pytest tests/`
-- Live React Profiler / Chrome traces on 500-message fixtures
-- Field INP p75 (requires production RUM samples)
-
-**Target status**
-
-| Target | Status |
-|--------|--------|
-| Dashboard JS gzip `<200 KB` | **Passed** (174.2 KB) |
-| Transcript mount soft cap ≤80 | **Passed** (unit + window helper) |
-| Stream flush coalescing | **Passed** (scheduler unit tests) |
-| Persist-before-done + pagination isolation | **Passed** (pytest) |
-| First-token→paint / commit / long-task / CLS lab e2e | **Pending** Playwright browsers |
-| Field INP p75 `<100 ms` | **Pending** production telemetry |
+- Playwright briefings e2e (requires live backend + Chromium; prior env blocked browser download)
+- Full backend/frontend suites
+- Live Celery Beat smoke against Redis
 
 ---
 
 ## Important decisions
 
-- TanStack Virtual could not be installed (`npm 403` on `@tanstack/virtual-core`); used estimated-height windowing + `content-visibility` instead.
-- SSE `done` is additive and backward compatible; save happens before `done` when `session_id` is set.
-- Full-session refresh removed from the send/regenerate/edit hot path; resolve flows may still refresh as needed.
-- Production frontend image uses `output: "standalone"` + `node server.js`; keep [`frontend/Dockerfile.dev`](frontend/Dockerfile.dev) for local bind-mounts if present.
+- Personal briefings only (not team digests); in-app delivery only for MVP.
+- Cite-or-abstain; missing identities produce an explicit setup message.
+- Do not expand public agent-mode union — briefing synthesis uses a dedicated runner with evidence scroll + LLM.
+- Outbound email/Slack/Teams push deferred as BRIEF-4 / TRIG-* adapters.
 
 ---
 
-## Next steps
+## Outstanding tasks
 
-1. Run `npx playwright install chromium` on an unrestricted network and execute `e2e/chat-perf.spec.ts`.
-2. Optional: swap windowing for `@tanstack/react-virtual` once registry access works.
-3. Wire field Web Vitals/INP reporting once a production host is available.
-4. Operator: `alembic upgrade head` (includes `0003` chat message cursor index).
+1. BRIEF-4 outbound delivery when needed.
+2. Re-sync connectors so historical chunks pick up timestamps/actors.
+3. Live Beat smoke + Playwright briefings flow once browsers available.
 
 ---
 
-## Key files
+## Important files
 
-- `frontend/src/hooks/use-chat-stream.ts`
-- `frontend/src/stores/chat-stream-store.ts`
-- `frontend/src/components/chat/chat-interface.tsx`
-- `frontend/src/components/chat/chat-transcript.tsx`
-- `frontend/src/providers/dashboard-bootstrap-provider.tsx`
-- `backend/app/api/chat.py`
-- `backend/app/api/sessions.py`
-- `backend/alembic/versions/0003_chat_messages_session_cursor_index.py`
-- `frontend/Dockerfile`
-- `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md` (§16 FP\*)
-- `docs/engineering/issues.md` (streaming re-render entry)
+- `backend/app/api/briefings.py`
+- `backend/app/briefings/{schedule,runner}.py`
+- `backend/app/background/tasks/briefing.py`
+- `backend/app/vectordb/search.py`
+- `backend/app/connectors/syncers/{base,jira,github,slack}.py`
+- `frontend/src/app/dashboard/briefings/page.tsx`
+- `docs/SCHEDULED_BRIEFINGS_SPEC.md`
+
+---
+
+## Database changes
+
+- Alembic `0004_briefing_tables` + `init_db` `_ensure_briefing_tables()`
+- Tables: `user_external_identities`, `briefing_definitions`, `briefing_runs`
+
+---
+
+## APIs changed
+
+- New `/api/briefings*` routes (see `AGENTS.md`)
 
 ---
 
 ## Next recommended prompt
 
-> Run Playwright chat-perf on a machine with Chromium available, profile 50/250/500-message streams under 4× CPU throttle, and replace the soft window with `@tanstack/react-virtual` if npm access is restored. Keep FP invariants from HANDOFF.md.
+Continue from BRIEF MVP: run a live Celery Beat smoke for `dispatch_due_briefings`, re-sync a GitHub/Jira/Slack connector to backfill activity metadata, then execute the Playwright briefings create→run→citations flow against a running stack. Optionally start BRIEF-4 email delivery as a thin adapter over `BriefingRun.output`.

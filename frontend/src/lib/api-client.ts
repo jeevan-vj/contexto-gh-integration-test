@@ -5,11 +5,16 @@ import type {
   AutomationRun,
   AgentMode,
   AgentStep,
+  Briefing,
+  BriefingRun,
+  BriefingType,
   ChatAttachment,
   Citation,
   ConnectorCatalogItem,
   ConnectorInstance,
   ConfluenceSpace,
+  ExternalIdentity,
+  ExternalIdentityProvider,
   GitHubRepo,
   JiraProject,
   ModelOption,
@@ -424,6 +429,72 @@ export async function deleteAutomation(automationId: number): Promise<void> {
 
 export async function fetchAutomationRuns(automationId: number): Promise<AutomationRun[]> {
   return apiFetch<AutomationRun[]>(`/api/automations/${automationId}/runs`);
+}
+
+export async function fetchBriefings(tenantId: number): Promise<Briefing[]> {
+  return apiFetch<Briefing[]>(`/api/briefings?tenant_id=${tenantId}`);
+}
+
+export async function createBriefing(payload: {
+  tenant_id: number;
+  name: string;
+  briefing_type: BriefingType;
+  project_ids: number[];
+  schedule_time: string;
+  timezone: string;
+  enabled?: boolean;
+}): Promise<Briefing> {
+  return apiFetch<Briefing>("/api/briefings", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateBriefing(
+  briefingId: number,
+  payload: {
+    name?: string;
+    briefing_type?: BriefingType;
+    project_ids?: number[];
+    schedule_time?: string;
+    timezone?: string;
+    enabled?: boolean;
+  }
+): Promise<Briefing> {
+  return apiFetch<Briefing>(`/api/briefings/${briefingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteBriefing(briefingId: number): Promise<void> {
+  return apiFetchNoContent(`/api/briefings/${briefingId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchBriefingRuns(briefingId: number): Promise<BriefingRun[]> {
+  return apiFetch<BriefingRun[]>(`/api/briefings/${briefingId}/runs`);
+}
+
+export async function triggerBriefingRun(briefingId: number): Promise<BriefingRun> {
+  return apiFetch<BriefingRun>(`/api/briefings/${briefingId}/run`, {
+    method: "POST",
+  });
+}
+
+export async function fetchBriefingIdentities(tenantId: number): Promise<ExternalIdentity[]> {
+  return apiFetch<ExternalIdentity[]>(`/api/briefings/identities?tenant_id=${tenantId}`);
+}
+
+export async function upsertBriefingIdentities(payload: {
+  tenant_id: number;
+  identities: Array<{ provider: ExternalIdentityProvider; external_actor_id: string }>;
+}): Promise<ExternalIdentity[]> {
+  return apiFetch<ExternalIdentity[]>("/api/briefings/identities", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchLLMModels(): Promise<ModelOption[]> {

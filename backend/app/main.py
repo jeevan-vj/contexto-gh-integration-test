@@ -9,6 +9,7 @@ from app.api import (
     api_keys,
     auth,
     automations,
+    briefings,
     chat,
     connectors,
     documents,
@@ -129,4 +130,5 @@ app.include_router(documents.router)
 app.include_router(connectors.router)
 app.include_router(connectors.webhook_router)
 app.include_router(automations.router)
+app.include_router(briefings.router)
 app.include_router(incident_memory.router)

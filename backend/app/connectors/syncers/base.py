@@ -84,6 +84,7 @@ class BaseSyncer(ABC):
         source_type: str,
         source_url: str = "",
         extra_metadata: dict | None = None,
+        source_updated_at: datetime | None = None,
     ) -> int:
         if not text or not text.strip():
             return 0
@@ -97,6 +98,7 @@ class BaseSyncer(ABC):
             source_type=source_type,
             source_url=source_url,
             extra_metadata=extra_metadata,
+            source_updated_at=source_updated_at,
         )
 
     def _get_delta_cursor(self) -> datetime | None:
@@ -143,6 +145,7 @@ class BaseSyncer(ABC):
             source_type=source_type,
             source_url=source_url,
             extra_metadata=extra_metadata,
+            source_updated_at=external_updated_at,
         )
         await asyncio.to_thread(
             record_item,

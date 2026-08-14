@@ -37,7 +37,7 @@ CONNECTOR_REGISTRY: dict[str, ConnectorDef] = {
             token_url="https://github.com/login/oauth/access_token",
             scopes=["repo", "read:org"],
         ),
-        supported_sources=["repository", "issues", "pull_requests", "wiki", "discussions", "readme"],
+        supported_sources=["repository", "issues", "pull_requests", "commits", "wiki", "discussions", "readme"],
         is_featured=True,
         implemented=True,
     ),

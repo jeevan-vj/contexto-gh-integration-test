@@ -89,4 +89,26 @@ test.describe("Contexto E2E", () => {
     await expect(stopBtn).toBeHidden({ timeout: 15_000 });
     await expect(chatInput).toBeEnabled({ timeout: 10_000 });
   });
+
+  test("briefings create run and show output drawer", async ({ page }) => {
+    await login(page);
+    await ensureProjectAndChatReady(page);
+
+    await page.goto("/dashboard/briefings");
+    await expect(page.getByRole("heading", { name: "Briefings" })).toBeVisible({ timeout: 10_000 });
+
+    await page.getByRole("button", { name: "Identities" }).click();
+    await page.getByPlaceholder("GitHub login").fill("e2e-user");
+    await page.getByRole("button", { name: "Save identities" }).click();
+
+    await page.getByRole("button", { name: "New briefing" }).click();
+    await page.locator("input").first().fill("E2E Morning Focus");
+    const projectCheckbox = page.locator('label:has(input[type="checkbox"])').first();
+    await projectCheckbox.click();
+    await page.getByRole("button", { name: "Create briefing" }).click();
+
+    await expect(page.getByText("E2E Morning Focus")).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Run now" }).first().click();
+    await expect(page.getByText(/runs/i).first()).toBeVisible({ timeout: 30_000 });
+  });
 });

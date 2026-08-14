@@ -308,6 +308,8 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_label = "github_wiki"
         elif source_type == "github_discussion":
             evidence_label = "github_discussion"
+        elif source_type == "github_commit":
+            evidence_label = "github_commit"
         elif source_type == "slack_message":
             evidence_label = "slack_message"
         elif source_type == "confluence_page":

@@ -738,3 +738,49 @@ MCP server was read-only. Auth was tenant allowlisting only (no curator RBAC, no
 ### Date
 
 2026-08-14
+
+---
+
+## Issue
+
+Connector activity timestamps/actors never reached Qdrant filters (blocked personal briefings)
+
+### Symptoms
+
+- Recency ranking used sync wall-clock instead of provider event time.
+- Personal activity queries could not filter by assignee/author/user.
+- Slack source names were unstable and permalinks were placeholders.
+
+### Root Cause
+
+`BaseSyncer._ingest_text` omitted `source_updated_at`; delta ledger stored times separately. Actor fields lived only in nested metadata, which vector search did not filter.
+
+### Solution
+
+- Forward `source_updated_at` through ingest helpers.
+- Promote `actor_*` / `assignee_*` to top-level Qdrant payload.
+- Add time/actor filters and `scroll_activity_chunks`.
+- Ingest GitHub commits; stabilize Slack thread IDs/permalinks.
+
+### Verification
+
+- `pytest tests/test_connector_activity_metadata.py tests/test_briefing_evidence.py`
+
+### Prevention
+
+- Keep BRIEF activity invariants in `docs/CONNECTOR_EXTENSION.md`.
+- New syncers must pass provider timestamps and actor IDs.
+
+### Related Files
+
+- `backend/app/connectors/syncers/base.py`
+- `backend/app/connectors/syncers/jira.py`
+- `backend/app/connectors/syncers/github.py`
+- `backend/app/connectors/syncers/slack.py`
+- `backend/app/indexing/versioned_upsert.py`
+- `backend/app/vectordb/search.py`
+- `docs/SCHEDULED_BRIEFINGS_SPEC.md`
+
+### Date
+
+2026-08-14

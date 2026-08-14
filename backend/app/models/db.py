@@ -290,6 +290,106 @@ class IncidentResolution(Base):
         self.summary_json = json.dumps(value) if value else "{}"
 
 
+class UserExternalIdentity(Base):
+    """Maps a Contexto user to an external provider actor ID (Jira/GitHub/Slack)."""
+
+    __tablename__ = "user_external_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "tenant_id",
+            "provider",
+            name="uq_user_external_identities_user_tenant_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)  # jira|github|slack
+    external_actor_id: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user: Mapped[User] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+
+
+class BriefingDefinition(Base):
+    __tablename__ = "briefing_definitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    briefing_type: Mapped[str] = mapped_column(String(32), index=True)  # morning_focus|end_of_day
+    project_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    schedule_time: Mapped[str] = mapped_column(String(5))  # HH:MM
+    timezone: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(default=True, index=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    last_evidence_cursor_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    owner_user: Mapped[User] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+
+    @property
+    def project_ids(self) -> list[int]:
+        try:
+            raw = json.loads(self.project_ids_json) if self.project_ids_json else []
+            return [int(x) for x in raw]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return []
+
+    @project_ids.setter
+    def project_ids(self, value: list[int]) -> None:
+        self.project_ids_json = json.dumps([int(x) for x in value]) if value else "[]"
+
+
+class BriefingRun(Base):
+    __tablename__ = "briefing_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "briefing_id",
+            "window_start",
+            "window_end",
+            name="uq_briefing_runs_briefing_window",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    briefing_id: Mapped[int] = mapped_column(
+        ForeignKey("briefing_definitions.id", ondelete="CASCADE"), index=True
+    )
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime, index=True)
+    window_end: Mapped[datetime] = mapped_column(DateTime, index=True)
+    input_text: Mapped[str] = mapped_column(Text, default="")
+    output_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    briefing: Mapped[BriefingDefinition] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+    owner_user: Mapped[User] = relationship()
+
+    @property
+    def output(self) -> dict:
+        try:
+            return json.loads(self.output_json) if self.output_json else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @output.setter
+    def output(self, value: dict) -> None:
+        self.output_json = json.dumps(value) if value else "{}"
+
+
 class ApiKey(Base):
     """Tenant-scoped API key for OpenAI-compatible and automation access."""
 
@@ -433,6 +533,7 @@ def init_db() -> None:
     _ensure_connector_sync_items()
     _ensure_automation_tables()
     _ensure_incident_resolution_table()
+    _ensure_briefing_tables()
     _ensure_kg_tables()
     _ensure_reindex_jobs_table()
     _ensure_user_tenant_role_column()
@@ -593,6 +694,21 @@ def _ensure_incident_resolution_table() -> None:
     inspector = inspect(engine)
     if "incident_resolutions" not in inspector.get_table_names():
         Base.metadata.create_all(bind=engine, tables=[IncidentResolution.__table__])
+
+
+def _ensure_briefing_tables() -> None:
+    """Ensure briefing identity/definition/run tables exist."""
+    inspector = inspect(engine)
+    existing = inspector.get_table_names()
+    tables = []
+    if "user_external_identities" not in existing:
+        tables.append(UserExternalIdentity.__table__)
+    if "briefing_definitions" not in existing:
+        tables.append(BriefingDefinition.__table__)
+    if "briefing_runs" not in existing:
+        tables.append(BriefingRun.__table__)
+    if tables:
+        Base.metadata.create_all(bind=engine, tables=tables)
 
 
 def _ensure_reindex_jobs_table() -> None:

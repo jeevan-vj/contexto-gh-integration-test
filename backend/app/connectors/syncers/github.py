@@ -15,6 +15,7 @@ import asyncio
 import shutil
 import subprocess
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,20 @@ logger = get_logger(__name__)
 GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = "https://api.github.com/graphql"
 GIT_CLONE_TIMEOUT = 180
+
+
+def _parse_github_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        # GitHub returns ISO8601 like 2024-01-01T12:00:00Z
+        normalized = value.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(normalized)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt
+    except ValueError:
+        return None
 
 
 class GitHubSyncer(BaseSyncer):
@@ -73,7 +88,7 @@ class GitHubSyncer(BaseSyncer):
     async def sync(self) -> SyncResult:
         repos = self.config.get("repos", [])
         source_types = set(self.config.get("source_types", [
-            "repository", "issues", "pull_requests", "wiki", "discussions", "readme",
+            "repository", "issues", "pull_requests", "wiki", "discussions", "readme", "commits",
         ]))
 
         result = SyncResult()
@@ -102,6 +117,11 @@ class GitHubSyncer(BaseSyncer):
                     if "pull_requests" in source_types:
                         self._report_progress(f"Syncing PRs from {repo_short}...", result.items_synced)
                         n = await self._sync_pull_requests(client, repo)
+                        result.items_synced += n
+
+                    if "commits" in source_types:
+                        self._report_progress(f"Syncing commits from {repo_short}...", result.items_synced)
+                        n = await self._sync_commits(client, repo)
                         result.items_synced += n
 
                     if "wiki" in source_types:
@@ -133,7 +153,7 @@ class GitHubSyncer(BaseSyncer):
     async def sync_repo(self, repo: str) -> SyncResult:
         """Sync a single repo (for per-repo Celery tasks)."""
         source_types = set(self.config.get("source_types", [
-            "repository", "issues", "pull_requests", "wiki", "discussions", "readme",
+            "repository", "issues", "pull_requests", "wiki", "discussions", "readme", "commits",
         ]))
         result = SyncResult()
         repo_short = repo.split("/")[-1]
@@ -158,6 +178,11 @@ class GitHubSyncer(BaseSyncer):
                 if "pull_requests" in source_types:
                     self._report_progress(f"Syncing PRs from {repo_short}...", result.items_synced)
                     n = await self._sync_pull_requests(client, repo)
+                    result.items_synced += n
+
+                if "commits" in source_types:
+                    self._report_progress(f"Syncing commits from {repo_short}...", result.items_synced)
+                    n = await self._sync_commits(client, repo)
                     result.items_synced += n
 
                 if "wiki" in source_types:
@@ -276,6 +301,10 @@ class GitHubSyncer(BaseSyncer):
         state = issue.get("state", "open")
         labels = [l["name"] for l in issue.get("labels", [])]
         author = issue.get("user", {}).get("login", "")
+        assignees = issue.get("assignees") or []
+        assignee_logins = [a.get("login", "") for a in assignees if a.get("login")]
+        primary_assignee = assignee_logins[0] if assignee_logins else ""
+        updated_at = _parse_github_datetime(issue.get("updated_at"))
 
         comments_resp = await self._get_paginated(
             client, f"{GITHUB_API}/repos/{repo}/issues/{number}/comments",
@@ -300,7 +329,12 @@ class GitHubSyncer(BaseSyncer):
                 "state": state,
                 "labels": labels,
                 "author": author,
+                "actor_id": author,
+                "actor_login": author,
+                "assignee_id": primary_assignee,
+                "assignee_login": primary_assignee,
             },
+            source_updated_at=updated_at,
         )
 
     # ------------------------------------------------------------------
@@ -322,6 +356,7 @@ class GitHubSyncer(BaseSyncer):
         state = pr.get("state", "open")
         merged = pr.get("merged", False)
         author = pr.get("user", {}).get("login", "")
+        updated_at = _parse_github_datetime(pr.get("merged_at") or pr.get("updated_at"))
 
         reviews = await self._get_paginated(
             client, f"{GITHUB_API}/repos/{repo}/pulls/{number}/reviews",
@@ -360,8 +395,72 @@ class GitHubSyncer(BaseSyncer):
                 "state": state,
                 "merged": merged,
                 "author": author,
+                "actor_id": author,
+                "actor_login": author,
+                "assignee_id": author,
+                "assignee_login": author,
             },
+            source_updated_at=updated_at,
         )
+
+    # ------------------------------------------------------------------
+    # Commits
+    # ------------------------------------------------------------------
+
+    async def _sync_commits(self, client: httpx.AsyncClient, repo: str) -> int:
+        # Cap at first 3 pages (300 commits) to keep sync bounded.
+        commits: list[dict] = []
+        url: str | None = f"{GITHUB_API}/repos/{repo}/commits"
+        params: dict[str, str] = {"per_page": "100"}
+        for _ in range(3):
+            if not url:
+                break
+            resp = await client.get(url, headers=self._headers(), params=params)
+            resp.raise_for_status()
+            batch = resp.json()
+            if not isinstance(batch, list):
+                break
+            commits.extend(batch)
+            url = resp.links.get("next", {}).get("url")
+            params = {}
+
+        count = 0
+        for commit in commits:
+            sha = commit.get("sha") or ""
+            if not sha:
+                continue
+            short_sha = sha[:7]
+            commit_info = commit.get("commit") or {}
+            message = (commit_info.get("message") or "").strip() or "(no message)"
+            author_login = (commit.get("author") or {}).get("login") or ""
+            author_name = (commit_info.get("author") or {}).get("name") or author_login or "unknown"
+            actor = author_login or author_name
+            updated_at = _parse_github_datetime(
+                (commit_info.get("committer") or {}).get("date")
+                or (commit_info.get("author") or {}).get("date")
+            )
+            html_url = commit.get("html_url") or f"https://github.com/{repo}/commit/{sha}"
+            doc = (
+                f"# Commit {short_sha}\n\n"
+                f"**Repo:** {repo}\n**Author:** {actor}\n\n"
+                f"{message}"
+            )
+            count += await self._ingest_text(
+                text=doc,
+                source_name=f"{repo}/commit/{sha}",
+                source_type="github_commit",
+                source_url=html_url,
+                extra_metadata={
+                    "repo": repo,
+                    "commit_sha": sha,
+                    "author": actor,
+                    "actor_id": actor,
+                    "actor_login": actor,
+                },
+                source_updated_at=updated_at,
+            )
+        logger.info("github_commits_synced", repo=repo, count=count)
+        return count
 
     # ------------------------------------------------------------------
     # Wiki

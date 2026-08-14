@@ -129,7 +129,7 @@ class Citation(BaseModel):
     source_name: str
     source_type: Literal[
         "document", "video", "email", "resolved_chat", "source_code",
-        "github_issue", "github_pr", "github_wiki", "github_discussion",
+        "github_issue", "github_pr", "github_wiki", "github_discussion", "github_commit",
         "slack_message", "confluence_page", "jira_issue",
         "ado_work_item", "ado_wiki", "sharepoint_document", "sharepoint_page",
         "teams_thread", "onenote_page", "resolved_incident",
@@ -490,3 +490,83 @@ class IncidentResolutionOut(BaseModel):
     wrote_jira_comment: bool = False
     source_name: str
     created_at: datetime
+
+
+BriefingType = Literal["morning_focus", "end_of_day"]
+ExternalIdentityProvider = Literal["jira", "github", "slack"]
+
+
+class ExternalIdentityBinding(BaseModel):
+    provider: ExternalIdentityProvider
+    external_actor_id: str = Field(min_length=1, max_length=255)
+
+
+class ExternalIdentityOut(BaseModel):
+    id: int
+    user_id: int
+    tenant_id: int
+    provider: str
+    external_actor_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ExternalIdentityUpsert(BaseModel):
+    tenant_id: int
+    identities: list[ExternalIdentityBinding] = Field(default_factory=list)
+
+
+class BriefingCreate(BaseModel):
+    tenant_id: int
+    name: str = Field(min_length=1, max_length=255)
+    briefing_type: BriefingType
+    project_ids: list[int] = Field(min_length=1)
+    schedule_time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    timezone: str = Field(min_length=1, max_length=64)
+    enabled: bool = True
+
+
+class BriefingUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    briefing_type: BriefingType | None = None
+    project_ids: list[int] | None = Field(default=None, min_length=1)
+    schedule_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    enabled: bool | None = None
+
+
+class BriefingOut(BaseModel):
+    id: int
+    owner_user_id: int
+    tenant_id: int
+    name: str
+    briefing_type: str
+    project_ids: list[int]
+    schedule_time: str
+    timezone: str
+    enabled: bool
+    next_run_at: datetime | None = None
+    last_evidence_cursor_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BriefingRunOut(BaseModel):
+    id: int
+    briefing_id: int
+    tenant_id: int
+    owner_user_id: int
+    status: str
+    window_start: datetime
+    window_end: datetime
+    input_text: str
+    output: dict[str, Any]
+    error_message: str | None = None
+    started_at: datetime
+    completed_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)

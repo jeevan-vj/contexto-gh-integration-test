@@ -507,3 +507,39 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 
 **Related:** IA1 canonical incident memory, GC1 generic-chat destination constraint, ADR-0001, and [`backend/app/ingestion/chat_ingest.py`](../backend/app/ingestion/chat_ingest.py).
 
+---
+
+## 18. Scheduled Personal Briefings (BRIEF-*)
+
+*Citation-backed Morning Focus / End-of-Day digests for a user’s selected projects. In-app delivery only for MVP. Spec: [`docs/SCHEDULED_BRIEFINGS_SPEC.md`](./SCHEDULED_BRIEFINGS_SPEC.md).*
+
+### Product framing
+
+- Contexto remains memory + retrieval + cited synthesis — not a generic agent builder or notification platform.
+- Personal claims require configured external identities and must cite SoR evidence (Jira / GitHub / Slack).
+- Empty windows and missing identities produce explicit setup / “no evidence” outcomes — never invented work.
+
+### Backlog
+
+| ID | Item | Priority | Status | Acceptance criteria |
+|----|------|----------|--------|---------------------|
+| BRIEF-0 | Spec + activity evidence prerequisites (`source_updated_at`, actor metadata, GitHub commits, time/actor retrieval filters) | P1 | ✅ `done` | Spec shipped; connector ingest stores authoritative timestamps/actors; search supports window + actor filters |
+| BRIEF-1 | `UserExternalIdentity` + `BriefingDefinition` + `BriefingRun` models and tenant-safe APIs | P1 | ✅ `done` | CRUD + identity upsert; project/timezone validation; 401/403/422 coverage |
+| BRIEF-2 | Evidence-window retrieval + Morning/EOD cited synthesis (cite-or-abstain) | P1 | ✅ `done` | Per-project grouped output with citations; empty evidence path |
+| BRIEF-3 | Celery Beat dispatcher + manual run (timezone/DST, idempotent windows) | P1 | ✅ `done` | Due definitions enqueue once per window; manual run works |
+| BRIEF-4 | Outbound delivery (email / Slack / Teams) | P3 | ⏸ `deferred` | Deferred; in-app history is MVP delivery |
+
+### Explicitly out of scope
+
+- Free-form agent/prompt builder
+- Team-wide (non-personal) digests in MVP
+- Replacing Jira/GitHub/Slack as systems of record
+- Autonomous SoR write-back from briefings
+
+### Changelog
+
+| Date | Note |
+|------|------|
+| 2026-08-14 | BRIEF-* opened: scheduled personal Morning Focus / EOD briefings (in-app), with activity-evidence prerequisites before generation. Spec: `docs/SCHEDULED_BRIEFINGS_SPEC.md`. |
+| 2026-08-14 | BRIEF-0..3 done: activity timestamps/actors + GitHub commits + time/actor retrieval; briefing models/API/identities; Celery Beat + cited Morning/EOD generation; in-app `/dashboard/briefings` UI. BRIEF-4 outbound delivery remains deferred. |
+

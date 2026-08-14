@@ -1,4 +1,4 @@
-"""Celery Beat schedule for periodic sync."""
+"""Celery Beat schedule for periodic sync and briefings."""
 
 from app.config import get_settings
 
@@ -12,3 +12,10 @@ if settings.sync_scheduled_enabled:
         "schedule": settings.sync_interval_hours * 3600.0,
         "options": {"expires": 3600},
     }
+
+# Personal briefings: check due definitions every 60s.
+beat_schedule["dispatch_due_briefings"] = {
+    "task": "app.background.tasks.briefing.dispatch_due_briefings",
+    "schedule": 60.0,
+    "options": {"expires": 55},
+}

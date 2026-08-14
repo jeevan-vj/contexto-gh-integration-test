@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug, Bot } from "lucide-react";
+import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug, Bot, CalendarClock } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 import { ChatHistory } from "@/components/layout/chat-history";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
@@ -111,6 +111,17 @@ export function Sidebar() {
           >
             <Bot size={18} />
             {!isCollapsed && <span>Automations</span>}
+          </Link>
+
+          <Link
+            href="/dashboard/briefings"
+            className={`flex items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
+              isCollapsed ? "justify-center" : "gap-3"
+            }`}
+            title="Briefings"
+          >
+            <CalendarClock size={18} />
+            {!isCollapsed && <span>Briefings</span>}
           </Link>
 
           <button

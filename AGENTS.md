@@ -250,6 +250,16 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 - `GET /api/connectors/instances/{id}/repos` - Proxy to GitHub API for repo listing
 - `POST /api/webhooks/github` - GitHub webhook receiver (HMAC-verified, dispatches to syncer)
 
+### Briefings (personal Morning Focus / End-of-Day)
+- `GET /api/briefings?tenant_id=` - List owner’s briefing definitions
+- `POST /api/briefings` - Create (`morning_focus` | `end_of_day`, project_ids, schedule_time, timezone)
+- `GET /api/briefings/{id}` / `PATCH` / `DELETE` - Owner-scoped CRUD
+- `POST /api/briefings/{id}/run` - Manual run (idempotent per evidence window)
+- `GET /api/briefings/{id}/runs` - Run history with cited `output.final_answer`
+- `GET /api/briefings/identities?tenant_id=` / `PUT /api/briefings/identities` - External identity bindings (jira/github/slack)
+- Celery Beat `dispatch_due_briefings` every 60s; UI at `/dashboard/briefings`
+- Spec: [`docs/SCHEDULED_BRIEFINGS_SPEC.md`](docs/SCHEDULED_BRIEFINGS_SPEC.md)
+
 ### MCP (stdio; Cursor / external tools)
 
 Entry: `python -m app.mcp_server` (see `.cursor/mcp.json`, [`docs/AIR_GAPPED_DEPLOYMENT.md`](docs/AIR_GAPPED_DEPLOYMENT.md)).

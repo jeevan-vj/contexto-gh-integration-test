@@ -21,6 +21,7 @@ export type Citation = {
     | "github_pr"
     | "github_wiki"
     | "github_discussion"
+    | "github_commit"
     | "slack_message"
     | "confluence_page"
     | "jira_issue"
@@ -276,6 +277,50 @@ export interface AutomationRun {
   tenant_id: number;
   status: string;
   trigger_summary: string;
+  input_text: string;
+  output: Record<string, unknown>;
+  error_message: string | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export type BriefingType = "morning_focus" | "end_of_day";
+export type ExternalIdentityProvider = "jira" | "github" | "slack";
+
+export interface ExternalIdentity {
+  id: number;
+  user_id: number;
+  tenant_id: number;
+  provider: ExternalIdentityProvider | string;
+  external_actor_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Briefing {
+  id: number;
+  owner_user_id: number;
+  tenant_id: number;
+  name: string;
+  briefing_type: BriefingType | string;
+  project_ids: number[];
+  schedule_time: string;
+  timezone: string;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_evidence_cursor_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BriefingRun {
+  id: number;
+  briefing_id: number;
+  tenant_id: number;
+  owner_user_id: number;
+  status: string;
+  window_start: string;
+  window_end: string;
   input_text: string;
   output: Record<string, unknown>;
   error_message: string | null;

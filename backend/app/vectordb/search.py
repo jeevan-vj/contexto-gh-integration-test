@@ -1,4 +1,9 @@
+"""Qdrant search helpers with tenant isolation and optional activity filters."""
+
+from __future__ import annotations
+
 import time
+from datetime import datetime
 
 from qdrant_client.http import models as qm
 
@@ -6,8 +11,19 @@ from app.config import get_settings
 from app.logging import get_logger
 from app.vectordb.client import get_qdrant_client
 
-
 logger = get_logger(__name__)
+
+
+def _to_unix_ts(value: datetime | int | float | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if value.tzinfo is None:
+        from datetime import UTC
+
+        value = value.replace(tzinfo=UTC)
+    return int(value.timestamp())
 
 
 def _build_tenant_filter(
@@ -15,6 +31,13 @@ def _build_tenant_filter(
     tenant_id: int | None = None,
     tenant_ids: list[int] | None = None,
     project_id: int | None = None,
+    updated_after: datetime | int | float | None = None,
+    updated_before: datetime | int | float | None = None,
+    actor_ids: list[str] | None = None,
+    actor_logins: list[str] | None = None,
+    assignee_ids: list[str] | None = None,
+    assignee_logins: list[str] | None = None,
+    source_types: list[str] | None = None,
 ) -> qm.Filter:
     """Build a Qdrant filter that always constrains to one or more authorized tenants."""
     ids: list[int] = []
@@ -26,7 +49,7 @@ def _build_tenant_filter(
     if not ids:
         raise ValueError("tenant_id or non-empty tenant_ids is required for vector search")
 
-    must_conditions: list[qm.FieldCondition] = []
+    must_conditions: list[qm.FieldCondition | qm.Filter] = []
     if len(ids) == 1:
         must_conditions.append(
             qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(ids[0])))
@@ -44,6 +67,52 @@ def _build_tenant_filter(
             qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id)))
         )
 
+    after_ts = _to_unix_ts(updated_after)
+    before_ts = _to_unix_ts(updated_before)
+    if after_ts is not None or before_ts is not None:
+        range_kwargs: dict[str, int] = {}
+        if after_ts is not None:
+            range_kwargs["gte"] = after_ts
+        if before_ts is not None:
+            range_kwargs["lte"] = before_ts
+        must_conditions.append(
+            qm.FieldCondition(key="source_updated_at", range=qm.Range(**range_kwargs))
+        )
+
+    if source_types:
+        must_conditions.append(
+            qm.FieldCondition(key="source_type", match=qm.MatchAny(any=list(source_types)))
+        )
+
+    # Actor match: any of the provided identity keys (OR across keys, AND with tenant/time).
+    actor_should: list[qm.FieldCondition] = []
+    if actor_ids:
+        actor_should.append(
+            qm.FieldCondition(key="actor_id", match=qm.MatchAny(any=[str(v) for v in actor_ids]))
+        )
+    if actor_logins:
+        actor_should.append(
+            qm.FieldCondition(
+                key="actor_login", match=qm.MatchAny(any=[str(v) for v in actor_logins])
+            )
+        )
+    if assignee_ids:
+        actor_should.append(
+            qm.FieldCondition(
+                key="assignee_id", match=qm.MatchAny(any=[str(v) for v in assignee_ids])
+            )
+        )
+    if assignee_logins:
+        actor_should.append(
+            qm.FieldCondition(
+                key="assignee_login", match=qm.MatchAny(any=[str(v) for v in assignee_logins])
+            )
+        )
+    if actor_should:
+        must_conditions.append(
+            qm.Filter(min_should=qm.MinShould(conditions=actor_should, min_count=1))
+        )
+
     return qm.Filter(must=must_conditions)
 
 
@@ -56,6 +125,13 @@ def search_chunks(
     limit: int | None = None,
     score_threshold: float | None = None,
     sparse_vector: qm.SparseVector | None = None,
+    updated_after: datetime | int | float | None = None,
+    updated_before: datetime | int | float | None = None,
+    actor_ids: list[str] | None = None,
+    actor_logins: list[str] | None = None,
+    assignee_ids: list[str] | None = None,
+    assignee_logins: list[str] | None = None,
+    source_types: list[str] | None = None,
 ) -> list[dict]:
     settings = get_settings()
     client = get_qdrant_client()
@@ -69,6 +145,13 @@ def search_chunks(
         tenant_id=tenant_id,
         tenant_ids=tenant_ids,
         project_id=project_id,
+        updated_after=updated_after,
+        updated_before=updated_before,
+        actor_ids=actor_ids,
+        actor_logins=actor_logins,
+        assignee_ids=assignee_ids,
+        assignee_logins=assignee_logins,
+        source_types=source_types,
     )
     hybrid = settings.rag_hybrid_search_enabled and sparse_vector is not None
 
@@ -124,6 +207,56 @@ def search_chunks(
         top_score=items[0]["score"] if items else None,
         latency_ms=elapsed_ms,
         hybrid=hybrid,
+        updated_after=_to_unix_ts(updated_after),
+        updated_before=_to_unix_ts(updated_before),
+    )
+    return items
+
+
+def scroll_activity_chunks(
+    *,
+    tenant_id: int,
+    project_id: int | None = None,
+    updated_after: datetime | int | float | None = None,
+    updated_before: datetime | int | float | None = None,
+    actor_ids: list[str] | None = None,
+    actor_logins: list[str] | None = None,
+    assignee_ids: list[str] | None = None,
+    assignee_logins: list[str] | None = None,
+    source_types: list[str] | None = None,
+    limit: int = 200,
+) -> list[dict]:
+    """Scroll chunks matching an activity window + actor filters (no semantic query)."""
+    settings = get_settings()
+    client = get_qdrant_client()
+    query_filter = _build_tenant_filter(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        updated_after=updated_after,
+        updated_before=updated_before,
+        actor_ids=actor_ids,
+        actor_logins=actor_logins,
+        assignee_ids=assignee_ids,
+        assignee_logins=assignee_logins,
+        source_types=source_types,
+    )
+    started_at = time.perf_counter()
+    result, _next = client.scroll(
+        collection_name=settings.qdrant_collection,
+        scroll_filter=query_filter,
+        limit=limit,
+        with_payload=True,
+        with_vectors=False,
+    )
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+    items = [{"id": str(point.id), "payload": point.payload or {}, "score": 1.0} for point in result]
+    items = [item for item in items if str((item.get("payload") or {}).get("tenant_id")) == str(tenant_id)]
+    logger.info(
+        "scroll_activity",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        result_count=len(items),
+        latency_ms=elapsed_ms,
     )
     return items
 

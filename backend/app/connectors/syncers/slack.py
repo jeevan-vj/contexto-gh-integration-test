@@ -6,6 +6,7 @@ conversations.replies APIs.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -16,6 +17,13 @@ from app.logging import get_logger
 logger = get_logger(__name__)
 
 SLACK_API = "https://slack.com/api"
+
+
+def _slack_ts_to_datetime(ts: str) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(float(ts), tz=UTC)
+    except (TypeError, ValueError):
+        return None
 
 
 class SlackSyncer(BaseSyncer):
@@ -68,6 +76,18 @@ class SlackSyncer(BaseSyncer):
             return None
         return data.get("channel", {}).get("name", "")
 
+    async def _get_permalink(self, client: httpx.AsyncClient, channel_id: str, ts: str) -> str:
+        resp = await client.get(
+            f"{SLACK_API}/chat.getPermalink",
+            headers=self._headers(),
+            params={"channel": channel_id, "message_ts": ts},
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("ok") and data.get("permalink"):
+                return str(data["permalink"])
+        return f"https://app.slack.com/archives/{channel_id}/p{ts.replace('.', '')}"
+
     async def _sync_channel(
         self, client: httpx.AsyncClient, channel_id: str, channel_name: str | None
     ) -> int:
@@ -100,10 +120,11 @@ class SlackSyncer(BaseSyncer):
                     continue
                 ts = msg.get("ts", "")
                 user_id = msg.get("user", "unknown")
-                thread_ts = msg.get("thread_ts")
+                thread_ts = msg.get("thread_ts") or ts
                 thread_text = ""
 
-                if thread_ts and thread_ts != ts:
+                # Always fetch replies for the canonical thread root.
+                if thread_ts:
                     replies = await self._fetch_replies(client, channel_id, thread_ts)
                     thread_text = "\n\n".join(replies)
 
@@ -111,18 +132,23 @@ class SlackSyncer(BaseSyncer):
                 if thread_text:
                     full_text += f"\n\n## Thread replies\n\n{thread_text}"
 
-                source_url = f"https://app.slack.com/client/.../C...?msg={ts}"
+                source_url = await self._get_permalink(client, channel_id, ts)
+                updated_at = _slack_ts_to_datetime(ts)
                 n = await self._ingest_text(
                     text=full_text,
-                    source_name=f"{display}/{ts}",
+                    source_name=f"slack/{channel_id}/{thread_ts}",
                     source_type="slack_message",
                     source_url=source_url,
                     extra_metadata={
                         "channel_id": channel_id,
                         "channel_name": display,
                         "ts": ts,
+                        "thread_ts": thread_ts,
                         "user": user_id,
+                        "actor_id": user_id,
+                        "actor_login": user_id,
                     },
+                    source_updated_at=updated_at,
                 )
                 count += n
 

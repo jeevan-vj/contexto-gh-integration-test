@@ -21,6 +21,16 @@ Create `backend/app/connectors/syncers/<provider>.py` extending [`BaseSyncer`](.
 
 Use `_ingest_text()` / `ingest_source_directory()` for content; never bypass tenant/project scoping. `_ingest_text` delegates to shared [`app/ingestion/text.py`](../backend/app/ingestion/text.py) `ingest_text_content` (same path as MCP `ingest_text`).
 
+### Activity metadata invariants (BRIEF-0)
+
+Pass authoritative activity fields through ingest so briefings and recency ranking are correct:
+
+- `source_updated_at` — event time from the provider (Jira `updated`, GitHub `updated_at`/`merged_at`/commit date, Slack message `ts`), not sync wall-clock
+- `actor_id` / `actor_login` — who authored or owns the activity
+- `assignee_id` / `assignee_login` — when the provider has assignment
+- Stable ID-based `source_name` (never title-only)
+- Promote actor fields into top-level Qdrant payload (versioned upsert does this) so `search_chunks` / `scroll_activity_chunks` can filter
+
 Register in [`get_syncer()`](../backend/app/connectors/syncers/__init__.py).
 
 ## API surface (unchanged for extensions)

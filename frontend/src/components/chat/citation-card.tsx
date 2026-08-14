@@ -44,6 +44,8 @@ function getIcon(citation: Citation) {
       return <BookOpen size={14} className="text-blue-400" />;
     case "github_discussion":
       return <MessageSquare size={14} className="text-yellow-400" />;
+    case "github_commit":
+      return <Github size={14} className="text-gray-300" />;
     case "web_search":
       return <Globe size={14} className="text-cyan-400" />;
     case "source_code":
@@ -84,6 +86,7 @@ function getTypeLabel(type: string): string | null {
     case "github_pr": return "PR";
     case "github_wiki": return "Wiki";
     case "github_discussion": return "Discussion";
+    case "github_commit": return "Commit";
     case "sharepoint_page": return "SharePoint page";
     case "teams_thread": return "Teams thread";
     case "onenote_page": return "OneNote page";

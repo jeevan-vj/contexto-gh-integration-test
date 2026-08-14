@@ -124,7 +124,9 @@ class JiraSyncer(BaseSyncer):
                     desc_text = description
 
                 status = (fields.get("status") or {}).get("name", "")
-                assignee = (fields.get("assignee") or {}).get("displayName", "")
+                assignee_obj = fields.get("assignee") or {}
+                assignee = assignee_obj.get("displayName", "") if isinstance(assignee_obj, dict) else ""
+                assignee_id = assignee_obj.get("accountId", "") if isinstance(assignee_obj, dict) else ""
                 updated_at = _parse_jira_datetime(fields.get("updated"))
                 if updated_at and (max_updated_at is None or updated_at > max_updated_at):
                     max_updated_at = updated_at
@@ -146,6 +148,10 @@ class JiraSyncer(BaseSyncer):
                         "issue_key": key,
                         "status": status,
                         "assignee": assignee,
+                        "assignee_id": assignee_id,
+                        "assignee_login": assignee,
+                        "actor_id": assignee_id,
+                        "actor_login": assignee,
                     },
                     external_updated_at=updated_at,
                     seen_at=seen_at,

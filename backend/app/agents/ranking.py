@@ -19,6 +19,7 @@ DEFAULT_RECENCY_HALF_LIVES_DAYS: dict[str, float] = {
     "resolved_incident": 30.0,
     "github_issue": 90.0,
     "github_pr": 90.0,
+    "github_commit": 30.0,
     "jira_issue": 90.0,
     "document": 0.0,
     "email": 0.0,

@@ -111,13 +111,30 @@ class TestSlackSyncer:
                 mock_resp2.json.return_value = {
                     "ok": True,
                     "messages": [
-                        {"type": "message", "text": "Hello world", "ts": "123", "user": "U1"},
+                        {"type": "message", "text": "Hello world", "ts": "123.0", "user": "U1"},
                     ],
                     "response_metadata": {},
                 }
 
+                mock_replies = MagicMock()
+                mock_replies.status_code = 200
+                mock_replies.json.return_value = {
+                    "ok": True,
+                    "messages": [{"ts": "123.0", "text": "Hello world", "user": "U1"}],
+                    "response_metadata": {},
+                }
+
+                mock_permalink = MagicMock()
+                mock_permalink.status_code = 200
+                mock_permalink.json.return_value = {
+                    "ok": True,
+                    "permalink": "https://acme.slack.com/archives/C123/p123",
+                }
+
                 mock_client = MagicMock()
-                mock_client.get = AsyncMock(side_effect=[mock_resp1, mock_resp2])
+                mock_client.get = AsyncMock(
+                    side_effect=[mock_resp1, mock_resp2, mock_replies, mock_permalink]
+                )
 
                 mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
                 mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=None)
