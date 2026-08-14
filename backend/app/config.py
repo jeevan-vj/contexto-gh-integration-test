@@ -156,6 +156,8 @@ class Settings(BaseSettings):
 
     # MCP server (J5): require CONTEXTO_API_KEY env matching tenant_id on tools
     mcp_require_api_key: bool = False
+    # MCP ingest (MCP-INGEST-1): max Markdown/plain-text payload size
+    mcp_max_text_chars: int = 500_000
 
     # Platform (P3): per-tenant rate limits
     rate_limit_enabled: bool = True

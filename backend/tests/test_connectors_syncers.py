@@ -21,7 +21,7 @@ def mock_connector_instance() -> ConnectorInstance:
 
 @pytest.fixture
 def mock_ingest():
-    with patch("app.connectors.syncers.base.upsert_chunks") as mock:
+    with patch("app.connectors.syncers.base.ingest_text_content") as mock:
         mock.return_value = 1
         yield mock
 
@@ -30,23 +30,22 @@ class TestBaseSyncer:
     @pytest.mark.asyncio
     async def test_ingest_text_empty_returns_zero(self, mock_connector_instance, mock_ingest):
         with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            with patch("app.connectors.syncers.base.chunk_text", return_value=[]):
-                from app.connectors.syncers.slack import SlackSyncer
+            from app.connectors.syncers.slack import SlackSyncer
 
-                syncer = SlackSyncer(mock_connector_instance)
-                n = await syncer._ingest_text("", "source", "slack_message")
-                assert n == 0
-                mock_ingest.assert_not_called()
+            syncer = SlackSyncer(mock_connector_instance)
+            n = await syncer._ingest_text("", "source", "slack_message")
+            assert n == 0
+            mock_ingest.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_ingest_text_whitespace_only_returns_zero(self, mock_connector_instance, mock_ingest):
         with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            with patch("app.connectors.syncers.base.chunk_text", return_value=[]):
-                from app.connectors.syncers.slack import SlackSyncer
+            from app.connectors.syncers.slack import SlackSyncer
 
-                syncer = SlackSyncer(mock_connector_instance)
-                n = await syncer._ingest_text("   \n  ", "source", "slack_message")
-                assert n == 0
+            syncer = SlackSyncer(mock_connector_instance)
+            n = await syncer._ingest_text("   \n  ", "source", "slack_message")
+            assert n == 0
+            mock_ingest.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_ingest_if_changed_skips_unchanged_content(self, mock_connector_instance):

@@ -49,6 +49,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | J3 | **“Index built with model X” banner** | P1 | ✅ `done` | | Index mismatch/info banner in dashboard layout |
 | J4 | **Chat “agent mode”** (tool loop: search / ask / optional list docs) | P2 | ✅ `done` | | Research mode → `agent_tools` node (`search_knowledge`, `get_document` hints) |
 | J5 | **MCP auth** (API keys / OAuth, no bare `tenant_id`) | P2 | ✅ `done` | | `MCP_REQUIRE_API_KEY` + `CONTEXTO_API_KEY` env; [`app/mcp/auth.py`](../backend/app/mcp/auth.py) |
+| MCP-INGEST-1 | **MCP `ingest_text`** (Markdown/plain text write path for Cursor) | P1 | ✅ `done` | | Curator/admin API key; tenant/project scoped; sync job + versioned upsert; no paths/bytes/URLs; [`app/mcp_server.py`](../backend/app/mcp_server.py) `ingest_text` |
 | J6 | **Connector “extension” contract** | P3 | ✅ `done` | | [`docs/CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md) |
 | J7 | **Air-gapped deployment guide** | P2 | ✅ `done` | | [`docs/AIR_GAPPED_DEPLOYMENT.md`](./AIR_GAPPED_DEPLOYMENT.md) |
 | J8 | **Jan UI parity** (regenerate, edit message, branch) | P3 | ✅ `done` | | Regenerate/edit in [`message-bubble.tsx`](../frontend/src/components/chat/message-bubble.tsx); session branch via chat API |

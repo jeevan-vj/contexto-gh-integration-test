@@ -19,7 +19,7 @@ Create `backend/app/connectors/syncers/<provider>.py` extending [`BaseSyncer`](.
 | `sync()` | Full sync; report progress via `_report_progress()` |
 | `sync_incremental(event_type, payload)` | Webhook or poll-driven delta |
 
-Use `_ingest_text()` / `ingest_source_directory()` for content; never bypass tenant/project scoping.
+Use `_ingest_text()` / `ingest_source_directory()` for content; never bypass tenant/project scoping. `_ingest_text` delegates to shared [`app/ingestion/text.py`](../backend/app/ingestion/text.py) `ingest_text_content` (same path as MCP `ingest_text`).
 
 Register in [`get_syncer()`](../backend/app/connectors/syncers/__init__.py).
 

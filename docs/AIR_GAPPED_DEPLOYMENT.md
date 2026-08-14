@@ -61,10 +61,16 @@ OPENAI_EMBEDDING_MODEL=nomic-embed-text
 
 ## MCP in locked-down environments
 
-Enable tenant-scoped MCP auth:
+Enable tenant-scoped MCP auth for read tools:
 
 ```bash
 MCP_REQUIRE_API_KEY=true
+```
+
+Optional payload ceiling for Markdown/plain-text ingest (default `500000`):
+
+```bash
+MCP_MAX_TEXT_CHARS=500000
 ```
 
 In `.cursor/mcp.json` (or IDE MCP config):
@@ -84,7 +90,26 @@ In `.cursor/mcp.json` (or IDE MCP config):
 }
 ```
 
-Tools pass `tenant_id` that must match the API key’s tenant.
+Tools pass `tenant_id` that must match the API key’s tenant. Project-scoped keys are bound to their project.
+
+### MCP ingest from Cursor (MCP-INGEST-1)
+
+Contexto MCP is **stdio-local** and accepts **Markdown/plain text only** for writes. It does **not** read client filesystem paths, download URLs, or accept binary/base64 uploads.
+
+**Workflow:**
+
+1. Create a tenant API key as a **curator or admin** (`POST /api/tenants/{id}/api-keys`).
+2. Set `CONTEXTO_API_KEY` in the MCP server env (see above).
+3. In Cursor, convert a local PDF/Word/etc. document to Markdown (Cursor-side extraction).
+4. Call MCP tool `ingest_text` with `tenant_id`, `project_id`, stable `source_name`, and the Markdown `content`.
+5. Verify with `list_documents`, `search_knowledge`, or `ask_contexto`.
+
+**Trust boundary:**
+
+- `ingest_text` always requires a valid API key (even when `MCP_REQUIRE_API_KEY=false` for reads).
+- Key owner must have curator/admin role on the tenant.
+- Re-ingesting the same `source_name` for the same tenant/project replaces the prior indexed revision.
+- Prefer connectors/REST multipart for large binaries and systems-of-record sync.
 
 ## Bootstrap checklist
 

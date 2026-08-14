@@ -691,3 +691,50 @@ Chat perf work made `selectSession` require the new cursor pagination route. The
 ### Date
 
 2026-08-14
+
+## Issue
+
+MCP write path needed for Cursor-driven knowledge capture without trusting client file paths
+
+### Symptoms
+
+- Cursor could query Contexto via MCP (`search_knowledge` / `ask_contexto`) but could not persist extracted PDF/Word knowledge back into the tenant memory.
+- Ad-hoc workarounds (local path args, URL fetch) would break under stdio MCP and create SSRF / filesystem trust issues.
+
+### Root Cause
+
+MCP server was read-only. Auth was tenant allowlisting only (no curator RBAC, no project-scoped key binding on writes).
+
+### Investigation
+
+- Confirmed stdio-only Cursor transport (`.cursor/mcp.json`) — client paths are not server-visible.
+- REST ingest already parses PDF/DOCX; connectors already use `_ingest_text` → `upsert_chunks`.
+- API keys carry `user_id` + optional `project_id` suitable for curator checks via `load_tenant_roles`.
+
+### Solution
+
+- Added shared `ingest_text_content` and synchronous `run_text_ingest_job`.
+- Added MCP tool `ingest_text` (Markdown/plain text only) with always-on API key + curator/admin requirement.
+- Extended `authorize_mcp` for project-scoped keys and ingest RBAC; hardened tenant resource listing when auth is on.
+
+### Verification
+
+- `pytest tests/test_mcp_ingest.py tests/test_mcp_auth.py tests/test_mcp_server.py tests/test_connectors_syncers.py`
+
+### Prevention
+
+- Do not add client `file_path` / URL-fetch MCP ingest without a separate security slice.
+- Keep connector and MCP text ingest on the shared helper so identity/upsert semantics cannot drift.
+
+### Related Files
+
+- `backend/app/mcp_server.py`
+- `backend/app/mcp/auth.py`
+- `backend/app/ingestion/text.py`
+- `backend/app/ingestion/text_job.py`
+- `backend/app/connectors/syncers/base.py`
+- `docs/AIR_GAPPED_DEPLOYMENT.md`
+
+### Date
+
+2026-08-14

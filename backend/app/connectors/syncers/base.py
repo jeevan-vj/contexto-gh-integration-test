@@ -18,7 +18,7 @@ from app.connectors.delta import (
     touch_item,
 )
 from app.connectors.crypto import decrypt_auth_data
-from app.ingestion.common import chunk_text, upsert_chunks
+from app.ingestion.text import ingest_text_content
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
 from app.vectordb.delete import delete_chunks_by_source
@@ -88,17 +88,15 @@ class BaseSyncer(ABC):
         if not text or not text.strip():
             return 0
 
-        chunks_raw = chunk_text(text)
-        chunks = [{"text": t, "metadata": extra_metadata or {}} for t in chunks_raw]
-
         return await asyncio.to_thread(
-            upsert_chunks,
+            ingest_text_content,
             tenant_id=self.tenant_id,
             project_id=self.project_id,
-            source_type=source_type,
             source_name=source_name,
+            text=text,
+            source_type=source_type,
             source_url=source_url,
-            chunks=chunks,
+            extra_metadata=extra_metadata,
         )
 
     def _get_delta_cursor(self) -> datetime | None:

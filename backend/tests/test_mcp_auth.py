@@ -1,11 +1,63 @@
-"""TDD: MCP API key auth scoped to tenant (J5)."""
+"""TDD: MCP API key auth scoped to tenant (J5) + ingest RBAC (MCP-INGEST-1)."""
 
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy import update
+from sqlalchemy.orm import Session
 
-from app.mcp.auth import verify_mcp_tenant_access
-from app.models.db import ApiKey
+from app.mcp.auth import authorize_mcp, verify_mcp_tenant_access
+from app.models.db import ApiKey, Project, Tenant, User, user_tenants
+from app.security.api_keys import generate_api_key
+from app.security.auth import hash_password
+from app.security.rbac import ROLE_CURATOR, ROLE_MEMBER
+
+
+def _set_role(db: Session, user: User, tenant: Tenant, role: str) -> None:
+    db.execute(
+        update(user_tenants)
+        .where(user_tenants.c.user_id == user.id, user_tenants.c.tenant_id == tenant.id)
+        .values(role=role)
+    )
+    db.commit()
+
+
+def _no_close_session(session: Session) -> MagicMock:
+    """Wrap a real session so auth helpers can close without killing the fixture."""
+    wrapper = MagicMock()
+    wrapper.__enter__ = MagicMock(return_value=session)
+
+    def _close() -> None:
+        return None
+
+    # Delegate ORM ops to the real session while ignoring close().
+    wrapper.add = session.add
+    wrapper.commit = session.commit
+    wrapper.refresh = session.refresh
+    wrapper.execute = session.execute
+    wrapper.scalar = session.scalar
+    wrapper.scalars = session.scalars
+    wrapper.query = session.query
+    wrapper.get = session.get
+    wrapper.close = _close
+    return wrapper
+
+
+def _make_key(db: Session, *, tenant: Tenant, user: User, project_id: int | None = None) -> str:
+    full_key, key_hash, key_prefix = generate_api_key()
+    db.add(
+        ApiKey(
+            tenant_id=tenant.id,
+            project_id=project_id,
+            user_id=user.id,
+            name="mcp",
+            key_hash=key_hash,
+            key_prefix=key_prefix,
+            is_active=True,
+        )
+    )
+    db.commit()
+    return full_key
 
 
 class TestMcpAuth:
@@ -51,3 +103,100 @@ class TestMcpAuth:
 
         with patch.dict("os.environ", {"CONTEXTO_API_KEY": "ctxo_testkey123456789012345678901234"}):
             assert verify_mcp_tenant_access(tenant_id=1) is None
+
+
+class TestAuthorizeMcp:
+    def test_ingest_requires_api_key_even_when_read_auth_disabled(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        with patch("app.mcp.auth.get_settings") as mock_settings:
+            mock_settings.return_value = MagicMock(mcp_require_api_key=False)
+            with patch.dict("os.environ", {}, clear=True):
+                result = authorize_mcp(
+                    tenant_id=test_tenant.id,
+                    project_id=test_project.id,
+                    require_ingest=True,
+                )
+        assert isinstance(result, str)
+        assert "CONTEXTO_API_KEY" in result
+
+    def test_ingest_rejects_member(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        user = User(email="member-auth@example.com", hashed_password=hash_password("x"))
+        user.tenants.append(test_tenant)
+        db_session.add(user)
+        db_session.flush()
+        _set_role(db_session, user, test_tenant, ROLE_MEMBER)
+        key = _make_key(db_session, tenant=test_tenant, user=user)
+
+        with patch("app.mcp.auth.SessionLocal", return_value=_no_close_session(db_session)):
+            with patch.dict("os.environ", {"CONTEXTO_API_KEY": key}):
+                result = authorize_mcp(
+                    tenant_id=test_tenant.id,
+                    project_id=test_project.id,
+                    require_ingest=True,
+                )
+        assert isinstance(result, str)
+        assert "curator" in result.lower() or "role" in result.lower()
+
+    def test_ingest_accepts_curator_and_binds_project_scope(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        user = User(email="curator-auth@example.com", hashed_password=hash_password("x"))
+        user.tenants.append(test_tenant)
+        db_session.add(user)
+        db_session.flush()
+        _set_role(db_session, user, test_tenant, ROLE_CURATOR)
+        key = _make_key(db_session, tenant=test_tenant, user=user, project_id=test_project.id)
+
+        with patch("app.mcp.auth.SessionLocal", return_value=_no_close_session(db_session)):
+            with patch.dict("os.environ", {"CONTEXTO_API_KEY": key}):
+                result = authorize_mcp(
+                    tenant_id=test_tenant.id,
+                    project_id=None,
+                    require_ingest=True,
+                )
+        assert not isinstance(result, str)
+        assert result.tenant_id == test_tenant.id
+        assert result.project_id == test_project.id
+        assert result.user_id == user.id
+
+    def test_project_scoped_key_rejects_other_project(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        sibling = Project(name="Sibling Auth", tenant_id=test_tenant.id)
+        db_session.add(sibling)
+        db_session.commit()
+        db_session.refresh(sibling)
+
+        user = User(email="scoped@example.com", hashed_password=hash_password("x"))
+        user.tenants.append(test_tenant)
+        db_session.add(user)
+        db_session.flush()
+        _set_role(db_session, user, test_tenant, ROLE_CURATOR)
+        key = _make_key(db_session, tenant=test_tenant, user=user, project_id=test_project.id)
+
+        with patch("app.mcp.auth.get_settings") as mock_settings:
+            mock_settings.return_value = MagicMock(mcp_require_api_key=True)
+            with patch("app.mcp.auth.SessionLocal", return_value=_no_close_session(db_session)):
+                with patch.dict("os.environ", {"CONTEXTO_API_KEY": key}):
+                    result = authorize_mcp(
+                        tenant_id=test_tenant.id,
+                        project_id=sibling.id,
+                        require_ingest=False,
+                    )
+        assert isinstance(result, str)
+        assert "project" in result.lower()

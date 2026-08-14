@@ -250,6 +250,15 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 - `GET /api/connectors/instances/{id}/repos` - Proxy to GitHub API for repo listing
 - `POST /api/webhooks/github` - GitHub webhook receiver (HMAC-verified, dispatches to syncer)
 
+### MCP (stdio; Cursor / external tools)
+
+Entry: `python -m app.mcp_server` (see `.cursor/mcp.json`, [`docs/AIR_GAPPED_DEPLOYMENT.md`](docs/AIR_GAPPED_DEPLOYMENT.md)).
+
+**Read tools:** `search_knowledge`, `ask_contexto`, `list_projects`, `list_documents`, `get_document_content`  
+**Write tool (MCP-INGEST-1):** `ingest_text(tenant_id, project_id, source_name, content, source_url="")` — Markdown/plain text only; always requires `CONTEXTO_API_KEY` owned by curator/admin; project-scoped keys enforced; no client paths / URL fetch / binary upload.
+
+Shared text path: [`backend/app/ingestion/text.py`](backend/app/ingestion/text.py) + job orchestration [`backend/app/ingestion/text_job.py`](backend/app/ingestion/text_job.py) (also used by connector `_ingest_text`).
+
 ## Agent Graph (LangGraph)
 
 Constrained orchestration (not free-form multi-agent). Same memory path; modes (triage / root_cause / fix_plan / incident commander) change the synthesis contract, not the product boundary.

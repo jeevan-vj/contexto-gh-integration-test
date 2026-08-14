@@ -122,11 +122,11 @@ def _mock_graph(final_answer: dict, **extra_state):
 
 
 class TestSearchKnowledge:
-    @patch("app.mcp_server.verify_mcp_tenant_access")
+    @patch("app.mcp_server.authorize_mcp")
     @patch(SEARCH_PATCH)
     @patch(EMBED_PATCH)
-    async def test_blocks_when_mcp_auth_fails(self, mock_embed, mock_search, mock_verify):
-        mock_verify.return_value = "Error: invalid API key."
+    async def test_blocks_when_mcp_auth_fails(self, mock_embed, mock_search, mock_authorize):
+        mock_authorize.return_value = "Error: invalid API key."
         result = await search_knowledge(query="test", tenant_id=1)
         assert "invalid API key" in result
         mock_search.assert_not_called()
