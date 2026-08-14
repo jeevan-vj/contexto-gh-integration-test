@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 
 import { fetchLocalHealth } from "@/lib/api-client";
+import { isDocumentVisible } from "@/lib/bootstrap-cache";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { formatLocalHealthMessages, type BannerMessage } from "@/lib/llm-health";
 
@@ -38,6 +39,7 @@ export function LlmStatusBanner() {
     let cancelled = false;
 
     const load = async () => {
+      if (!isDocumentVisible()) return;
       try {
         const report = await fetchLocalHealth(tenantId, projectId);
         if (cancelled) return;
@@ -49,10 +51,15 @@ export function LlmStatusBanner() {
     };
 
     void load();
-    const interval = setInterval(() => void load(), 60_000);
+    const interval = window.setInterval(() => void load(), 60_000);
+    const onVisibilityChange = () => {
+      if (isDocumentVisible()) void load();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [tenantId, projectId]);
 

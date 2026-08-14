@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api-client";
+import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import type { Project, Tenant } from "@/types";
 
 export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean }) {
-  const { tenantId, projectId, scopeMode, setTenant, setProject, setScopeMode } = useTenantContext();
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { tenantId, projectId, scopeMode, hydrated, setTenant, setProject, setScopeMode } =
+    useTenantContext();
+  const { tenants, projects, reload } = useDashboardBootstrapContext();
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
@@ -18,40 +19,15 @@ export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean
 
   const isGeneric = scopeMode === "all_authorized";
 
-  const fetchTenants = () => {
-    apiFetch<Tenant[]>("/api/tenants")
-      .then((data) => {
-        setTenants(data);
-        if (data.length > 0 && !tenantId && !isGeneric) {
-          setTenant(data[0].id);
-        }
-      })
-      .catch(() => setTenants([]));
-  };
-
-  const fetchProjects = () => {
-    if (!tenantId || isGeneric) {
-      setProjects([]);
-      return;
-    }
-
-    apiFetch<Project[]>(`/api/tenants/${tenantId}/projects`)
-      .then((data) => {
-        setProjects(data);
-        if (data.length > 0 && !projectId) {
-          setProject(data[0].id);
-        }
-      })
-      .catch(() => setProjects([]));
-  };
+  useEffect(() => {
+    if (!hydrated) return;
+    if (tenants.length > 0 && !tenantId && !isGeneric) setTenant(tenants[0].id);
+  }, [hydrated, isGeneric, setTenant, tenantId, tenants]);
 
   useEffect(() => {
-    fetchTenants();
-  }, []);
-
-  useEffect(() => {
-    fetchProjects();
-  }, [tenantId, isGeneric]);
+    if (!hydrated) return;
+    if (projects.length > 0 && !projectId && !isGeneric) setProject(projects[0].id);
+  }, [hydrated, isGeneric, projectId, projects, setProject]);
 
   const handleCreateWorkspace = async () => {
     if (!newWorkspaceName.trim()) return;
@@ -62,7 +38,7 @@ export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean
         method: "POST",
         body: JSON.stringify({ name: newWorkspaceName.trim() }),
       });
-      setTenants((prev) => [...prev, tenant]);
+      await reload();
       setTenant(tenant.id);
       setNewWorkspaceName("");
       setIsCreatingWorkspace(false);
@@ -80,7 +56,7 @@ export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean
         method: "POST",
         body: JSON.stringify({ name: newProjectName.trim() }),
       });
-      setProjects((prev) => [...prev, project]);
+      await reload();
       setProject(project.id);
       setNewProjectName("");
       setIsCreatingProject(false);

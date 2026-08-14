@@ -444,3 +444,60 @@ class TestChatEndpoint:
         assert done_data["payload"]["web_search_used"] is True
         assert done_data["payload"]["web_search_result_count"] == 2
         assert done_data["payload"]["web_search_degraded"] is False
+
+    @patch("app.api.chat.get_graph")
+    def test_chat_done_event_includes_persisted_session_message_ids(
+        self,
+        mock_compile,
+        client: TestClient,
+        auth_headers: dict,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        session_response = client.post(
+            "/api/sessions",
+            json={
+                "tenant_id": test_tenant.id,
+                "project_id": test_project.id,
+                "title": "New Chat",
+            },
+            headers=auth_headers,
+        )
+        assert session_response.status_code == 201
+        session_id = session_response.json()["id"]
+
+        mock_graph = MagicMock()
+        mock_compile.return_value = mock_graph
+        mock_graph.invoke.return_value = {
+            "message": "Persist this answer",
+            "tenant_id": test_tenant.id,
+            "project_id": test_project.id,
+            "needs_clarification": False,
+            "final_answer": {"answer": "Saved answer", "confidence": 0.9, "citations": []},
+        }
+
+        response = client.post(
+            "/api/chat",
+            json={
+                "message": "Persist this answer",
+                "tenant_id": test_tenant.id,
+                "project_id": test_project.id,
+                "session_id": session_id,
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+        done_event = next(
+            line
+            for line in response.content.decode("utf-8").split("\n")
+            if line.startswith("data:") and ('"type":"done"' in line or '"type": "done"' in line)
+        )
+        payload = json.loads(done_event.removeprefix("data: "))["payload"]
+        assert isinstance(payload["user_message_id"], int)
+        assert isinstance(payload["assistant_message_id"], int)
+        assert payload["user_created_at"]
+        assert payload["assistant_created_at"]
+        assert payload["session"]["id"] == session_id
+        assert payload["session"]["title"] == "Persist this answer"
+        assert payload["session"]["scope_mode"] == "scoped"

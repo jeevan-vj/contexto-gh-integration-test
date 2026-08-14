@@ -20,6 +20,7 @@ import type {
   SyncStatus,
   TeamsChannel,
   Verification,
+  ChatMessagesPage,
 } from "@/types";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
@@ -157,6 +158,22 @@ export async function getChatSession(sessionId: number): Promise<ChatSessionDeta
   return apiFetch<ChatSessionDetail>(`/api/sessions/${sessionId}`);
 }
 
+export async function listSessionMessages(
+  sessionId: number,
+  opts: { limit?: number; beforeId?: number | null; parentMessageId?: number | null } = {}
+): Promise<ChatMessagesPage> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set("limit", String(opts.limit));
+  if (opts.beforeId != null) params.set("before_id", String(opts.beforeId));
+  if (opts.parentMessageId != null) {
+    params.set("parent_message_id", String(opts.parentMessageId));
+  }
+  const query = params.toString();
+  return apiFetch<ChatMessagesPage>(
+    `/api/sessions/${sessionId}/messages${query ? `?${query}` : ""}`
+  );
+}
+
 export async function updateChatSession(
   sessionId: number,
   payload: { title?: string; is_resolved?: boolean }
@@ -250,8 +267,8 @@ export async function updateConnectorInstance(
     projects?: string[];
     sites?: string[];
     libraries?: string[];
-    teams_channels?: Record<string, unknown>[];
-    onenote_sections?: Record<string, unknown>[];
+    teams_channels?: TeamsChannel[];
+    onenote_sections?: OneNoteSection[];
     organization?: string;
     base_url?: string;
     enabled?: boolean;

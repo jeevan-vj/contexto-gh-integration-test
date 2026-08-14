@@ -9,7 +9,7 @@ import { useTenantContext } from "@/hooks/use-tenant-context";
 
 export function ChatHistory() {
   const router = useRouter();
-  const { tenantId, projectId, scopeMode } = useTenantContext();
+  const { tenantId, projectId, scopeMode, hydrated } = useTenantContext();
   const {
     sessions,
     currentSession,
@@ -25,6 +25,7 @@ export function ChatHistory() {
   const isGeneric = scopeMode === "all_authorized";
 
   useEffect(() => {
+    if (!hydrated) return;
     if (isGeneric) {
       fetchSessions(null, null, "all_authorized");
       return;
@@ -32,7 +33,7 @@ export function ChatHistory() {
     if (tenantId) {
       fetchSessions(tenantId, projectId, "scoped");
     }
-  }, [tenantId, projectId, scopeMode, isGeneric, fetchSessions]);
+  }, [tenantId, projectId, scopeMode, isGeneric, hydrated, fetchSessions]);
 
   const handleRename = async (sessionId: number) => {
     if (editTitle.trim()) {
@@ -56,6 +57,17 @@ export function ChatHistory() {
     await selectSession(sessionId);
     router.push("/dashboard");
   };
+
+  if (!hydrated) {
+    return (
+      <div className="p-2">
+        <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
+          Your chats
+        </div>
+        <div className="px-2 text-xs text-sidebar-text-muted">Loading...</div>
+      </div>
+    );
+  }
 
   if (!isGeneric && !tenantId) {
     return (

@@ -1,26 +1,30 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { FormEvent, useState, useRef, useEffect, useCallback } from "react";
 import { MessageSquare, FileText, CheckCircle2, Brain } from "lucide-react";
 
 import { AgentModePicker } from "@/components/chat/agent-mode-picker";
-import { CitationCard } from "@/components/chat/citation-card";
+import { ChatTranscript } from "@/components/chat/chat-transcript";
+import { LiveAssistantBubble } from "@/components/chat/live-assistant-bubble";
 import { MessageBubble } from "@/components/chat/message-bubble";
-import { StreamingText } from "@/components/chat/streaming-text";
-import { AgentTrace } from "@/components/chat/agent-trace";
-import { ModeResultPanel } from "@/components/chat/mode-result-panel";
 import { ChatInput, type ChatSubmitOptions } from "@/components/chat/chat-input";
-import { ThreadPanel } from "@/components/chat/thread-panel";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { useChatStream, type ChatMessage } from "@/hooks/use-chat-stream";
+import { usePinnedScroll } from "@/hooks/use-pinned-scroll";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
 import { useModelContext } from "@/hooks/use-model-context";
 import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
-import { uploadChatAttachment, fetchLLMModels } from "@/lib/api-client";
-import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
+import { uploadChatAttachment } from "@/lib/api-client";
+import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
+
+const ThreadPanel = dynamic(
+  () => import("./thread-panel").then((module) => ({ default: module.ThreadPanel })),
+  { ssr: false }
+);
 
 interface AttachedFile {
   file: File;
@@ -40,35 +44,31 @@ export function ChatInterface() {
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const {
-    answer,
-    citations,
     loading,
     error,
-    statusMessage,
     chatHistory,
-    confidence,
-    agentMode,
-    modeSummary,
-    agentSteps,
-    verification,
     sendMessage,
     stopGeneration,
     clearHistory,
     loadHistory,
-  } = useChatStream();
-  const { currentSession, createSession, resolveSession, refreshCurrentSession } = useChatSessionStore();
+  } = useChatStream({ reactive: "shell" });
+  const {
+    currentSession,
+    createSession,
+    resolveSession,
+    hasMore,
+    loadOlderMessages,
+  } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const { selectedModelId, setAvailableModels } = useModelContext();
+  const { models } = useDashboardBootstrapContext();
   const { selectedAgentMode } = useAgentModeContext();
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const isPinnedRef = useRef(true);
+  const { containerRef, sentinelRef, onScroll, scheduleScrollToBottom, setStreaming } = usePinnedScroll();
   const sendingRef = useRef(false);
 
   useEffect(() => {
-    fetchLLMModels()
-      .then(setAvailableModels)
-      .catch(() => {});
-  }, [setAvailableModels]);
+    setAvailableModels(models);
+  }, [models, setAvailableModels]);
 
   useEffect(() => {
     if (currentSession) {
@@ -91,23 +91,20 @@ export function ChatInterface() {
     } else {
       clearHistory();
     }
+    // Include messages so pagination / detail fallback still hydrates the transcript.
+  }, [currentSession?.id, currentSession?.messages]);
+
+  useEffect(() => {
     closeThread();
   }, [currentSession?.id]);
 
   useEffect(() => {
-    if (isPinnedRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
-    }
-  }, [answer]);
+    setStreaming(loading);
+  }, [loading, setStreaming]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatHistory.length]);
-
-  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    isPinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  }, []);
+    scheduleScrollToBottom();
+  }, [chatHistory.length, scheduleScrollToBottom]);
 
   const handleFilesAdded = useCallback(
     (files: File[]) => {
@@ -202,9 +199,6 @@ export function ChatInterface() {
       setPendingUserMessage(null);
       setPendingAttachments([]);
 
-      if (sessionId) {
-        await refreshCurrentSession();
-      }
     } finally {
       sendingRef.current = false;
     }
@@ -219,46 +213,64 @@ export function ChatInterface() {
     [currentSession?.id, openThread]
   );
 
-  async function handleRegenerate(msg: ChatMessageWithThread) {
-    const isGeneric = scopeMode === "all_authorized";
-    if ((!isGeneric && !tenantId) || loading) return;
-    const idx = chatHistory.findIndex((m) => m.id === msg.id);
-    if (idx <= 0) return;
-    const userMsg = chatHistory[idx - 1];
-    if (userMsg.role !== "user") return;
+  const handleRegenerate = useCallback(
+    async (msg: ChatMessageWithThread) => {
+      const isGeneric = scopeMode === "all_authorized";
+      if ((!isGeneric && !tenantId) || loading) return;
+      const idx = chatHistory.findIndex((m) => m.id === msg.id);
+      if (idx <= 0) return;
+      const userMsg = chatHistory[idx - 1];
+      if (userMsg.role !== "user") return;
 
-    const historyOverride = chatHistory.slice(0, idx - 1) as ChatMessageWithThread[];
-    loadHistory(historyOverride);
-    setPendingUserMessage(userMsg.content);
+      const historyOverride = chatHistory.slice(0, idx - 1) as ChatMessageWithThread[];
+      loadHistory(historyOverride);
+      setPendingUserMessage(userMsg.content);
 
-    const sessionId = currentSession?.id ?? null;
-    try {
-      await sendMessage({
-        message: userMsg.content,
-        scopeMode,
-        tenantId: isGeneric ? null : tenantId,
-        projectId: isGeneric ? null : projectId,
-        sessionId,
-        modelId: selectedModelId,
-        agentMode: selectedAgentMode,
-        historyOverride,
-        regenerateAssistantMessageId:
-          sessionId && msg.id && msg.id > 0 ? msg.id : null,
-      });
-      setPendingUserMessage(null);
-      if (sessionId) await refreshCurrentSession();
-    } catch {
-      /* error surfaced by hook */
-    }
-  }
+      const sessionId = currentSession?.id ?? null;
+      try {
+        await sendMessage({
+          message: userMsg.content,
+          scopeMode,
+          tenantId: isGeneric ? null : tenantId,
+          projectId: isGeneric ? null : projectId,
+          sessionId,
+          modelId: selectedModelId,
+          agentMode: selectedAgentMode,
+          historyOverride,
+          regenerateAssistantMessageId:
+            sessionId && msg.id && msg.id > 0 ? msg.id : null,
+        });
+        setPendingUserMessage(null);
+      } catch {
+        /* error surfaced by hook */
+      }
+    },
+    [
+      chatHistory,
+      currentSession?.id,
+      loadHistory,
+      loading,
+      projectId,
+      scopeMode,
+      selectedAgentMode,
+      selectedModelId,
+      sendMessage,
+      tenantId,
+    ]
+  );
 
-  function handleEditStart(msg: ChatMessageWithThread) {
+  const handleEditStart = useCallback((msg: ChatMessageWithThread) => {
     if (!msg.id || msg.id < 0) return;
     setEditingMessageId(msg.id);
     setEditDraft(msg.content);
-  }
+  }, []);
 
-  async function handleEditSubmit() {
+  const handleEditCancel = useCallback(() => {
+    setEditingMessageId(null);
+    setEditDraft("");
+  }, []);
+
+  const handleEditSubmit = useCallback(async () => {
     const isGeneric = scopeMode === "all_authorized";
     if ((!isGeneric && !tenantId) || editingMessageId == null || !editDraft.trim() || loading) return;
     const idx = chatHistory.findIndex((m) => m.id === editingMessageId);
@@ -284,11 +296,46 @@ export function ChatInterface() {
       });
       setPendingUserMessage(null);
       setEditDraft("");
-      if (sessionId) await refreshCurrentSession();
     } catch {
       /* error surfaced by hook */
     }
-  }
+  }, [
+    chatHistory,
+    currentSession?.id,
+    editDraft,
+    editingMessageId,
+    loadHistory,
+    loading,
+    projectId,
+    scopeMode,
+    selectedAgentMode,
+    selectedModelId,
+    sendMessage,
+    tenantId,
+  ]);
+
+  const handleLoadOlder = useCallback(async () => {
+    await loadOlderMessages();
+    const session = useChatSessionStore.getState().currentSession;
+    if (!session) return;
+    loadHistory(
+      session.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        created_at: m.created_at,
+        parent_message_id: m.parent_message_id ?? null,
+        reply_count: m.reply_count ?? 0,
+        attachments: m.attachments,
+        citations: m.citations,
+        confidence: m.confidence,
+        agent_mode: m.agent_mode,
+        mode_summary: m.mode_summary,
+        agent_steps: m.agent_steps,
+        verification: m.verification,
+      }))
+    );
+  }, [loadHistory, loadOlderMessages]);
 
   const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
   const isGeneric = scopeMode === "all_authorized";
@@ -300,7 +347,6 @@ export function ChatInterface() {
     setResolving(true);
     try {
       await resolveSession(currentSession.id);
-      await refreshCurrentSession();
     } finally {
       setResolving(false);
     }
@@ -345,8 +391,10 @@ export function ChatInterface() {
           </div>
         )}
         <div
-          onScroll={handleScroll}
-          className="flex-1 overflow-y-auto px-4 pb-32 pt-8 scroll-smooth"
+          ref={containerRef as React.RefObject<HTMLDivElement>}
+          onScroll={onScroll}
+          className="flex-1 overflow-y-auto px-4 pb-32 pt-8"
+          data-streaming={loading ? "true" : "false"}
         >
           <div className="mx-auto flex max-w-3xl flex-col gap-6">
             {isEmpty ? (
@@ -374,49 +422,20 @@ export function ChatInterface() {
               </div>
             ) : (
               <>
-                {chatHistory.map((msg, i) => (
-                  <div key={msg.id || `msg-${i}`}>
-                    <MessageBubble
-                      message={msg as ChatMessageWithThread}
-                      onReplyClick={handleReplyClick}
-                      onRegenerate={msg.role === "assistant" ? handleRegenerate : undefined}
-                      onEdit={msg.role === "user" ? handleEditStart : undefined}
-                      isEditing={editingMessageId === msg.id}
-                      editDraft={editDraft}
-                      onEditDraftChange={setEditDraft}
-                      onEditSubmit={handleEditSubmit}
-                      onEditCancel={() => {
-                        setEditingMessageId(null);
-                        setEditDraft("");
-                      }}
-                    />
-                    {msg.role === "assistant" && msg.citations && msg.citations.length > 0 && (
-                      <div className="ml-12 mt-2 mb-4">
-                        <div className="mb-2 flex items-center gap-3 text-xs font-semibold uppercase text-sidebar-text-muted">
-                          <span>Sources</span>
-                          {msg.confidence != null && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium normal-case ${
-                                msg.confidence >= 0.8
-                                  ? "bg-green-600/20 text-green-400"
-                                  : msg.confidence >= 0.5
-                                    ? "bg-yellow-600/20 text-yellow-400"
-                                    : "bg-red-600/20 text-red-400"
-                              }`}
-                            >
-                              {Math.round(msg.confidence * 100)}% confidence
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                          {msg.citations.map((citation, idx) => (
-                            <CitationCard key={`hist-${i}-${citation.source_name}-${idx}`} citation={citation} />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                <ChatTranscript
+                  chatHistory={chatHistory as ChatMessageWithThread[]}
+                  onReplyClick={handleReplyClick}
+                  onRegenerate={handleRegenerate}
+                  onEdit={handleEditStart}
+                  editingMessageId={editingMessageId}
+                  editDraft={editDraft}
+                  onEditDraftChange={setEditDraft}
+                  onEditSubmit={handleEditSubmit}
+                  onEditCancel={handleEditCancel}
+                  hasMore={hasMore}
+                  onLoadOlder={handleLoadOlder}
+                  scrollContainerRef={containerRef}
+                />
 
                 {pendingUserMessage && (
                   <MessageBubble 
@@ -432,65 +451,10 @@ export function ChatInterface() {
                   />
                 )}
 
-                {(answer || loading || (error && !answer)) && (
-                  <div className="flex w-full gap-4 mb-2">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
-                      <span className="text-xs font-bold text-sidebar-text">C</span>
-                    </div>
-                    <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
-                      {statusMessage && !answer && loading && (
-                        <p className="text-xs text-sidebar-text-muted mb-2">{statusMessage}</p>
-                      )}
-                      {answer ? (
-                        <StreamingText text={normalizeAssistantAnswer(answer)} />
-                      ) : loading ? (
-                        <div className="flex h-6 items-center gap-1">
-                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce" />
-                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-150" />
-                          <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-300" />
-                        </div>
-                      ) : error ? (
-                        <p className="text-sm text-red-400">{error}</p>
-                      ) : null}
-                      {(agentSteps.length > 0 || verification) && (
-                        <AgentTrace
-                          steps={agentSteps}
-                          verification={verification}
-                        />
-                      )}
-                      <ModeResultPanel mode={agentMode} summary={modeSummary} />
-
-                      {citations.length > 0 && (
-                        <div className="mt-4">
-                          <div className="mb-2 flex items-center gap-3 text-xs font-semibold uppercase text-sidebar-text-muted">
-                            <span>Sources</span>
-                            {confidence != null && (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium normal-case ${
-                                  confidence >= 0.8
-                                    ? "bg-green-600/20 text-green-400"
-                                    : confidence >= 0.5
-                                      ? "bg-yellow-600/20 text-yellow-400"
-                                      : "bg-red-600/20 text-red-400"
-                                }`}
-                              >
-                                {Math.round(confidence * 100)}% confidence
-                              </span>
-                            )}
-                          </div>
-                          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                            {citations.map((citation, idx) => (
-                              <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <LiveAssistantBubble onAnswerChange={scheduleScrollToBottom} />
               </>
             )}
-            <div ref={messagesEndRef} />
+            <div ref={sentinelRef as React.RefObject<HTMLDivElement>} />
           </div>
         </div>
 

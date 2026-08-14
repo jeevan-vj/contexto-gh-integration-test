@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 
-import { apiFetch, updateProjectPersona } from "@/lib/api-client";
+import { updateProjectPersona } from "@/lib/api-client";
 import { useTenantContext } from "@/hooks/use-tenant-context";
-import type { Project } from "@/types";
+import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 
 export function PersonaSettings() {
   const { tenantId, projectId } = useTenantContext();
+  const { projects } = useDashboardBootstrapContext();
   const [persona, setPersona] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -18,21 +19,9 @@ export function PersonaSettings() {
       return;
     }
 
-    let cancelled = false;
-    apiFetch<Project[]>(`/api/tenants/${tenantId}/projects`)
-      .then((projects) => {
-        if (cancelled) return;
-        const project = projects.find((p) => p.id === projectId);
-        setPersona(project?.persona_prompt ?? "");
-      })
-      .catch(() => {
-        if (!cancelled) setPersona("");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [tenantId, projectId]);
+    const project = projects.find((candidate) => candidate.id === projectId);
+    setPersona(project?.persona_prompt ?? "");
+  }, [projects, tenantId, projectId]);
 
   if (!tenantId || !projectId) {
     return null;

@@ -1,14 +1,22 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { Plug } from "lucide-react";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import { fetchConnectorInstances, fetchConnectorInstance } from "@/lib/api-client";
 import type { ConnectorInstance } from "@/types";
 import { ConnectorCatalog } from "@/components/connectors/connector-catalog";
 import { ConnectedInstances } from "@/components/connectors/connected-instances";
-import { ConnectorSetupModal } from "@/components/connectors/connector-setup-modal";
 import { SyncLogDrawer } from "@/components/connectors/sync-log-drawer";
+
+const ConnectorSetupModal = dynamic(
+  () =>
+    import("@/components/connectors/connector-setup-modal").then((module) => ({
+      default: module.ConnectorSetupModal,
+    })),
+  { ssr: false }
+);
 
 type Tab = "featured" | "all" | "connected";
 

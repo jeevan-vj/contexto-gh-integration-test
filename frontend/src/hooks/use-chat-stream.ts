@@ -6,15 +6,28 @@ import { normalizeAssistantAnswer } from "@/lib/assistant-answer";
 import { readChatSseStream } from "@/lib/chat-stream-client";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { getToken } from "@/lib/auth";
+import { CHAT_PERF_MARKS, markChatPerf } from "@/lib/chat-perf";
 import { buildChatRequestBody } from "@/lib/chat-request";
+import { createStreamFlushScheduler } from "@/lib/stream-flush-scheduler";
+import { useChatSessionStore } from "@/hooks/use-chat-session-store";
+import { useThreadStore } from "@/hooks/use-thread-store";
+import {
+  mainChatStreamStore,
+  threadChatStreamStore,
+  type StreamScope,
+} from "@/stores/chat-stream-store";
 import type {
   AgentMode,
   AgentStep,
   ChatAttachment,
   Citation,
   ChatMessageWithThread,
+  DonePayload,
   Verification,
 } from "@/types";
+
+const EMPTY_CITATIONS: Citation[] = [];
+const EMPTY_AGENT_STEPS: AgentStep[] = [];
 
 export type ChatMessage = {
   id?: number;
@@ -71,122 +84,71 @@ type StreamState = {
   loadHistory: (messages: ChatMessage[] | ChatMessageWithThread[]) => void;
 };
 
-export function useChatStream(): StreamState {
-  const [answer, setAnswer] = useState("");
-  const [citations, setCitations] = useState<Citation[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [statusMessage, setStatusMessage] = useState("");
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+export function useChatStream({
+  scope = "main",
+  reactive = "all",
+}: {
+  scope?: StreamScope;
+  reactive?: "all" | "shell";
+} = {}): StreamState {
+  const streamStore = scope === "thread" ? threadChatStreamStore : mainChatStreamStore;
+  const answer = streamStore((state) => (reactive === "all" ? state.answer : ""));
+  const citations = streamStore((state) => (reactive === "all" ? state.citations : EMPTY_CITATIONS));
+  const loading = streamStore((state) => state.loading);
+  const error = streamStore((state) => state.error);
+  const statusMessage = streamStore((state) => (reactive === "all" ? state.statusMessage : ""));
+  const chatHistory = streamStore((state) => state.chatHistory);
+  const confidence = streamStore((state) => (reactive === "all" ? state.confidence : null));
+  const agentMode = streamStore((state) => (reactive === "all" ? state.agentMode : null));
+  const modeSummary = streamStore((state) => (reactive === "all" ? state.modeSummary : null));
+  const agentSteps = streamStore((state) => (reactive === "all" ? state.agentSteps : EMPTY_AGENT_STEPS));
+  const verification = streamStore((state) => (reactive === "all" ? state.verification : null));
   const [sessionId, setSessionId] = useState<number | null>(null);
-  const [confidence, setConfidence] = useState<number | null>(null);
-  const [agentMode, setAgentMode] = useState<AgentMode | null>(null);
-  const [modeSummary, setModeSummary] = useState<Record<string, unknown> | null>(null);
-  const [agentSteps, setAgentSteps] = useState<AgentStep[]>([]);
-  const [verification, setVerification] = useState<Verification | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const bufferRef = useRef("");
-  const rafRef = useRef<number | null>(null);
-
-  const cancelTokenFlush = useCallback(() => {
-    if (rafRef.current != null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-  }, []);
-
-  const flushTokenBuffer = useCallback(() => {
-    rafRef.current = null;
-    const chunk = bufferRef.current;
-    if (!chunk) return;
-    bufferRef.current = "";
-    setAnswer((prev) => prev + chunk);
-  }, []);
-
-  const flushTokenBufferSync = useCallback(() => {
-    cancelTokenFlush();
-    flushTokenBuffer();
-  }, [cancelTokenFlush, flushTokenBuffer]);
-
-  const scheduleTokenFlush = useCallback(() => {
-    if (rafRef.current == null) {
-      rafRef.current = requestAnimationFrame(flushTokenBuffer);
-    }
-  }, [flushTokenBuffer]);
+  const flushSchedulerRef = useRef(
+    createStreamFlushScheduler((delta) => {
+      const store = streamStore.getState();
+      if (delta.tokens) store.appendAnswer(delta.tokens);
+      if (delta.citations?.length) store.setCitations([...store.citations, ...delta.citations]);
+      if (delta.statusMessage !== undefined) store.setStatusMessage(delta.statusMessage);
+      if (delta.agentSteps?.length) store.applyDoneMetadata({ agent_steps: [...store.agentSteps, ...delta.agentSteps] });
+    })
+  );
 
   useEffect(() => {
     return () => {
-      cancelTokenFlush();
+      flushSchedulerRef.current.cancel();
       abortRef.current?.abort();
     };
-  }, [cancelTokenFlush]);
+  }, []);
 
-  function clearHistory() {
-    setChatHistory([]);
-    setAnswer("");
-    setCitations([]);
-    setStatusMessage("");
-    setAgentMode(null);
-    setModeSummary(null);
-    setAgentSteps([]);
-    setVerification(null);
-  }
+  const clearHistory = useCallback(() => streamStore.getState().clearStream(), [streamStore]);
 
-  function loadHistory(messages: ChatMessage[] | ChatMessageWithThread[]) {
-    const mapped: ChatMessage[] = messages.map((m) => ({
-      id: "id" in m ? m.id : undefined,
-      role: m.role,
-      content: normalizeAssistantAnswer(m.content),
-      attachments: "attachments" in m ? m.attachments : undefined,
-      citations: "citations" in m && m.citations?.length ? m.citations : undefined,
-      confidence: "confidence" in m ? m.confidence : undefined,
-      agent_mode: "agent_mode" in m ? m.agent_mode : undefined,
-      mode_summary: "mode_summary" in m ? m.mode_summary : undefined,
-      agent_steps: "agent_steps" in m ? m.agent_steps : undefined,
-      verification: "verification" in m ? (m.verification ?? null) : undefined,
-      parent_message_id: "parent_message_id" in m ? m.parent_message_id : undefined,
-      reply_count: "reply_count" in m ? m.reply_count : undefined,
-      created_at: "created_at" in m ? m.created_at : undefined,
-    }));
-    setChatHistory(mapped);
-    setAnswer("");
-    setCitations([]);
-    setStatusMessage("");
-    setAgentMode(null);
-    setModeSummary(null);
-    setAgentSteps([]);
-    setVerification(null);
-  }
+  const loadHistory = useCallback(
+    (messages: ChatMessage[] | ChatMessageWithThread[]) => streamStore.getState().loadHistory(messages),
+    [streamStore]
+  );
 
   const stopGeneration = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
-    flushTokenBufferSync();
-    setLoading(false);
-    setStatusMessage("");
-  }, [flushTokenBufferSync]);
+    flushSchedulerRef.current.flushSync();
+    streamStore.getState().setLoading(false);
+    streamStore.getState().setStatusMessage("");
+    markChatPerf(CHAT_PERF_MARKS.cancel);
+  }, [streamStore]);
 
   async function sendMessage(args: SendMessageArgs) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-
-    cancelTokenFlush();
-    bufferRef.current = "";
-
-    setLoading(true);
-    setError("");
-    setAnswer("");
-    setCitations([]);
-    setConfidence(null);
-    setAgentMode(null);
-    setModeSummary(null);
-    setAgentSteps([]);
-    setVerification(null);
-    setStatusMessage("");
+    flushSchedulerRef.current.cancel();
+    streamStore.getState().resetStreamFields();
+    streamStore.getState().setLoading(true);
+    markChatPerf(CHAT_PERF_MARKS.send);
 
     if (args.historyOverride) {
-      setChatHistory(args.historyOverride);
+      streamStore.getState().setChatHistory(args.historyOverride);
     }
 
     const userMessage: ChatMessage = {
@@ -207,12 +169,9 @@ export function useChatStream(): StreamState {
 
     let fullAnswer = "";
     let streamCitations: Citation[] = [];
-    let streamConfidence: number | null = null;
-    let streamAgentMode: AgentMode | null = null;
-    let streamModeSummary: Record<string, unknown> | null = null;
-    let streamVerification: Verification | null = null;
-    let streamAgentSteps: AgentStep[] = [];
+    const donePayloadRef: { current: DonePayload | null } = { current: null };
     let streamError: string | null = null;
+    let firstToken = true;
 
     try {
       const token = getToken();
@@ -230,7 +189,7 @@ export function useChatStream(): StreamState {
             projectId: args.projectId,
             sessionId: activeSessionId,
             parentMessageId: args.parentMessageId,
-            chatHistory,
+            chatHistory: streamStore.getState().chatHistory,
             attachments: attachmentRefs,
             modelId: args.modelId,
             agentMode: args.agentMode,
@@ -242,53 +201,43 @@ export function useChatStream(): StreamState {
         ),
         signal: controller.signal,
       });
+      if (!response.ok) {
+        throw new Error(await response.text() || `Request failed: ${response.status}`);
+      }
+      markChatPerf(CHAT_PERF_MARKS.firstByte);
 
       await readChatSseStream(
         response,
         {
           onToken: (text) => {
             fullAnswer += text;
-            bufferRef.current += text;
-            scheduleTokenFlush();
+            if (firstToken) {
+              firstToken = false;
+              markChatPerf(CHAT_PERF_MARKS.firstToken);
+            }
+            flushSchedulerRef.current.enqueue({ tokens: text });
           },
           onCitation: (citation) => {
             streamCitations = [...streamCitations, citation];
-            setCitations(streamCitations);
+            flushSchedulerRef.current.enqueue({ citations: [citation] });
           },
           onDone: (payload) => {
-            if (payload.confidence != null) {
-              streamConfidence = payload.confidence;
-              setConfidence(payload.confidence);
-            }
-            if (payload.agent_mode) {
-              streamAgentMode = payload.agent_mode;
-              setAgentMode(payload.agent_mode);
-            }
-            if (payload.mode_summary) {
-              streamModeSummary = payload.mode_summary;
-              setModeSummary(payload.mode_summary);
-            }
-            if (payload.verification) {
-              streamVerification = payload.verification;
-              setVerification(payload.verification);
-            }
-            if (payload.agent_steps) {
-              streamAgentSteps = payload.agent_steps;
-              setAgentSteps(payload.agent_steps);
-            }
-            setStatusMessage("");
+            donePayloadRef.current = payload;
+            flushSchedulerRef.current.flushSync();
+            streamStore.getState().applyDoneMetadata(payload);
+            markChatPerf(CHAT_PERF_MARKS.done);
           },
           onAgentStep: (payload) => {
-            streamAgentSteps = [...streamAgentSteps, payload];
-            setAgentSteps(streamAgentSteps);
+            flushSchedulerRef.current.enqueue({ agentSteps: [payload] });
           },
           onStatus: (payload) => {
-            setStatusMessage(payload.message ?? payload.stage);
+            flushSchedulerRef.current.enqueue({ statusMessage: payload.message ?? payload.stage });
           },
           onError: (payload) => {
             streamError = payload.message || payload.code;
-            setError(streamError);
-            setStatusMessage("");
+            flushSchedulerRef.current.flushSync();
+            streamStore.getState().setError(streamError);
+            streamStore.getState().setStatusMessage("");
           },
           onParseWarning: (line, err) => {
             console.warn("SSE parse warning", line, err);
@@ -302,50 +251,79 @@ export function useChatStream(): StreamState {
       }
 
       if (fullAnswer) {
+        const donePayload = donePayloadRef.current;
         const normalizedAnswer = normalizeAssistantAnswer(fullAnswer).trim();
         const assistantMessage: ChatMessage = {
           role: "assistant",
           content: normalizedAnswer,
+          id: donePayload?.assistant_message_id ?? undefined,
+          created_at: donePayload?.assistant_created_at ?? undefined,
           citations: streamCitations.length > 0 ? streamCitations : undefined,
-          confidence: streamConfidence,
-          agent_mode: streamAgentMode,
-          mode_summary: streamModeSummary,
-          agent_steps: streamAgentSteps.length > 0 ? streamAgentSteps : undefined,
-          verification: streamVerification,
+          confidence: donePayload?.confidence ?? null,
+          agent_mode: donePayload?.agent_mode ?? null,
+          mode_summary: donePayload?.mode_summary ?? null,
+          agent_steps: donePayload?.agent_steps,
+          verification: donePayload?.verification ?? null,
+          parent_message_id: args.parentMessageId,
         };
-        setChatHistory((prev) => {
+        const persistedUser: ChatMessage = {
+          ...userMessage,
+          id: donePayload?.user_message_id ?? undefined,
+          created_at: donePayload?.user_created_at ?? undefined,
+          parent_message_id: args.parentMessageId,
+        };
+        const appendedMessages = skipUserInHistory ? [assistantMessage] : [persistedUser, assistantMessage];
+        const store = streamStore.getState();
+        store.setChatHistory((() => {
+          const prev = store.chatHistory;
           const last = prev[prev.length - 1];
           if (last?.role === "assistant" && last.content === assistantMessage.content) {
             return prev;
           }
-          if (skipUserInHistory) {
-            return [...prev, assistantMessage];
+          return [...prev, ...appendedMessages];
+        })());
+        if (donePayload) {
+          useChatSessionStore.getState().applyDoneSessionUpdate(
+            donePayload,
+            appendedMessages.filter((message): message is ChatMessageWithThread => message.id != null).map((message) => ({
+              ...message,
+              id: message.id!,
+              created_at: message.created_at ?? new Date().toISOString(),
+              parent_message_id: message.parent_message_id ?? null,
+              reply_count: message.reply_count ?? 0,
+            }))
+          );
+          if (scope === "thread" && assistantMessage.id != null) {
+            useThreadStore.getState().addReply({
+              ...assistantMessage,
+              id: assistantMessage.id,
+              created_at: assistantMessage.created_at ?? new Date().toISOString(),
+              parent_message_id: assistantMessage.parent_message_id ?? null,
+              reply_count: 0,
+            });
           }
-          return [...prev, userMessage, assistantMessage];
-        });
-        setAnswer("");
-        setCitations([]);
+        }
+        store.setAnswer("");
+        store.setCitations([]);
       } else if (!skipUserInHistory) {
-        setChatHistory((prev) => [...prev, userMessage]);
+        streamStore.getState().appendHistoryMessages([userMessage]);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      setError(err instanceof Error ? err.message : "Unexpected error");
+      streamStore.getState().setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
-      flushTokenBufferSync();
+      flushSchedulerRef.current.flushSync();
       if (abortRef.current === controller) {
         abortRef.current = null;
       }
-      setLoading(false);
-      setStatusMessage("");
+      streamStore.getState().setLoading(false);
+      streamStore.getState().setStatusMessage("");
     }
   }
 
-  async function sendThreadReply(args: SendMessageArgs) {
-    return sendMessage(args);
-  }
+  const sendThreadReply = useCallback((args: SendMessageArgs) => sendMessage(args), [sendMessage]);
 
   return {
     answer,

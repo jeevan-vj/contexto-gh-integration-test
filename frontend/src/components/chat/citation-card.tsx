@@ -1,4 +1,5 @@
 import type { Citation } from "@/types";
+import { memo } from "react";
 import {
   Code,
   ExternalLink,
@@ -91,7 +92,7 @@ function getTypeLabel(type: string): string | null {
   }
 }
 
-export function CitationCard({ citation }: { citation: Citation }) {
+export const CitationCard = memo(function CitationCard({ citation }: { citation: Citation }) {
   const icon = getIcon(citation);
   const displayName = getDisplayName(citation);
   const typeLabel = getTypeLabel(citation.source_type);
@@ -204,4 +205,4 @@ export function CitationCard({ citation }: { citation: Citation }) {
       {content}
     </div>
   );
-}
+});

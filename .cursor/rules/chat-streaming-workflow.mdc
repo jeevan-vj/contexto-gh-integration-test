@@ -7,8 +7,10 @@ alwaysApply: false
 # Chat Streaming Workflow
 
 - Preserve the SSE event contract: `status`, `agent_step`, `token`, `citation`, `done`, and `error`. Additive fields must be backward compatible.
+- Successful `done` payloads may include persisted `user_message_id` / `assistant_message_id` / timestamps / `session` summary; persist before emitting `done`.
 - Do not stream raw synthesis JSON wrappers to the UI. Local models may return `{"answer": "...", "confidence": ...}` instead of the delimiter format.
 - Keep backend streaming filters, frontend answer normalization, persisted history rendering, and tests aligned when answer shape changes.
 - Use request-scoped model selection through existing backend factories; do not hardcode provider/model assumptions in chat paths.
-- Frontend streaming should keep rAF token batching, pinned scroll behavior, memoized markdown rendering, stop/cancel handling, and inline error display.
-- Update tests for parser behavior, done payload fields, persisted message replay, and mode-specific streaming metadata.
+- Frontend streaming must keep: scoped stream stores (main/thread), unified rAF flush for tokens+metadata, isolated live bubble, incremental markdown (plain-text tail), coalesced pinned scroll (no smooth scroll while streaming), stop/cancel, inline errors.
+- Do not refresh the full session after every send when `done` carries persisted IDs; append optimistically and paginate history via `GET /api/sessions/{id}/messages`.
+- Update tests for parser behavior, done payload fields, persisted message replay, pagination isolation, and mode-specific streaming metadata.

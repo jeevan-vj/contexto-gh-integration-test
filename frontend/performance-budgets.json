@@ -1,0 +1,12 @@
+{
+  "firstTokenToPaintMsP95": 50,
+  "streamingCommitMsP95": 8,
+  "streamingCommitMsMax": 16,
+  "composerInteractionMs": 100,
+  "longTaskMsMax": 50,
+  "targetFlushFpsMin": 20,
+  "targetFlushFpsMax": 30,
+  "maxMountedTranscriptRows": 80,
+  "dashboardJsGzipKb": 200,
+  "clsMax": 0.05
+}

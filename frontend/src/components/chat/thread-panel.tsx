@@ -1,4 +1,4 @@
-import { FormEvent, useState, useRef, useEffect } from "react";
+import { FormEvent, useState, useEffect } from "react";
 import { X } from "lucide-react";
 import { useThreadStore } from "@/hooks/use-thread-store";
 import { useTenantContext } from "@/hooks/use-tenant-context";
@@ -8,8 +8,8 @@ import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
 import { useModelContext } from "@/hooks/use-model-context";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { ChatInput, type ChatSubmitOptions } from "@/components/chat/chat-input";
-import { StreamingText } from "@/components/chat/streaming-text";
-import { CitationCard } from "@/components/chat/citation-card";
+import { LiveAssistantBubble } from "@/components/chat/live-assistant-bubble";
+import { usePinnedScroll } from "@/hooks/use-pinned-scroll";
 
 export function ThreadPanel() {
   const { tenantId, projectId } = useTenantContext();
@@ -21,19 +21,21 @@ export function ThreadPanel() {
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   
   // Create a separate stream state just for the thread
-  const { answer, citations, loading, error, statusMessage, stopGeneration, sendThreadReply } = useChatStream();
-  
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { loading, error, statusMessage, stopGeneration, sendThreadReply } = useChatStream({ scope: "thread" });
+  const { containerRef, sentinelRef, onScroll, scheduleScrollToBottom, setStreaming } = usePinnedScroll();
 
   // Update input text when initialInputText changes
   useEffect(() => {
     setMessage(initialInputText);
   }, [initialInputText]);
 
-  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [replies, answer, citations]);
+    scheduleScrollToBottom();
+  }, [replies.length, scheduleScrollToBottom]);
+
+  useEffect(() => {
+    setStreaming(loading);
+  }, [loading, setStreaming]);
 
   if (!isOpen || !parentMessage) return null;
 
@@ -60,11 +62,6 @@ export function ThreadPanel() {
     
     setPendingUserMessage(null);
 
-    // Refresh replies to get the persisted message IDs
-    useThreadStore.getState().refreshReplies(currentSession.id, parentMessage.id);
-    
-    // Also trigger a refresh of the main session to update reply counts on the main thread
-    useChatSessionStore.getState().refreshCurrentSession();
   }
 
   return (
@@ -83,7 +80,7 @@ export function ThreadPanel() {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 scroll-smooth">
+      <div ref={containerRef as React.RefObject<HTMLDivElement>} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-6 scroll-smooth">
         <div className="flex flex-col gap-6">
           {/* Parent Message */}
           <div className="pb-6 border-b border-sidebar-border/50 animate-in fade-in slide-in-from-bottom-2 duration-300 delay-75 fill-mode-both motion-reduce:animate-none">
@@ -106,40 +103,10 @@ export function ThreadPanel() {
               />
             )}
 
-            {(answer || loading) && (
-              <div className="flex w-full gap-4 mb-2">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-main-bg">
-                  <span className="text-xs font-bold text-sidebar-text">C</span>
-                </div>
-                <div className="flex-1 space-y-4 overflow-hidden px-1 text-sm text-sidebar-text">
-                  {answer ? (
-                    <StreamingText text={answer} />
-                  ) : (
-                    <div className="flex h-6 items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce" />
-                      <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-150" />
-                      <span className="h-2 w-2 rounded-full bg-sidebar-text-muted animate-bounce delay-300" />
-                    </div>
-                  )}
-
-                  {citations.length > 0 && (
-                    <div className="mt-4">
-                      <div className="mb-2 text-xs font-semibold uppercase text-sidebar-text-muted">
-                        Sources
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-1">
-                        {citations.map((citation, idx) => (
-                          <CitationCard key={`${citation.source_name}-${idx}`} citation={citation} />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            <LiveAssistantBubble scope="thread" />
           </div>
         </div>
-        <div ref={messagesEndRef} />
+        <div ref={sentinelRef as React.RefObject<HTMLDivElement>} />
       </div>
 
       {/* Input Area */}

@@ -297,6 +297,46 @@ M365-1 shipped a feature-flag scaffold without dual-write/shadow collection impl
 
 ## Issue
 
+Dashboard startup issued duplicate tenant, project, and model requests
+
+### Symptoms
+
+- Sidebar, persona settings, and chat model picker independently fetched overlapping bootstrap data.
+- Hidden dashboard tabs continued polling local LLM health.
+
+### Root Cause
+
+Client components owned parallel bootstrap effects without a shared cache or visibility guard.
+
+### Solution
+
+- Added a stale in-memory promise cache and dashboard bootstrap provider for tenants, selected-tenant projects, and models.
+- Persisted the selected tenant, project, and scope in session storage.
+- Paused local-health polling while the document is hidden and added production standalone Docker output plus bundle-budget CI gating.
+
+### Verification
+
+- Unit coverage covers cache concurrency, staleness, invalidation, and failures.
+- The Playwright chat perf suite mocks `/api/chat` SSE and checks streamed output plus performance marks.
+
+### Prevention
+
+- Dashboard consumers must use `useDashboardBootstrapContext()` for shared bootstrap resources.
+- Background interval callbacks must check document visibility before issuing requests.
+
+### Related Files
+
+- `frontend/src/lib/bootstrap-cache.ts`
+- `frontend/src/hooks/use-dashboard-bootstrap.ts`
+- `frontend/src/providers/dashboard-bootstrap-provider.tsx`
+- `frontend/scripts/check-bundle-budget.mjs`
+
+### Date
+
+2026-08-14
+
+## Issue
+
 Celery GitHub sync returns `403 Forbidden` under Cursor agent proxy
 
 ### Symptoms
@@ -511,3 +551,143 @@ Prompt construction optimized for grounding/format, not instruction hierarchy. S
 ### Date
 
 2026-08-13
+
+## Issue
+
+Chat streaming re-rendered the full transcript/composer on every token frame
+
+### Symptoms
+
+- Typing lagged while answers streamed.
+- Long sessions got progressively jankier.
+- Historical markdown appeared to re-parse during live streams.
+- Post-send `refreshCurrentSession()` transferred the entire transcript after every turn.
+
+### Root Cause
+
+`ChatInterface` subscribed to live `answer` state together with the full message list and composer. `MessageBubble` memoization was defeated by unstable callbacks. `normalizeAssistantAnswer` + full `ReactMarkdown` ran on the growing answer each frame. SSE citations/agent steps each triggered separate setState. Session detail always embedded all messages.
+
+### Investigation
+
+Read-only audit of `use-chat-stream.ts`, `chat-interface.tsx`, `streaming-text.tsx`, session APIs; React render coupling confirmed from source.
+
+### Solution
+
+- Scoped Zustand stream stores (`main`/`thread`) + unified rAF flush for tokens/citations/status/steps.
+- Isolated `LiveAssistantBubble`; shell uses `reactive: "shell"`.
+- Incremental markdown (immutable completed blocks + plain-text tail); normalize at done/history only.
+- Coalesced pinned scroll via `usePinnedScroll` (no smooth scroll while streaming).
+- Persist-before-done SSE metadata with message IDs; optimistic session append; `GET /api/sessions/{id}/messages` cursor pagination + index.
+- Windowed transcript (≤80 mounted rows) with `content-visibility` (TanStack Virtual blocked by npm 403).
+- Dashboard bootstrap cache, production standalone Docker/Next, CI bundle budget gate.
+
+### Verification
+
+- Frontend: `npm run test` (54), `npx tsc --noEmit`, `npm run build`, `node scripts/check-bundle-budget.mjs` → 174.2 KB gzip / 200 KB.
+- Backend: `pytest tests/test_api_sessions.py tests/test_api_chat.py -q` → 23 passed.
+- Playwright chat-perf suite present but browsers could not install in this environment (Zscaler/CDN block).
+
+### Prevention
+
+- Never subscribe transcript/composer to per-token answer state.
+- Keep metadata on the same rAF flush as tokens.
+- Prefer done-payload IDs over full-session refresh on the send hot path.
+- Keep dashboard first-load JS under `performance-budgets.json`.
+- Do not use a broad `.gitignore` rule of `lib/` — it hides `frontend/src/lib/**`. Prefer `/lib/` for root Python packaging only.
+
+### Related Files
+
+- `frontend/src/hooks/use-chat-stream.ts`
+- `frontend/src/stores/chat-stream-store.ts`
+- `frontend/src/components/chat/chat-interface.tsx`
+- `frontend/src/components/chat/live-assistant-bubble.tsx`
+- `frontend/src/components/chat/chat-transcript.tsx`
+- `backend/app/api/chat.py`
+- `backend/app/api/sessions.py`
+- `.gitignore` (`lib/` → `/lib/`)
+- `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md` (FP1–FP7)
+
+### Date
+
+2026-08-14
+
+## Issue
+
+Dashboard hydration mismatch after sessionStorage tenant persistence
+
+### Symptoms
+
+- Next.js recoverable error: server text did not match client on `/dashboard`.
+- Overlay pointed at `chat-history.tsx` ("No chat history yet") and `disabled=""` vs `disabled={false}` on Create project.
+
+### Root Cause
+
+`useTenantContext` read `sessionStorage` during Zustand store initialization. SSR always got `tenantId: null`; the browser restored a stored tenant before the first client render, so ChatHistory / ContextSelector trees diverged.
+
+### Solution
+
+- Initialize tenant context with SSR-safe defaults (`tenantId/projectId` null, `scopeMode: scoped`, `hydrated: false`).
+- Restore sessionStorage only in a post-mount `hydrateFromStorage()` via `TenantHydrator`.
+- Gate auto-select and chat-history fetches on `hydrated`.
+
+### Verification
+
+- `npm run test -- --run src/hooks/use-tenant-context.test.ts` → 2 passed
+- `npx tsc --noEmit` → passed
+
+### Prevention
+
+- Never read `window` / `sessionStorage` during module or store init for values rendered on the first paint.
+- Persist client preferences after mount; keep first render identical to SSR.
+
+### Related Files
+
+- `frontend/src/hooks/use-tenant-context.ts`
+- `frontend/src/components/layout/tenant-hydrator.tsx`
+- `frontend/src/components/layout/chat-history.tsx`
+- `frontend/src/components/layout/context-selector.tsx`
+- `frontend/src/app/dashboard/layout.tsx`
+
+### Date
+
+2026-08-14
+
+## Issue
+
+Clicking a previous chat left the main pane on the empty “What can I help with?” landing
+
+### Symptoms
+
+- Sidebar chat row looked selected/hovered, but transcript never appeared.
+- Network showed `GET /api/sessions/{id}` → 200, then `GET /api/sessions/{id}/messages?limit=50` → 404.
+
+### Root Cause
+
+Chat perf work made `selectSession` require the new cursor pagination route. The running uvicorn worker never registered `/api/sessions/{session_id}/messages` (stale `--reload` process; OpenAPI only listed the thread sub-route). `listSessionMessages` threw, `selectSession` aborted without setting `currentSession`, and the UI stayed on the empty landing. Hover styles made the row look “selected.”
+
+### Solution
+
+- Restarted backend so `list_session_messages` is live.
+- `selectSession` now falls back to `getChatSession` detail messages if pagination fails.
+- Transcript `loadHistory` effect also watches `currentSession.messages` (thread close stays on session id only).
+
+### Verification
+
+- After restart: OpenAPI includes `/api/sessions/{session_id}/messages`; session 53 returned 2 messages.
+- `npm run test -- --run src/hooks/use-chat-session-store.test.ts` → 2 passed
+
+### Prevention
+
+- After adding FastAPI routes, confirm OpenAPI/`/docs` lists them (do not trust a hung reload).
+- Keep detail-message fallback so a missing pagination route cannot blank history.
+
+### Related Files
+
+- `backend/app/api/sessions.py`
+- `frontend/src/hooks/use-chat-session-store.ts`
+- `frontend/src/components/chat/chat-interface.tsx`
+- `frontend/src/lib/api-client.ts`
+
+### Date
+
+2026-08-14

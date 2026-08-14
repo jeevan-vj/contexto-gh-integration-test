@@ -7,10 +7,12 @@ import {
   createChatSession,
   deleteChatSession,
   getChatSession,
+  listSessionMessages,
   listChatSessions,
   resolveSession as resolveChatSessionApi,
   updateChatSession,
 } from "@/lib/api-client";
+import type { ChatMessageWithThread, DonePayload } from "@/types";
 
 export type ChatMessage = {
   role: "user" | "assistant";
@@ -20,6 +22,8 @@ export type ChatMessage = {
 type ChatSessionState = {
   sessions: ChatSession[];
   currentSession: ChatSessionDetail | null;
+  hasMore: boolean;
+  nextBeforeId: number | null;
   loading: boolean;
   error: string;
 
@@ -39,12 +43,17 @@ type ChatSessionState = {
   removeSession: (sessionId: number) => Promise<void>;
   clearCurrentSession: () => void;
   addMessageToCurrentSession: (message: ChatMessage) => void;
+  applyDoneSessionUpdate: (done: DonePayload, messages: ChatMessageWithThread[]) => void;
+  loadLatestMessages: (sessionId: number, limit?: number) => Promise<void>;
+  loadOlderMessages: () => Promise<void>;
   refreshCurrentSession: () => Promise<void>;
 };
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   sessions: [],
   currentSession: null,
+  hasMore: false,
+  nextBeforeId: null,
   loading: false,
   error: "",
 
@@ -65,7 +74,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       set((state) => ({ sessions: [session, ...state.sessions] }));
       // Auto-select the new session
       const detail = await getChatSession(session.id);
-      set({ currentSession: detail });
+      set({ currentSession: detail, hasMore: false, nextBeforeId: null });
       return session;
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to create session" });
@@ -77,7 +86,23 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
     set({ loading: true, error: "" });
     try {
       const detail = await getChatSession(sessionId);
-      set({ currentSession: detail, loading: false });
+      try {
+        const page = await listSessionMessages(sessionId, { limit: 50 });
+        set({
+          currentSession: { ...detail, messages: page.messages },
+          hasMore: page.has_more,
+          nextBeforeId: page.next_before_id,
+          loading: false,
+        });
+      } catch {
+        // Pagination route may be missing on a stale backend; detail still has main-thread messages.
+        set({
+          currentSession: detail,
+          hasMore: false,
+          nextBeforeId: null,
+          loading: false,
+        });
+      }
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to load session", loading: false });
     }
@@ -134,7 +159,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   },
 
   clearCurrentSession: () => {
-    set({ currentSession: null });
+    set({ currentSession: null, hasMore: false, nextBeforeId: null });
   },
 
   addMessageToCurrentSession: (message) => {
@@ -148,6 +173,83 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
             { ...message, id: Date.now(), created_at: new Date().toISOString() },
           ],
         },
+      };
+    });
+  },
+
+  applyDoneSessionUpdate: (done, messages) => {
+    const session = done.session;
+    if (!session) return;
+
+    set((state) => {
+      const currentSession =
+        state.currentSession?.id === session.id
+          ? {
+              ...state.currentSession,
+              ...session,
+              messages: [
+                ...state.currentSession.messages,
+                ...messages.filter(
+                  (message) =>
+                    message.id == null ||
+                    !state.currentSession!.messages.some((existing) => existing.id === message.id)
+                ),
+              ],
+            }
+          : state.currentSession;
+      const matchingSession = state.sessions.find((item) => item.id === session.id);
+      const sessionSummary: ChatSession = {
+        ...(matchingSession ?? {
+          id: session.id,
+          tenant_id: currentSession?.tenant_id ?? null,
+          project_id: currentSession?.project_id ?? null,
+          created_at: currentSession?.created_at ?? session.updated_at,
+          in_memory: currentSession?.in_memory ?? false,
+        }),
+        ...session,
+      };
+
+      return {
+        currentSession,
+        sessions: [
+          sessionSummary,
+          ...state.sessions.filter((item) => item.id !== session.id),
+        ],
+      };
+    });
+  },
+
+  loadLatestMessages: async (sessionId, limit = 50) => {
+    const page = await listSessionMessages(sessionId, { limit });
+    set((state) => ({
+      currentSession:
+        state.currentSession?.id === sessionId
+          ? { ...state.currentSession, messages: page.messages }
+          : state.currentSession,
+      hasMore: page.has_more,
+      nextBeforeId: page.next_before_id,
+    }));
+  },
+
+  loadOlderMessages: async () => {
+    const { currentSession, hasMore, nextBeforeId } = get();
+    if (!currentSession || !hasMore || nextBeforeId == null) return;
+
+    const page = await listSessionMessages(currentSession.id, {
+      limit: 50,
+      beforeId: nextBeforeId,
+    });
+    set((state) => {
+      if (state.currentSession?.id !== currentSession.id) return state;
+      const existingIds = new Set(state.currentSession.messages.map((message) => message.id));
+      const olderMessages = page.messages.filter((message) => !existingIds.has(message.id));
+      return {
+        currentSession: {
+          ...state.currentSession,
+          messages: [...olderMessages, ...state.currentSession.messages],
+        },
+        hasMore: page.has_more,
+        nextBeforeId: page.next_before_id,
       };
     });
   },

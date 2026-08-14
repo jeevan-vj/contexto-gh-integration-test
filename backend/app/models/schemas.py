@@ -244,6 +244,21 @@ class ChatMessageOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class ChatMessagesPageOut(BaseModel):
+    messages: list[ChatMessageOut]
+    has_more: bool
+    next_before_id: int | None = None
+
+
+class ChatSessionSummaryOut(BaseModel):
+    id: int
+    title: str
+    updated_at: datetime
+    is_resolved: bool
+    scope_mode: Literal["scoped", "all_authorized"] = "scoped"
+
+
 class ThreadRequest(BaseModel):
     session_id: int
     parent_message_id: int

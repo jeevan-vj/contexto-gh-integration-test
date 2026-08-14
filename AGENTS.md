@@ -226,6 +226,8 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
   - **Scoped (default):** `scope_mode: "scoped"` + required `tenant_id` (+ optional `project_id`)
   - **Generic Chat:** `scope_mode: "all_authorized"` (JWT only) — omit `tenant_id`/`project_id`; searches every workspace the user belongs to; attachments rejected; citations include `tenant_id`/`tenant_name`/`project_id`/`project_name`
   - Sessions: `POST /api/sessions` with `scope_mode: "all_authorized"` for persistent generic history; list via `GET /api/sessions?scope_mode=all_authorized`
+  - `GET /api/sessions/{id}/messages?limit=&before_id=` — cursor-paginated main-thread history
+  - SSE `done` may include `user_message_id`, `assistant_message_id`, timestamps, and `session` summary (persist-before-done)
 - `POST /v1/chat/completions` - OpenAI-compatible RAG chat (JWT + `X-Contexto-Tenant-Id` or `ctxo_` API key) — remains single-tenant (generic mode not exposed here)
 - `POST /api/tenants/{id}/api-keys` - Create tenant-scoped API key (curator/admin; optional `project_id` must belong to tenant)
 - `GET /api/tenants/{id}/api-keys` - List API keys (curator/admin)
@@ -292,17 +294,27 @@ When SSE streaming is active, synthesis uses a **two-part output format** in the
 ## Chat UI & SSE streaming (Frontend)
 
 Key files:
-- [`frontend/src/hooks/use-chat-stream.ts`](frontend/src/hooks/use-chat-stream.ts) — SSE consumer, AbortController stop, session history
+- [`frontend/src/hooks/use-chat-stream.ts`](frontend/src/hooks/use-chat-stream.ts) — scoped Zustand stream stores, rAF flush scheduler, AbortController stop, perf marks
+- [`frontend/src/stores/chat-stream-store.ts`](frontend/src/stores/chat-stream-store.ts) — `main` / `thread` stream state
 - [`frontend/src/lib/chat-stream-client.ts`](frontend/src/lib/chat-stream-client.ts) — shared SSE parser (`token`, `status`, `citation`, `done`, `error`)
-- [`frontend/src/components/chat/chat-interface.tsx`](frontend/src/components/chat/chat-interface.tsx) — layout, pinned scroll, model picker, research mode
-- [`frontend/src/components/chat/streaming-text.tsx`](frontend/src/components/chat/streaming-text.tsx) — block-split markdown during streaming
+- [`frontend/src/lib/incremental-markdown.ts`](frontend/src/lib/incremental-markdown.ts) — finalized blocks + live plain-text tail
+- [`frontend/src/components/chat/chat-interface.tsx`](frontend/src/components/chat/chat-interface.tsx) — shell + composer; live bubble isolated
+- [`frontend/src/components/chat/live-assistant-bubble.tsx`](frontend/src/components/chat/live-assistant-bubble.tsx) — stream-only subscription
+- [`frontend/src/components/chat/chat-transcript.tsx`](frontend/src/components/chat/chat-transcript.tsx) — windowed transcript (≤80 mounted rows) + load-older
+- [`frontend/src/hooks/use-pinned-scroll.ts`](frontend/src/hooks/use-pinned-scroll.ts) — rAF-coalesced pinned scroll
+- [`frontend/performance-budgets.json`](frontend/performance-budgets.json) — CI / lab budgets
 
-**Responsiveness patterns (Jan/ChatGPT-style):**
-- **rAF token batching** — tokens accumulate in `bufferRef`, flushed once per animation frame (avoids re-render per token)
-- **Pinned scroll** — `isPinnedRef` tracks if user is near bottom; instant scroll on new tokens when pinned, smooth scroll only on new messages
-- **Memoization** — `ChatMarkdown`, `MessageBubble`, per-block `StreamingMarkdown` blocks reduce jank on long answers
-- **Inline errors** — assistant bubble shows stream/API errors when `error && !answer`
-- **Selection** — per-bubble `onMouseUp`/`onTouchEnd` for reply quoting (no global `selectionchange` listener)
+**Responsiveness patterns (ChatGPT-class):**
+- **Scoped stream stores** — transcript/composer do not subscribe to per-token `answer`
+- **Unified rAF flush** — tokens + citations + status + agent steps coalesce ≤1 commit/frame
+- **Incremental markdown** — completed blocks memoized; unfinished tail is plain text; `normalizeAssistantAnswer` at done/history only
+- **Pinned scroll** — IntersectionObserver / near-bottom; `scrollTop` writes coalesced; no smooth scroll while streaming
+- **Cursor pagination** — `GET /api/sessions/{id}/messages`; optimistic append from `done` message IDs (no full-session refresh on send)
+- **Windowed transcript** — soft cap 80 mounted rows + `content-visibility`; scroll-up loads older pages
+- **Bootstrap cache** — shared tenants/projects/models; tenant/project persisted in `sessionStorage`
+- **Perf marks** — `window.__CONTEXTO_CHAT_PERF__.snapshot()` for send → first token → first paint → done
+
+**Lab budgets:** first-token→paint p95 `<50ms`; stream commit p95 `<8ms`; composer interaction `<100ms`; no long task `>50ms`; ≤80 mounted rows; dashboard JS `<200KB` gzip; CLS `<0.05`. Field INP p75 requires production samples.
 
 ## Multi-Tenancy
 

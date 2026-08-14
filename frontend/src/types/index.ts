@@ -64,6 +64,17 @@ export type DonePayload = {
   mode_summary?: Record<string, unknown> | null;
   verification?: Verification;
   agent_steps?: AgentStep[];
+  user_message_id?: number | null;
+  assistant_message_id?: number | null;
+  user_created_at?: string | null;
+  assistant_created_at?: string | null;
+  session?: {
+    id: number;
+    title: string;
+    updated_at: string;
+    is_resolved: boolean;
+    scope_mode?: "scoped" | "all_authorized";
+  } | null;
 };
 
 export type StatusPayload = { stage: string; message?: string };
@@ -139,6 +150,12 @@ export interface ChatMessageWithThread {
   agent_steps?: AgentStep[];
   verification?: Verification | null;
 }
+
+export type ChatMessagesPage = {
+  messages: ChatMessageWithThread[];
+  has_more: boolean;
+  next_before_id: number | null;
+};
 
 export interface ThreadState {
   parentMessage: ChatMessageWithThread | null;

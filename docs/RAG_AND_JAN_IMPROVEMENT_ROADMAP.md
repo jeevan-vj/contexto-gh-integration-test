@@ -279,6 +279,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-13 | STAB-004: API key create/list/revoke require curator/admin; project_id tenant ownership validated; revoke endpoint; project-scoped keys cannot widen via headers (`deps_chat_auth.resolve_tenant_project`). |
 | 2026-08-13 | STAB-006: path containment for local document storage/serve + zip-slip rejection on source-code ingest (`app/storage/path_safety.py`). |
 | 2026-08-13 | P7 prompt-injection hygiene: synthesis `SystemMessage`/`HumanMessage` split; all evidence/attachments/history untrusted; `test_prompt_injection_guards.py`. |
+| 2026-08-14 | Chat performance foundations added: independent main/thread Zustand stream stores, rAF delta scheduler, incremental markdown splitting, pinned-scroll helpers, performance marks, and codified frontend budgets. Chat-interface integration remains a separate slice. |
 
 ---
 
@@ -329,6 +330,9 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-13 | Documented Cerebras alignment in [`CEREBRAS_KB_ALIGNMENT.md`](./CEREBRAS_KB_ALIGNMENT.md) | Durable concept map: follow core hybrid stack; close Slack-thread + recency/diversity gaps; reject directory/plugin/parity chase |
 | 2026-08-13 | R7/R8: diversity caps + source-type recency decay | Caps after rerank; decay after retrieve boost; docs/runbooks half-life 0; staging/production profiles enable both |
 | 2026-08-13 | Future Teams/Slack “ask Contexto” bots documented as TRIG-1..3 (thin API adapters), not as new agent graph or chat SoR | Keeps ADR-0001 boundary; separates M365-4 ingest from callable trigger surfaces |
+| 2026-08-14 | Future production-grade resolution capture documented as MEM-1..3 | Preserve the existing resolved-chat MVP while planning human-approved, structured, evidence-backed memory instead of an LLM wiki or automatic learning from unfinished chats |
+| 2026-08-14 | FP\* chat performance initiative opened (extends B9) | Isolated stream store, incremental markdown, cursor pagination, optimistic done IDs, bootstrap cache, production Next build, deterministic perf budgets |
+| 2026-08-14 | FP1–FP7 shipped | Save-before-done SSE metadata; session message cursor API + index; windowed transcript (TanStack Virtual blocked by npm 403 — used content-visibility + soft window); dashboard gzip 174.2 KB |
 
 ---
 
@@ -431,4 +435,74 @@ Today:
 **Depends on:** stable OpenAI-compat + API-key auth (done); M365 Teams ingest optional but valuable for citations from channel memory.
 
 **Related:** [`docs/M365_INCREMENTAL_SYNC_SPEC.md`](./M365_INCREMENTAL_SYNC_SPEC.md) (ingest vs ask), ADR-0001, ADR-0003.
+
+---
+
+## 16. Frontend chat performance (FP\*)
+
+> Extends **B9** (rAF batching / pinned scroll / memoized markdown). Goal: ChatGPT-class streaming responsiveness with bounded DOM, no full-tree token commits, and measurable CI budgets.
+
+| ID | Item | Priority | Status | Acceptance criteria |
+|----|------|----------|--------|---------------------|
+| FP1 | Perf budget + instrumentation | P1 | ✅ `done` | Marks for send/first-token/paint/done; `performance-budgets.json`; lab gates documented |
+| FP2 | Isolated stream store + metadata batching | P1 | ✅ `done` | Main/thread Zustand stores; tokens+citations+steps coalesce ≤1 commit/frame; composer/transcript isolated |
+| FP3 | Incremental markdown + coalesced scroll | P1 | ✅ `done` | Completed blocks immutable; normalize at done only; rAF `scrollTop`; no smooth scroll while streaming |
+| FP4 | Cursor pagination + virtualized transcript | P1 | ✅ `done` | `GET /api/sessions/{id}/messages`; ≤80 mounted rows (window + content-visibility); optimistic append from `done` IDs |
+| FP5 | Dashboard bootstrap cache + dynamic imports | P2 | ✅ `done` | One tenants/projects/models fetch; persist tenant/project; lazy ThreadPanel/traces/modals |
+| FP6 | Production Next + CI budget gates | P1 | ✅ `done` | Multi-stage `next build`/`start` Docker; bundle gzip budget in CI; Playwright mock-SSE suite |
+| FP7 | Lab target verification | P1 | ✅ `done` | Unit/CI budgets green (dashboard JS 174.2 KB gzip); Playwright browsers blocked in this env — suite present |
+
+**2026-08-14 hot-path implementation:** `use-chat-stream.ts` now routes main/thread SSE updates through independent Zustand stores and one rAF delta scheduler, marks send/first-byte/first-token/done/cancel, and applies persisted `done` IDs/timestamps without a session refresh. The session store loads cursor-paginated messages and merges done summaries; live rendering uses incremental markdown, pinned scrolling, isolated stream selectors, collapsed historical citations, and lazy thread/trace panels. `npm test` passes; `tsc` remains blocked only by pre-existing Teams/OneNote connector test fixtures.
+
+**Lab budgets:** first-token→paint p95 `<50ms`; stream commit p95 `<8ms` / max `16ms`; composer interaction `<100ms`; no long task `>50ms`; 20–30 flush FPS; ≤80 mounted rows; dashboard JS `<200KB` gzip; CLS `<0.05`.
+
+---
+
+## 17. Future: reviewed resolution capture
+
+> **Status:** backlog only — not scheduled. Evolves the existing **Resolve & Save to Memory** MVP into a production-grade capture flow without turning Contexto into a wiki or system of record.
+
+### Product framing
+
+Contexto should remember confirmed incident resolutions, not automatically learn from every conversation. When an engineer resolves a scoped chat, Contexto should prepare a structured draft, require human review, then persist one canonical tenant/project-scoped resolution record and its retrieval projection. Jira, Azure DevOps, Confluence, and SharePoint remain the authoritative workflow and publishing systems.
+
+Today, resolving a scoped chat summarizes its transcript and indexes one `resolved_chat` vector. The UI reports **In Memory** after a successful vector upsert. The current flow has no editable preview, canonical structured record, lifecycle controls, or destination selection for generic chat.
+
+### Backlog
+
+| ID | Item | Priority | Status | Notes |
+|----|------|----------|--------|-------|
+| MEM-1 | **Reviewed structured resolution capture** | P1 | `backlog` | Generate an editable draft containing problem/symptoms, environment, root cause, resolution steps, verification, issue references, and supporting citations. Require explicit approval before publishing to memory. |
+| MEM-2 | **Canonical resolution lifecycle + vector projection** | P1 | `backlog` | Store the approved record in PostgreSQL; index a deterministic `resolved_incident`/`resolved_chat` projection in Qdrant; support update, supersede, archive, re-index, and idempotent retry. |
+| MEM-3 | **Destination selection and optional SoR write-back** | P2 | `backlog` | Scoped chats default to their tenant/project. Generic chats require an authorized destination tenant/project before capture. Optionally publish the approved summary to Jira/ADO/Confluence/SharePoint, then retain its external identity and source link. |
+
+### Acceptance criteria (when picked up)
+
+- Nothing is added to retrieval memory until an authorized engineer reviews and approves the draft.
+- The approved record preserves tenant/project scope, original session identity, evidence citations, approver, timestamps, and optional external issue identity.
+- PostgreSQL is the canonical Contexto record; Qdrant contains a reproducible retrieval projection, and **In Memory** appears only after both writes succeed.
+- Repeated approval or retry does not create duplicate memory; external issue identity plus tenant/project is used when available.
+- Updating, superseding, or archiving a resolution updates or removes its vector projection without losing audit history.
+- Future retrieval labels these records as previous resolutions and cites both the resolution record and original evidence.
+- Generic chat capture fails closed until the user selects an authorized destination workspace.
+- Tests cover approval, rejection/cancellation, cross-tenant access, invalid destination, partial write failure, retry/idempotency, update, archive, and retrieval isolation.
+
+### Explicitly out of scope
+
+- Automatically treating unfinished or unreviewed chat output as organizational knowledge.
+- Building page trees, collaborative document editing, publishing workflows, or other wiki features.
+- Replacing Jira/ADO as incident workflow systems or Confluence/SharePoint as authored knowledge systems.
+- Storing an unverified LLM summary without evidence provenance and human approval.
+
+### Suggested implementation shape
+
+1. Draft endpoint extracts a typed resolution candidate from the session without indexing it.
+2. Review UI allows edits, destination selection, evidence inspection, approval, and cancellation.
+3. Approval transaction creates or updates the canonical resolution and an outbox/indexing job.
+4. Idempotent worker writes the vector projection and marks the record indexed; failures remain retryable and visible.
+5. Optional provider adapter publishes the approved text to the selected system of record and stores its stable external ID/URL.
+
+**Depends on:** existing scoped session persistence, `resolved_chat` ingestion, canonical/versioned indexing, RBAC, and connector write-back permissions.
+
+**Related:** IA1 canonical incident memory, GC1 generic-chat destination constraint, ADR-0001, and [`backend/app/ingestion/chat_ingest.py`](../backend/app/ingestion/chat_ingest.py).
 

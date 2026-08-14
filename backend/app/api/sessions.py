@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, orm, select
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import (
     ChatMessageOut,
+    ChatMessagesPageOut,
     ChatSessionDetailOut,
     ChatSessionOut,
     Citation,
@@ -205,6 +206,68 @@ def get_session(
     session_out.messages = message_outs
 
     return session_out
+
+
+@router.get("/{session_id}/messages", response_model=ChatMessagesPageOut)
+def list_session_messages(
+    session_id: int,
+    limit: int = Query(default=50, ge=1),
+    before_id: int | None = None,
+    parent_message_id: int | None = None,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChatMessagesPageOut:
+    """Return a chronological page of session messages using an ID cursor."""
+    session = db.scalar(
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
+    )
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    _enforce_session_access(session, current_user)
+
+    if before_id is not None:
+        cursor_message = db.scalar(
+            select(ChatMessageDB).where(
+                ChatMessageDB.id == before_id,
+                ChatMessageDB.session_id == session_id,
+            )
+        )
+        if not cursor_message:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    effective_limit = min(limit, 100)
+    reply_alias = orm.aliased(ChatMessageDB)
+    reply_count_subq = (
+        select(func.count(reply_alias.id))
+        .where(reply_alias.parent_message_id == ChatMessageDB.id)
+        .correlate(ChatMessageDB)
+        .scalar_subquery()
+        .label("reply_count")
+    )
+    filters = [ChatMessageDB.session_id == session_id]
+    if parent_message_id is None:
+        filters.append(ChatMessageDB.parent_message_id.is_(None))
+    else:
+        filters.append(ChatMessageDB.parent_message_id == parent_message_id)
+    if before_id is not None:
+        filters.append(ChatMessageDB.id < before_id)
+
+    rows = db.execute(
+        select(ChatMessageDB, reply_count_subq)
+        .where(*filters)
+        .order_by(ChatMessageDB.created_at.desc(), ChatMessageDB.id.desc())
+        .limit(effective_limit + 1)
+    ).all()
+    has_more = len(rows) > effective_limit
+    page_rows = rows[:effective_limit]
+    page_rows.reverse()
+    messages = [_message_to_out(message, reply_count=count or 0) for message, count in page_rows]
+
+    return ChatMessagesPageOut(
+        messages=messages,
+        has_more=has_more,
+        next_before_id=messages[0].id if has_more and messages else None,
+    )
 
 
 @router.patch("/{session_id}", response_model=ChatSessionOut)

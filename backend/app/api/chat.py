@@ -132,8 +132,8 @@ def _save_messages_to_session(
     node_timings_json: str | None = None,
     agent_trace_json: str | None = None,
     skip_user_message_save: bool = False,
-) -> None:
-    """Save user and assistant messages to a chat session."""
+) -> dict | None:
+    """Save a completed exchange and return the persisted message and session metadata."""
     session = db.scalar(
         select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
     )
@@ -150,6 +150,8 @@ def _save_messages_to_session(
             attachments_json=attachments_json,
         )
         db.add(user_msg)
+    else:
+        user_msg = None
     assistant_msg = ChatMessageDB(
         session_id=session_id,
         role="assistant",
@@ -168,8 +170,44 @@ def _save_messages_to_session(
     if session.title == "New Chat" and len(user_message) > 0:
         session.title = user_message[:50] + ("..." if len(user_message) > 50 else "")
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    if user_msg is not None:
+        db.refresh(user_msg)
+    db.refresh(assistant_msg)
+    db.refresh(session)
     logger.info("messages_saved_to_session", session_id=session_id)
+    return {
+        "user_message_id": user_msg.id if user_msg is not None else None,
+        "assistant_message_id": assistant_msg.id,
+        "user_created_at": user_msg.created_at if user_msg is not None else None,
+        "assistant_created_at": assistant_msg.created_at,
+        "session": {
+            "id": session.id,
+            "title": session.title,
+            "updated_at": session.updated_at,
+            "is_resolved": session.is_resolved,
+            "scope_mode": getattr(session, "scope_mode", None) or "scoped",
+        },
+    }
+
+
+def _persistence_done_fields(persisted: dict) -> dict:
+    """Serialize session persistence metadata into additive SSE done fields."""
+    user_created_at = persisted["user_created_at"]
+    assistant_created_at = persisted["assistant_created_at"]
+    session = dict(persisted["session"])
+    session["updated_at"] = session["updated_at"].isoformat()
+    return {
+        "user_message_id": persisted["user_message_id"],
+        "assistant_message_id": persisted["assistant_message_id"],
+        "user_created_at": user_created_at.isoformat() if user_created_at else None,
+        "assistant_created_at": assistant_created_at.isoformat(),
+        "session": session,
+    }
 
 
 def _sse_error(code: str, message: str) -> bytes:
@@ -182,6 +220,7 @@ async def _stream_word_answer(
     confidence: float,
     node_timings: dict | None = None,
     extra_done_fields: dict | None = None,
+    emit_done: bool = True,
 ) -> AsyncGenerator[bytes, None]:
     """Stream a complete answer word-by-word (clarify path or fallback)."""
     safe_answer = redact_pii(answer)
@@ -189,12 +228,13 @@ async def _stream_word_answer(
         yield format_sse("token", {"text": token + " "})
     for citation in citations:
         yield format_sse("citation", citation)
-    done_payload: dict = {"confidence": confidence}
-    if node_timings:
-        done_payload["node_timings"] = node_timings
-    if extra_done_fields:
-        done_payload.update(extra_done_fields)
-    yield format_sse("done", done_payload)
+    if emit_done:
+        done_payload: dict = {"confidence": confidence}
+        if node_timings:
+            done_payload["node_timings"] = node_timings
+        if extra_done_fields:
+            done_payload.update(extra_done_fields)
+        yield format_sse("done", done_payload)
 
 
 async def _stream_clarify_response(
@@ -211,12 +251,16 @@ async def _stream_clarify_response(
         safe,
         [],
         1.0,
-        extra_done_fields={"agent_mode": normalize_agent_mode(payload.agent_mode, research_mode=payload.research_mode)},
+        emit_done=False,
     ):
         yield chunk
 
+    done_payload: dict = {
+        "confidence": 1.0,
+        "agent_mode": normalize_agent_mode(payload.agent_mode, research_mode=payload.research_mode),
+    }
     if payload.session_id:
-        _save_messages_to_session(
+        persisted = _save_messages_to_session(
             db=db,
             session_id=payload.session_id,
             user_id=current_user["id"],
@@ -228,6 +272,11 @@ async def _stream_clarify_response(
             model_id=payload.model_id,
             skip_user_message_save=payload.skip_user_message_save,
         )
+        if persisted is None:
+            yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the completed chat session.")
+            return
+        done_payload.update(_persistence_done_fields(persisted))
+    yield format_sse("done", done_payload)
 
 
 async def _stream_chat_response(
@@ -257,8 +306,6 @@ async def _stream_chat_response(
     task = asyncio.create_task(asyncio.to_thread(agent.invoke, invoke_input, config))
     received_any_token = False
     result = None
-    stream_completed = False
-
     try:
         while True:
             if await request.is_disconnected():
@@ -283,21 +330,11 @@ async def _stream_chat_response(
                         answer = redact_tenant_leaks(answer, tenant_names)
                         async for chunk in _stream_word_answer(
                             answer,
-                            result.get("final_answer", {}).get("citations", []),
+                            [],
                             result.get("final_answer", {}).get("confidence", 0.0),
-                            result.get("node_timings"),
-                            {
-                                "agent_mode": result.get("agent_mode", "pipeline"),
-                                "mode_summary": result.get("mode_summary"),
-                                "verification": result.get("verification"),
-                                "agent_steps": result.get("agent_steps"),
-                                "web_search_used": result.get("web_search_used", False),
-                                "web_search_result_count": result.get("web_search_result_count", 0),
-                                "web_search_degraded": result.get("web_search_degraded", False),
-                            },
+                            emit_done=False,
                         ):
                             yield chunk
-                        stream_completed = True
                     break
                 continue
 
@@ -326,36 +363,6 @@ async def _stream_chat_response(
 
             received_any_token = True
             yield format_sse("token", {"text": item})
-
-        if stream_completed:
-            if payload.session_id and result:
-                final = result.get("final_answer", {})
-                _save_messages_to_session(
-                    db=db,
-                    session_id=payload.session_id,
-                    user_id=current_user["id"],
-                    user_message=payload.message,
-                    assistant_message=redact_pii(final.get("answer", "")),
-                    parent_message_id=payload.parent_message_id,
-                    attachments_json=attachments_json_str,
-                    citations_json=json.dumps(final.get("citations", [])) if final.get("citations") else None,
-                    confidence=final.get("confidence"),
-                    model_id=payload.model_id,
-                    node_timings_json=json.dumps(result.get("node_timings")) if result.get("node_timings") else None,
-                    agent_trace_json=json.dumps(
-                        {
-                            "agent_mode": result.get("agent_mode"),
-                            "mode_summary": result.get("mode_summary") or final.get("mode_summary"),
-                            "agent_steps": result.get("agent_steps") or [],
-                            "verification": result.get("verification") or final.get("verification"),
-                            "web_search_used": result.get("web_search_used", False),
-                            "web_search_result_count": result.get("web_search_result_count", 0),
-                            "web_search_degraded": result.get("web_search_degraded", False),
-                        }
-                    ),
-                    skip_user_message_save=payload.skip_user_message_save,
-                )
-            return
 
         if result is None:
             try:
@@ -397,11 +404,10 @@ async def _stream_chat_response(
         done_payload["agent_mode"] = result.get("agent_mode", "pipeline")
         if result.get("mode_summary") is not None:
             done_payload["mode_summary"] = result.get("mode_summary")
-        yield format_sse("done", done_payload)
 
         if payload.session_id:
             safe_answer = redact_pii(final_answer.get("answer", ""))
-            _save_messages_to_session(
+            persisted = _save_messages_to_session(
                 db=db,
                 session_id=payload.session_id,
                 user_id=current_user["id"],
@@ -426,7 +432,12 @@ async def _stream_chat_response(
                 ),
                 skip_user_message_save=payload.skip_user_message_save,
             )
+            if persisted is None:
+                yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the completed chat session.")
+                return
+            done_payload.update(_persistence_done_fields(persisted))
 
+        yield format_sse("done", done_payload)
         logger.info("chat_response_ready", confidence=confidence, citation_count=len(citations))
 
     except asyncio.CancelledError:
