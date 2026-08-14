@@ -34,7 +34,8 @@ export type ChatMessage = {
 
 type SendMessageArgs = {
   message: string;
-  tenantId: number;
+  scopeMode?: "scoped" | "all_authorized";
+  tenantId?: number | null;
   projectId?: number | null;
   sessionId?: number | null;
   parentMessageId?: number | null;
@@ -224,6 +225,7 @@ export function useChatStream(): StreamState {
         body: JSON.stringify(
           buildChatRequestBody({
             message: args.message,
+            scopeMode: args.scopeMode ?? "scoped",
             tenantId: args.tenantId,
             projectId: args.projectId,
             sessionId: activeSessionId,

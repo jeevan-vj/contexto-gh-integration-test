@@ -26,6 +26,7 @@ from app.models.db import ChatMessageDB, ChatSession, Tenant
 from app.rag.persona import build_persona_section, load_persona_for_scope
 from app.models.schemas import ChatAttachmentOut, ChatMessage, ChatRequest
 from app.security.guardrails import redact_pii, redact_tenant_leaks
+from app.security.query_scope import QueryScope, resolve_query_scope
 from app.security.tenant import enforce_tenant_access
 
 
@@ -238,8 +239,18 @@ async def _stream_chat_response(
     current_user: dict,
     attachments_json_str: str | None,
     request: Request,
+    query_scope: QueryScope | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Stream chat response with true LLM token streaming and pipeline status events."""
+    if query_scope is not None and query_scope.is_all_authorized:
+        searched = len(query_scope.searchable_tenant_ids)
+        skipped = len(query_scope.skipped_scopes)
+        msg = f"Searching {searched} authorized workspace(s)"
+        if skipped:
+            names = ", ".join(s.tenant_name for s in query_scope.skipped_scopes[:3])
+            msg += f"; skipped {skipped} incompatible ({names})"
+        yield format_sse("status", {"stage": "scope", "message": msg})
+
     stream_queue: queue.Queue = queue.Queue()
     config = {"configurable": {"stream_queue": stream_queue, "token_queue": stream_queue}}
 
@@ -435,16 +446,19 @@ def _build_invoke_input(
     processed_attachments: list[dict],
     *,
     persona_prompt: str | None = None,
+    query_scope: QueryScope | None = None,
 ) -> dict:
     resolved_mode = normalize_agent_mode(
         payload.agent_mode,
         research_mode=payload.research_mode,
         default_mode=get_settings().agent_default_mode,
     )
-    return {
+    scope = query_scope
+    invoke: dict = {
         "message": payload.message,
-        "tenant_id": payload.tenant_id,
-        "project_id": payload.project_id,
+        "tenant_id": payload.tenant_id if scope is None else scope.tenant_id,
+        "project_id": payload.project_id if scope is None else scope.project_id,
+        "scope_mode": payload.scope_mode if scope is None else scope.scope_mode,
         "chat_history": chat_history,
         "attachments": processed_attachments,
         "model_id": payload.model_id,
@@ -453,6 +467,29 @@ def _build_invoke_input(
         "research_mode": payload.research_mode,
         "web_search_requested": payload.web_search,
     }
+    if scope is not None:
+        invoke["authorized_tenant_ids"] = list(scope.authorized_tenant_ids)
+        invoke["searchable_tenant_ids"] = list(scope.searchable_tenant_ids)
+        invoke["scope_labels"] = [
+            {
+                "tenant_id": label.tenant_id,
+                "tenant_name": label.tenant_name,
+                "project_id": label.project_id,
+                "project_name": label.project_name,
+            }
+            for label in scope.scope_labels
+        ]
+        invoke["skipped_scopes"] = [
+            {
+                "tenant_id": skipped.tenant_id,
+                "tenant_name": skipped.tenant_name,
+                "reason": skipped.reason,
+            }
+            for skipped in scope.skipped_scopes
+        ]
+        invoke["tenant_names"] = dict(scope.tenant_names)
+        invoke["project_names"] = dict(scope.project_names)
+    return invoke
 
 
 def _validate_explicit_web_search(payload: ChatRequest, settings) -> None:
@@ -488,6 +525,7 @@ def _gatekeeper_precheck(
         "message": payload.message,
         "tenant_id": payload.tenant_id,
         "project_id": payload.project_id,
+        "scope_mode": payload.scope_mode,
         "chat_history": chat_history,
         "attachments": processed_attachments,
     }
@@ -501,35 +539,58 @@ async def chat(
     current_user: dict = Depends(get_chat_principal),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    resolved_tenant_id, resolved_project_id = resolve_tenant_project(
+    query_scope = resolve_query_scope(
+        db,
         current_user,
-        payload.tenant_id,
-        payload.project_id,
+        scope_mode=payload.scope_mode,
+        tenant_id=payload.tenant_id,
+        project_id=payload.project_id,
     )
-    # Scope enforcement lives in resolve_tenant_project (API key tenant/project mismatches → 403).
-    payload = payload.model_copy(update={"tenant_id": resolved_tenant_id, "project_id": resolved_project_id})
+    payload = payload.model_copy(
+        update={
+            "scope_mode": query_scope.scope_mode,
+            "tenant_id": query_scope.tenant_id,
+            "project_id": query_scope.project_id,
+        }
+    )
 
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
     structlog.contextvars.bind_contextvars(
         user_id=current_user["id"],
         tenant_id=payload.tenant_id,
         project_id=payload.project_id,
+        scope_mode=payload.scope_mode,
         session_id=payload.session_id,
         request_id=request_id,
     )
-    logger.info("chat_request", message_length=len(payload.message), session_id=payload.session_id)
-    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+    logger.info(
+        "chat_request",
+        message_length=len(payload.message),
+        session_id=payload.session_id,
+        scope_mode=payload.scope_mode,
+        searchable_tenants=list(query_scope.searchable_tenant_ids),
+    )
 
-    from app.security.rate_limit import check_tenant_rate_limit
+    from app.security.rate_limit import check_tenant_rate_limit, check_user_rate_limit
 
     settings = get_settings()
     _validate_explicit_web_search(payload, settings)
-    check_tenant_rate_limit(
-        tenant_id=payload.tenant_id,
-        limit=settings.rate_limit_chat_per_minute,
-        window_seconds=60,
-        enabled=settings.rate_limit_enabled,
-    )
+    if query_scope.is_all_authorized:
+        check_user_rate_limit(
+            user_id=int(current_user["id"]),
+            limit=settings.rate_limit_chat_per_minute,
+            window_seconds=60,
+            enabled=settings.rate_limit_enabled,
+            key_prefix="generic_chat",
+        )
+    else:
+        assert payload.tenant_id is not None
+        check_tenant_rate_limit(
+            tenant_id=payload.tenant_id,
+            limit=settings.rate_limit_chat_per_minute,
+            window_seconds=60,
+            enabled=settings.rate_limit_enabled,
+        )
 
     chat_history = [{"role": msg.role, "content": msg.content} for msg in payload.chat_history]
     effective_message = payload.message
@@ -585,7 +646,22 @@ async def chat(
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-        enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+        session_mode = getattr(session, "scope_mode", None) or "scoped"
+        if session_mode != payload.scope_mode:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Chat scope_mode does not match the selected session",
+            )
+        if session_mode == "all_authorized":
+            if not current_user.get("tenant_ids"):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="No authorized workspaces available for generic chat",
+                )
+        else:
+            if session.tenant_id is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+            enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
 
         if not chat_history:
             if payload.parent_message_id:
@@ -621,6 +697,11 @@ async def chat(
     processed_attachments: list[dict] = []
     attachments_json_str: str | None = None
     if payload.attachments:
+        if payload.scope_mode == "all_authorized":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="attachments are not supported in all_authorized (generic) chat",
+            )
         settings = get_settings()
         processed_attachments = process_attachments(
             [a.model_dump() for a in payload.attachments],
@@ -642,13 +723,20 @@ async def chat(
             media_type="text/event-stream",
         )
 
-    persona_prompt = load_persona_for_scope(db, payload.tenant_id, payload.project_id)
+    persona_prompt = None
+    if not query_scope.is_all_authorized and payload.tenant_id is not None:
+        persona_prompt = load_persona_for_scope(db, payload.tenant_id, payload.project_id)
     agent = get_graph()
     invoke_input = _build_invoke_input(
-        payload, chat_history, processed_attachments, persona_prompt=persona_prompt
+        payload,
+        chat_history,
+        processed_attachments,
+        persona_prompt=persona_prompt,
+        query_scope=query_scope,
     )
+    membership = current_user["tenant_ids"] or [-1]
     other_tenant_names = list(
-        db.scalars(select(Tenant.name).where(~Tenant.id.in_(current_user["tenant_ids"]))).all()
+        db.scalars(select(Tenant.name).where(~Tenant.id.in_(membership))).all()
     )
 
     return StreamingResponse(
@@ -661,6 +749,7 @@ async def chat(
             current_user=current_user,
             attachments_json_str=attachments_json_str,
             request=request,
+            query_scope=query_scope,
         ),
         media_type="text/event-stream",
     )

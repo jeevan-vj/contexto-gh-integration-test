@@ -23,8 +23,16 @@ type ChatSessionState = {
   loading: boolean;
   error: string;
 
-  fetchSessions: (tenantId: number, projectId?: number | null) => Promise<void>;
-  createSession: (tenantId: number, projectId?: number | null) => Promise<ChatSession>;
+  fetchSessions: (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode?: "scoped" | "all_authorized"
+  ) => Promise<void>;
+  createSession: (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode?: "scoped" | "all_authorized"
+  ) => Promise<ChatSession>;
   selectSession: (sessionId: number) => Promise<void>;
   renameSession: (sessionId: number, title: string) => Promise<void>;
   resolveSession: (sessionId: number) => Promise<void>;
@@ -40,20 +48,20 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   loading: false,
   error: "",
 
-  fetchSessions: async (tenantId, projectId) => {
+  fetchSessions: async (tenantId, projectId, scopeMode = "scoped") => {
     set({ loading: true, error: "" });
     try {
-      const data = await listChatSessions(tenantId, projectId);
+      const data = await listChatSessions(tenantId, projectId, scopeMode);
       set({ sessions: data, loading: false });
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to fetch sessions", loading: false });
     }
   },
 
-  createSession: async (tenantId, projectId) => {
+  createSession: async (tenantId, projectId, scopeMode = "scoped") => {
     set({ error: "" });
     try {
-      const session = await createChatSession(tenantId, projectId);
+      const session = await createChatSession(tenantId, projectId, undefined, scopeMode);
       set((state) => ({ sessions: [session, ...state.sessions] }));
       // Auto-select the new session
       const detail = await getChatSession(session.id);

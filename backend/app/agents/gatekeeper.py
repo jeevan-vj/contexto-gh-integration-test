@@ -21,7 +21,13 @@ def gatekeeper_node(state: AgentState) -> AgentState:
     needs_clarification = ((is_short and not has_context) or "help" == lower_msg) and not suppress_clarification
     state["needs_clarification"] = needs_clarification
 
-    if ("other tenant" in lower_msg or "all customers" in lower_msg) and not suppress_clarification:
+    # Generic / all_authorized chat intentionally searches across authorized workspaces.
+    allow_cross_scope = state.get("scope_mode") == "all_authorized"
+    if (
+        not allow_cross_scope
+        and ("other tenant" in lower_msg or "all customers" in lower_msg)
+        and not suppress_clarification
+    ):
         state["clarification"] = "Your query looks cross-tenant. Please ask within the selected tenant/project scope."
         state["needs_clarification"] = True
         logger.warning("gatekeeper_cross_tenant_detected")

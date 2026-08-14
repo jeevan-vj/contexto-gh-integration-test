@@ -157,6 +157,11 @@ export function CitationCard({ citation }: { citation: Citation }) {
 
       {/* Footer metadata */}
       <div className="mt-1 flex items-center gap-2 text-[10px] text-sidebar-text-muted flex-wrap">
+        {(citation.tenant_name || citation.project_name) && (
+          <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-blue-300">
+            {[citation.tenant_name, citation.project_name].filter(Boolean).join(" / ")}
+          </span>
+        )}
         {citation.author && (
           <span className="flex items-center gap-0.5">
             @{citation.author}

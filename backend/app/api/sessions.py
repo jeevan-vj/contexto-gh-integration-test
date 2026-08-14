@@ -2,28 +2,46 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, orm, select
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
-from app.logging import get_logger
 from app.ingestion.chat_ingest import vectorize_resolved_chat
+from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import (
+    ChatMessageOut,
     ChatSessionDetailOut,
     ChatSessionOut,
     Citation,
     CreateChatSessionRequest,
-    UpdateChatSessionRequest,
     ThreadOut,
-    ChatMessageOut,
+    UpdateChatSessionRequest,
 )
-from sqlalchemy import func, orm
 from app.security.tenant import enforce_tenant_access
 
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = get_logger(__name__)
+
+
+def _session_scope_mode(session: ChatSession) -> str:
+    return getattr(session, "scope_mode", None) or "scoped"
+
+
+def _enforce_session_access(session: ChatSession, current_user: dict) -> None:
+    if _session_scope_mode(session) == "all_authorized":
+        if session.user_id != current_user["id"]:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        if not current_user.get("tenant_ids"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No authorized workspaces available for generic chat",
+            )
+        return
+    if session.tenant_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
 
 
 def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
@@ -76,41 +94,72 @@ def create_session(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ChatSessionOut:
-    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+    if payload.scope_mode == "all_authorized":
+        if not current_user.get("tenant_ids"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No authorized workspaces available for generic chat",
+            )
+        session = ChatSession(
+            user_id=current_user["id"],
+            scope_mode="all_authorized",
+            tenant_id=None,
+            project_id=None,
+            title=payload.title or "Generic Chat",
+        )
+    else:
+        assert payload.tenant_id is not None
+        enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+        session = ChatSession(
+            user_id=current_user["id"],
+            scope_mode="scoped",
+            tenant_id=payload.tenant_id,
+            project_id=payload.project_id,
+            title=payload.title,
+        )
 
-    session = ChatSession(
-        user_id=current_user["id"],
-        tenant_id=payload.tenant_id,
-        project_id=payload.project_id,
-        title=payload.title,
-    )
     db.add(session)
     db.commit()
     db.refresh(session)
 
-    logger.info("chat_session_created", session_id=session.id, tenant_id=payload.tenant_id)
+    logger.info(
+        "chat_session_created",
+        session_id=session.id,
+        tenant_id=session.tenant_id,
+        scope_mode=_session_scope_mode(session),
+    )
     return ChatSessionOut.model_validate(session)
 
 
 @router.get("", response_model=list[ChatSessionOut])
 def list_sessions(
-    tenant_id: int,
+    tenant_id: int | None = None,
     project_id: int | None = None,
+    scope_mode: str | None = None,
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ChatSessionOut]:
-    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    query = select(ChatSession).where(ChatSession.user_id == current_user["id"])
 
-    query = select(ChatSession).where(
-        ChatSession.user_id == current_user["id"],
-        ChatSession.tenant_id == tenant_id,
-    )
-    if project_id is not None:
-        query = query.where(ChatSession.project_id == project_id)
+    resolved_mode = scope_mode or ("all_authorized" if tenant_id is None else "scoped")
+    if resolved_mode == "all_authorized":
+        query = query.where(ChatSession.scope_mode == "all_authorized")
+    else:
+        if tenant_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="tenant_id is required when listing scoped sessions",
+            )
+        enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+        query = query.where(
+            ChatSession.tenant_id == tenant_id,
+            ChatSession.scope_mode == "scoped",
+        )
+        if project_id is not None:
+            query = query.where(ChatSession.project_id == project_id)
 
     query = query.order_by(ChatSession.updated_at.desc())
     sessions = db.scalars(query).all()
-
     return [ChatSessionOut.model_validate(s) for s in sessions]
 
 
@@ -121,15 +170,13 @@ def get_session(
     db: Session = Depends(get_db),
 ) -> ChatSessionDetailOut:
     session = db.scalar(
-        select(ChatSession)
-        .where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
     )
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
-    
-    # Use a scalar subquery to count replies per message (avoids self-join issue)
+    _enforce_session_access(session, current_user)
+
     reply_alias = orm.aliased(ChatMessageDB)
     reply_count_subq = (
         select(func.count(reply_alias.id))
@@ -143,20 +190,20 @@ def get_session(
         select(ChatMessageDB, reply_count_subq)
         .where(
             ChatMessageDB.session_id == session_id,
-            ChatMessageDB.parent_message_id.is_(None)
+            ChatMessageDB.parent_message_id.is_(None),
         )
         .order_by(ChatMessageDB.created_at)
     )
-    
+
     messages_with_counts = db.execute(messages_query).all()
-    
+
     message_outs = []
     for msg, count in messages_with_counts:
         message_outs.append(_message_to_out(msg, reply_count=count or 0))
-        
+
     session_out = ChatSessionDetailOut.model_validate(session)
     session_out.messages = message_outs
-    
+
     return session_out
 
 
@@ -174,15 +221,20 @@ def update_session(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+    _enforce_session_access(session, current_user)
 
     if payload.title is not None:
         session.title = payload.title
 
     if payload.is_resolved is not None:
+        if _session_scope_mode(session) == "all_authorized" and payload.is_resolved:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Generic chat sessions cannot be resolved into memory without a destination scope",
+            )
         was_resolved = session.is_resolved
         session.is_resolved = payload.is_resolved
-        if payload.is_resolved and not was_resolved:
+        if payload.is_resolved and not was_resolved and session.tenant_id is not None:
             background_tasks.add_task(vectorize_resolved_chat, session.id, session.tenant_id)
 
     if payload.title is None and payload.is_resolved is None:
@@ -208,7 +260,7 @@ def delete_session(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+    _enforce_session_access(session, current_user)
 
     db.delete(session)
     db.commit()
@@ -228,12 +280,12 @@ def get_thread(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+    _enforce_session_access(session, current_user)
 
     parent_message = db.scalar(
         select(ChatMessageDB).where(
             ChatMessageDB.id == message_id,
-            ChatMessageDB.session_id == session_id
+            ChatMessageDB.session_id == session_id,
         )
     )
     if not parent_message:
@@ -243,7 +295,7 @@ def get_thread(
         select(ChatMessageDB)
         .where(
             ChatMessageDB.session_id == session_id,
-            ChatMessageDB.parent_message_id == message_id
+            ChatMessageDB.parent_message_id == message_id,
         )
         .order_by(ChatMessageDB.created_at)
     ).all()

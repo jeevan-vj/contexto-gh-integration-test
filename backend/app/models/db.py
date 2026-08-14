@@ -314,7 +314,8 @@ class ChatSession(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    scope_mode: Mapped[str] = mapped_column(String(32), default="scoped", index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), default="New Chat")
     is_resolved: Mapped[bool] = mapped_column(default=False)
@@ -323,7 +324,7 @@ class ChatSession(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     user: Mapped[User] = relationship()
-    tenant: Mapped[Tenant] = relationship()
+    tenant: Mapped[Tenant | None] = relationship()
     project: Mapped[Project | None] = relationship()
     messages: Mapped[list["ChatMessageDB"]] = relationship(back_populates="session", cascade="all,delete-orphan", order_by="ChatMessageDB.created_at")
 
@@ -501,7 +502,7 @@ def _ensure_chat_session_columns() -> None:
     """Backfill newly introduced ChatSession columns for existing databases."""
     inspector = inspect(engine)
     try:
-        columns = {column["name"] for column in inspector.get_columns("chat_sessions")}
+        columns = {column["name"]: column for column in inspector.get_columns("chat_sessions")}
     except Exception:
         return
 
@@ -510,13 +511,33 @@ def _ensure_chat_session_columns() -> None:
         statements.append("ALTER TABLE chat_sessions ADD COLUMN is_resolved BOOLEAN NOT NULL DEFAULT FALSE")
     if "in_memory" not in columns:
         statements.append("ALTER TABLE chat_sessions ADD COLUMN in_memory BOOLEAN NOT NULL DEFAULT FALSE")
+    if "scope_mode" not in columns:
+        statements.append(
+            "ALTER TABLE chat_sessions ADD COLUMN scope_mode VARCHAR(32) NOT NULL DEFAULT 'scoped'"
+        )
 
     if not statements:
-        return
+        # Still may need to widen tenant_id nullability for all_authorized sessions.
+        pass
+    else:
+        with engine.begin() as conn:
+            for statement in statements:
+                conn.execute(text(statement))
 
-    with engine.begin() as conn:
-        for statement in statements:
-            conn.execute(text(statement))
+    # Make tenant_id nullable for generic sessions (PostgreSQL / SQLite best-effort).
+    try:
+        tenant_col = columns.get("tenant_id")
+        if tenant_col is not None and not tenant_col.get("nullable", False):
+            dialect = engine.dialect.name
+            with engine.begin() as conn:
+                if dialect == "postgresql":
+                    conn.execute(text("ALTER TABLE chat_sessions ALTER COLUMN tenant_id DROP NOT NULL"))
+                elif dialect == "sqlite":
+                    # SQLite cannot reliably ALTER nullability; create_all/new DBs are fine.
+                    # Existing SQLite test DBs recreate via fixtures.
+                    pass
+    except Exception:
+        pass
 
 
 def _ensure_connector_tables() -> None:

@@ -46,6 +46,10 @@ export type Citation = {
   pr_number?: number | null;
   state?: string | null;
   author?: string | null;
+  tenant_id?: number | null;
+  tenant_name?: string | null;
+  project_id?: number | null;
+  project_name?: string | null;
 };
 
 export type DonePayload = {

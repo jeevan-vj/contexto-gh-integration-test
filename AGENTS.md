@@ -223,7 +223,10 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 
 ### Chat
 - `POST /api/chat` - Send message, returns SSE stream (`token`, `status`, `citation`, `done`, `error`)
-- `POST /v1/chat/completions` - OpenAI-compatible RAG chat (JWT + `X-Contexto-Tenant-Id` or `ctxo_` API key)
+  - **Scoped (default):** `scope_mode: "scoped"` + required `tenant_id` (+ optional `project_id`)
+  - **Generic Chat:** `scope_mode: "all_authorized"` (JWT only) — omit `tenant_id`/`project_id`; searches every workspace the user belongs to; attachments rejected; citations include `tenant_id`/`tenant_name`/`project_id`/`project_name`
+  - Sessions: `POST /api/sessions` with `scope_mode: "all_authorized"` for persistent generic history; list via `GET /api/sessions?scope_mode=all_authorized`
+- `POST /v1/chat/completions` - OpenAI-compatible RAG chat (JWT + `X-Contexto-Tenant-Id` or `ctxo_` API key) — remains single-tenant (generic mode not exposed here)
 - `POST /api/tenants/{id}/api-keys` - Create tenant-scoped API key (curator/admin; optional `project_id` must belong to tenant)
 - `GET /api/tenants/{id}/api-keys` - List API keys (curator/admin)
 - `DELETE /api/tenants/{id}/api-keys/{key_id}` - Revoke API key (curator/admin; rejected by chat auth once inactive)

@@ -48,3 +48,23 @@ def check_tenant_rate_limit(
             "Too many requests for this tenant. Please try again shortly.",
             status_code=429,
         )
+
+
+def check_user_rate_limit(
+    *,
+    user_id: int,
+    limit: int,
+    window_seconds: int,
+    enabled: bool = True,
+    key_prefix: str = "user",
+) -> None:
+    """User-scoped rate limit (used for all_authorized / generic chat)."""
+    if not enabled:
+        return
+    key = f"{key_prefix}:{user_id}"
+    if not _limiter.allow(key, limit=limit, window_seconds=window_seconds):
+        raise ContextoError(
+            "RATE_LIMITED",
+            "Too many requests. Please try again shortly.",
+            status_code=429,
+        )

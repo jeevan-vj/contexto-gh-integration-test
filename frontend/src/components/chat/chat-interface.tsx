@@ -30,7 +30,7 @@ interface AttachedFile {
 const MAX_ATTACHMENTS = 5;
 
 export function ChatInterface() {
-  const { tenantId, projectId } = useTenantContext();
+  const { tenantId, projectId, scopeMode } = useTenantContext();
   const [message, setMessage] = useState("");
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
@@ -139,19 +139,21 @@ export function ChatInterface() {
     const webSearch = options.webSearch;
     const hasText = message.trim().length > 0;
     const hasFiles = attachedFiles.length > 0;
-    if ((!hasText && !hasFiles) || !tenantId) return;
+    const isGeneric = scopeMode === "all_authorized";
+    if ((!hasText && !hasFiles) || (!isGeneric && !tenantId)) return;
+    if (isGeneric && hasFiles) return;
     if (sendingRef.current) return;
     sendingRef.current = true;
 
     const userMessage = message;
-    const filesToUpload = [...attachedFiles];
+    const filesToUpload = isGeneric ? [] : [...attachedFiles];
     setPendingUserMessage(userMessage || (hasFiles ? `[${filesToUpload.length} file(s) attached]` : ""));
     setMessage("");
     setAttachedFiles([]);
 
     // Upload files
     let uploadedAttachments: ChatAttachment[] = [];
-    if (filesToUpload.length > 0) {
+    if (filesToUpload.length > 0 && tenantId) {
       setUploading(true);
       try {
         const results = await Promise.all(
@@ -172,10 +174,14 @@ export function ChatInterface() {
 
     // Auto-create session if none exists
     let sessionId = currentSession?.id ?? null;
-    if (!sessionId && tenantId) {
+    if (!sessionId) {
       try {
-        const newSession = await createSession(tenantId, projectId);
-        sessionId = newSession.id;
+        const newSession = isGeneric
+          ? await createSession(null, null, "all_authorized")
+          : tenantId
+            ? await createSession(tenantId, projectId, "scoped")
+            : null;
+        sessionId = newSession?.id ?? null;
       } catch {
         // Continue without session
       }
@@ -184,8 +190,9 @@ export function ChatInterface() {
     try {
       await sendMessage({
         message: userMessage || "Please analyze the attached file(s).",
-        tenantId,
-        projectId,
+        scopeMode,
+        tenantId: isGeneric ? null : tenantId,
+        projectId: isGeneric ? null : projectId,
         sessionId,
         attachments: uploadedAttachments,
         modelId: selectedModelId,
@@ -213,7 +220,8 @@ export function ChatInterface() {
   );
 
   async function handleRegenerate(msg: ChatMessageWithThread) {
-    if (!tenantId || loading) return;
+    const isGeneric = scopeMode === "all_authorized";
+    if ((!isGeneric && !tenantId) || loading) return;
     const idx = chatHistory.findIndex((m) => m.id === msg.id);
     if (idx <= 0) return;
     const userMsg = chatHistory[idx - 1];
@@ -227,8 +235,9 @@ export function ChatInterface() {
     try {
       await sendMessage({
         message: userMsg.content,
-        tenantId,
-        projectId,
+        scopeMode,
+        tenantId: isGeneric ? null : tenantId,
+        projectId: isGeneric ? null : projectId,
         sessionId,
         modelId: selectedModelId,
         agentMode: selectedAgentMode,
@@ -250,7 +259,8 @@ export function ChatInterface() {
   }
 
   async function handleEditSubmit() {
-    if (!tenantId || editingMessageId == null || !editDraft.trim() || loading) return;
+    const isGeneric = scopeMode === "all_authorized";
+    if ((!isGeneric && !tenantId) || editingMessageId == null || !editDraft.trim() || loading) return;
     const idx = chatHistory.findIndex((m) => m.id === editingMessageId);
     if (idx < 0) return;
     const historyOverride = chatHistory.slice(0, idx) as ChatMessageWithThread[];
@@ -262,8 +272,9 @@ export function ChatInterface() {
     try {
       await sendMessage({
         message: editDraft.trim(),
-        tenantId,
-        projectId,
+        scopeMode,
+        tenantId: isGeneric ? null : tenantId,
+        projectId: isGeneric ? null : projectId,
         sessionId,
         modelId: selectedModelId,
         agentMode: selectedAgentMode,
@@ -280,9 +291,12 @@ export function ChatInterface() {
   }
 
   const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
+  const isGeneric = scopeMode === "all_authorized";
+  const canChat = isGeneric || Boolean(tenantId);
 
   async function handleResolveSession() {
     if (!currentSession?.id || currentSession.is_resolved) return;
+    if (currentSession.scope_mode === "all_authorized" || scopeMode === "all_authorized") return;
     setResolving(true);
     try {
       await resolveSession(currentSession.id);
@@ -501,12 +515,14 @@ export function ChatInterface() {
             setMessage={setMessage}
             onSubmit={onSubmit}
             loading={loading}
-            disabled={!tenantId}
+            disabled={!canChat}
             agentMode={selectedAgentMode}
             attachedFiles={attachedFiles}
             onFilesAdded={handleFilesAdded}
             onRemoveFile={handleRemoveFile}
             uploading={uploading}
+            attachmentsDisabled={isGeneric}
+            attachmentsDisabledReason="Attachments are disabled in All authorized workspaces chat"
           />
           {error && (
             <div className="mx-auto max-w-3xl text-center mt-2">
@@ -515,7 +531,9 @@ export function ChatInterface() {
           )}
           <div className="mx-auto max-w-3xl text-center mt-2">
             <p className="text-[11px] text-sidebar-text-muted">
-              Contexto can make mistakes. Consider verifying important information.
+              {isGeneric
+                ? "Generic chat searches all workspaces you can access. Attachments are disabled."
+                : "Contexto can make mistakes. Consider verifying important information."}
             </p>
           </div>
         </div>

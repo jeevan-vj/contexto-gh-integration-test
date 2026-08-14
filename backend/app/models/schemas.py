@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class RegisterRequest(BaseModel):
@@ -87,7 +87,8 @@ class ChatAttachmentOut(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
-    tenant_id: int
+    scope_mode: Literal["scoped", "all_authorized"] = "scoped"
+    tenant_id: int | None = None
     project_id: int | None = None
     session_id: int | None = None
     parent_message_id: int | None = None
@@ -111,6 +112,17 @@ class ChatRequest(BaseModel):
     regenerate_assistant_message_id: int | None = None
     edit_user_message_id: int | None = None
     skip_user_message_save: bool = False
+
+    @model_validator(mode="after")
+    def validate_scope_contract(self) -> "ChatRequest":
+        if self.scope_mode == "all_authorized":
+            if self.tenant_id is not None or self.project_id is not None:
+                raise ValueError("tenant_id and project_id must be omitted for all_authorized scope")
+            if self.attachments:
+                raise ValueError("attachments are not supported in all_authorized (generic) chat")
+        elif self.tenant_id is None:
+            raise ValueError("tenant_id is required for scoped chat")
+        return self
 
 
 class Citation(BaseModel):
@@ -137,6 +149,10 @@ class Citation(BaseModel):
     pr_number: int | None = None
     state: str | None = None
     author: str | None = None
+    tenant_id: int | None = None
+    tenant_name: str | None = None
+    project_id: int | None = None
+    project_name: str | None = None
 
 
 class SolutionCard(BaseModel):
@@ -242,7 +258,8 @@ class ThreadOut(BaseModel):
 
 class ChatSessionOut(BaseModel):
     id: int
-    tenant_id: int
+    scope_mode: Literal["scoped", "all_authorized"] = "scoped"
+    tenant_id: int | None
     project_id: int | None
     title: str
     is_resolved: bool
@@ -258,9 +275,19 @@ class ChatSessionDetailOut(ChatSessionOut):
 
 
 class CreateChatSessionRequest(BaseModel):
-    tenant_id: int
+    scope_mode: Literal["scoped", "all_authorized"] = "scoped"
+    tenant_id: int | None = None
     project_id: int | None = None
     title: str = Field(default="New Chat", max_length=255)
+
+    @model_validator(mode="after")
+    def validate_session_scope(self) -> "CreateChatSessionRequest":
+        if self.scope_mode == "all_authorized":
+            if self.tenant_id is not None or self.project_id is not None:
+                raise ValueError("tenant_id and project_id must be omitted for all_authorized sessions")
+        elif self.tenant_id is None:
+            raise ValueError("tenant_id is required for scoped sessions")
+        return self
 
 
 class UpdateChatSessionRequest(BaseModel):

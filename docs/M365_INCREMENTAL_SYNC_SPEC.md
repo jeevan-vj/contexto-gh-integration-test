@@ -26,6 +26,7 @@ Date: 2026-08-06
 - Microsoft item-level ACL enforcement at query time
 - Private Teams chats and tenant-wide message subscriptions
 - Replacing SharePoint/Teams/OneNote as systems of record
+- **Talking to Contexto from Teams** (Bot Framework / `@mention` / DM agent) — that is a future *callable trigger* surface, not M365 sync. See roadmap **TRIG-1..3** in [`RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`](./RAG_AND_JAN_IMPROVEMENT_ROADMAP.md) §15. This spec covers **ingest** of channel threads only (`teams_thread`).
 
 ## Roadmap IDs
 
@@ -132,6 +133,7 @@ Before production enablement:
 
 - Live Microsoft sandbox sign-off (required for prod confidence; not automated in CI).
 - SharePoint discovery pickers (`/sites`, `/libraries`) — APIs exist; UI still uses textareas.
+- **Teams ask bot (TRIG-1)** — Azure Bot / Teams app that calls Contexto RAG (`/v1/chat/completions`); not part of incremental sync. Product framing and acceptance criteria live in the roadmap §15.
 
 ### Auth invariants (do not break)
 

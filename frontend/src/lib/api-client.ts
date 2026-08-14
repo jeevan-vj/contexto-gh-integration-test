@@ -74,7 +74,8 @@ export function getApiBaseUrl() {
 // Chat Session API
 export interface ChatSession {
   id: number;
-  tenant_id: number;
+  scope_mode?: "scoped" | "all_authorized";
+  tenant_id: number | null;
   project_id: number | null;
   title: string;
   is_resolved: boolean;
@@ -105,27 +106,49 @@ export interface ChatSessionDetail extends ChatSession {
 }
 
 export async function createChatSession(
-  tenantId: number,
+  tenantId?: number | null,
   projectId?: number | null,
-  title?: string
+  title?: string,
+  scopeMode: "scoped" | "all_authorized" = "scoped"
 ): Promise<ChatSession> {
+  const body =
+    scopeMode === "all_authorized"
+      ? {
+          scope_mode: "all_authorized",
+          tenant_id: null,
+          project_id: null,
+          title: title ?? "Generic Chat",
+        }
+      : {
+          scope_mode: "scoped",
+          tenant_id: tenantId,
+          project_id: projectId ?? null,
+          title: title ?? "New Chat",
+        };
+
   return apiFetch<ChatSession>("/api/sessions", {
     method: "POST",
-    body: JSON.stringify({
-      tenant_id: tenantId,
-      project_id: projectId ?? null,
-      title: title ?? "New Chat",
-    }),
+    body: JSON.stringify(body),
   });
 }
 
 export async function listChatSessions(
-  tenantId: number,
-  projectId?: number | null
+  tenantId?: number | null,
+  projectId?: number | null,
+  scopeMode: "scoped" | "all_authorized" = "scoped"
 ): Promise<ChatSession[]> {
-  const params = new URLSearchParams({ tenant_id: String(tenantId) });
-  if (projectId != null) {
-    params.set("project_id", String(projectId));
+  const params = new URLSearchParams();
+  if (scopeMode === "all_authorized") {
+    params.set("scope_mode", "all_authorized");
+  } else {
+    if (tenantId == null) {
+      throw new Error("tenantId is required for scoped session listing");
+    }
+    params.set("tenant_id", String(tenantId));
+    params.set("scope_mode", "scoped");
+    if (projectId != null) {
+      params.set("project_id", String(projectId));
+    }
   }
   return apiFetch<ChatSession[]>(`/api/sessions?${params.toString()}`);
 }

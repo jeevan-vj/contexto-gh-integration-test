@@ -9,7 +9,7 @@ import { useTenantContext } from "@/hooks/use-tenant-context";
 
 export function ChatHistory() {
   const router = useRouter();
-  const { tenantId, projectId } = useTenantContext();
+  const { tenantId, projectId, scopeMode } = useTenantContext();
   const {
     sessions,
     currentSession,
@@ -22,12 +22,17 @@ export function ChatHistory() {
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
+  const isGeneric = scopeMode === "all_authorized";
 
   useEffect(() => {
-    if (tenantId) {
-      fetchSessions(tenantId, projectId);
+    if (isGeneric) {
+      fetchSessions(null, null, "all_authorized");
+      return;
     }
-  }, [tenantId, projectId, fetchSessions]);
+    if (tenantId) {
+      fetchSessions(tenantId, projectId, "scoped");
+    }
+  }, [tenantId, projectId, scopeMode, isGeneric, fetchSessions]);
 
   const handleRename = async (sessionId: number) => {
     if (editTitle.trim()) {
@@ -52,7 +57,7 @@ export function ChatHistory() {
     router.push("/dashboard");
   };
 
-  if (!tenantId) {
+  if (!isGeneric && !tenantId) {
     return (
       <div className="p-2">
         <div className="mb-2 px-2 text-xs font-semibold uppercase text-sidebar-text-muted">
@@ -136,7 +141,9 @@ export function ChatHistory() {
                     ) : session.is_resolved ? (
                       <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
                     ) : null}
-                    <span className="truncate">{session.title}</span>
+                    <span className="truncate">
+                      {session.scope_mode === "all_authorized" ? `[All] ${session.title}` : session.title}
+                    </span>
                   </button>
                   <div className="hidden group-hover:flex items-center gap-1">
                     <button

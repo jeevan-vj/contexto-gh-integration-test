@@ -17,8 +17,16 @@ type UseChatSessionsReturn = {
   currentSession: ChatSessionDetail | null;
   loading: boolean;
   error: string;
-  fetchSessions: (tenantId: number, projectId?: number | null) => Promise<void>;
-  createSession: (tenantId: number, projectId?: number | null) => Promise<ChatSession>;
+  fetchSessions: (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode?: "scoped" | "all_authorized"
+  ) => Promise<void>;
+  createSession: (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode?: "scoped" | "all_authorized"
+  ) => Promise<ChatSession>;
   selectSession: (sessionId: number) => Promise<void>;
   renameSession: (sessionId: number, title: string) => Promise<void>;
   removeSession: (sessionId: number) => Promise<void>;
@@ -31,11 +39,15 @@ export function useChatSessions(): UseChatSessionsReturn {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const fetchSessions = useCallback(async (tenantId: number, projectId?: number | null) => {
+  const fetchSessions = useCallback(async (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode: "scoped" | "all_authorized" = "scoped"
+  ) => {
     setLoading(true);
     setError("");
     try {
-      const data = await listChatSessions(tenantId, projectId);
+      const data = await listChatSessions(tenantId, projectId, scopeMode);
       setSessions(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch sessions");
@@ -44,10 +56,14 @@ export function useChatSessions(): UseChatSessionsReturn {
     }
   }, []);
 
-  const createSession = useCallback(async (tenantId: number, projectId?: number | null) => {
+  const createSession = useCallback(async (
+    tenantId?: number | null,
+    projectId?: number | null,
+    scopeMode: "scoped" | "all_authorized" = "scoped"
+  ) => {
     setError("");
     try {
-      const session = await createChatSession(tenantId, projectId);
+      const session = await createChatSession(tenantId, projectId, undefined, scopeMode);
       setSessions((prev) => [session, ...prev]);
       return session;
     } catch (err) {

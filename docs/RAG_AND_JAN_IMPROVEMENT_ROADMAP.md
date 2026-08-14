@@ -169,6 +169,24 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 
 ---
 
+## 5b. Generic Chat across authorized workspaces (GC1)
+
+| ID | Item | Priority | Status | Owner | Acceptance criteria |
+|----|------|----------|--------|-------|---------------------|
+| GC1 | **Generic Chat / all authorized workspaces** | P1 | ✅ `done` | | JWT-only `scope_mode=all_authorized`; server-derived memberships; persistent generic sessions; no attachments/API keys; labelled citations; embedding-incompatible tenants skipped; tests in [`backend/tests/test_generic_chat.py`](../backend/tests/test_generic_chat.py) + frontend `chat-request.test.ts`; migration [`0002_chat_session_scope`](../backend/alembic/versions/0002_chat_session_scope.py) |
+
+**Out of scope for GC1:** OpenAI-compat / CLI / MCP generic mode, API-key multi-tenant keys, project-level ACLs, attachments in generic chat, resolve-to-memory for generic sessions.
+
+**2026-08-14 implementation notes (GC1)**
+
+- Decision: query scope is always resolved server-side from JWT memberships (`app/security/query_scope.py`); client never supplies tenant allow-lists.
+- Multi-tenant retrieval uses Qdrant `MatchAny` + post-filter + tenant-balanced merge so one customer cannot monopolize evidence.
+- Conflicting facts (e.g. different prod URLs) stay scoped in synthesis via multi-workspace instructions + citation `tenant_name`/`project_name`.
+- Embedding-incompatible tenants are skipped with an SSE `status` stage=`scope` warning rather than mixed-vector search.
+- Generic sessions cannot be resolved into memory (no destination tenant).
+
+---
+
 ## 6. Suggested implementation waves
 
 ### Wave 1 — Measure before building (1–2 weeks)
@@ -257,6 +275,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-06 | A8 shipped: opt-in Tavily fallback after bounded weak-evidence retrieval, HTTPS-only normalized citations, provider degradation to KB-only synthesis, and additive SSE metadata. |
 | 2026-08-06 | A9 shipped: per-message Web search tools menu/chip, request passthrough and reset, pre-stream config/policy rejection, and one-pass KB plus web synthesis routing. |
 | 2026-08-13 | CI-IDX-1..3: SharePoint docs via canonical indexing; dual-write CocoIndex shadow pilot + strict mode; go/no-go harness/doc (staging GO still pending). |
+| 2026-08-13 | Documented future callable surface: Teams/Slack ask bots (TRIG-1..3) as thin adapters over `/v1/chat/completions` — distinct from M365-4 Teams thread ingest. |
 | 2026-08-13 | STAB-004: API key create/list/revoke require curator/admin; project_id tenant ownership validated; revoke endpoint; project-scoped keys cannot widen via headers (`deps_chat_auth.resolve_tenant_project`). |
 | 2026-08-13 | STAB-006: path containment for local document storage/serve + zip-slip rejection on source-code ingest (`app/storage/path_safety.py`). |
 | 2026-08-13 | P7 prompt-injection hygiene: synthesis `SystemMessage`/`HumanMessage` split; all evidence/attachments/history untrusted; `test_prompt_injection_guards.py`. |
@@ -309,6 +328,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-06 | Cerebras KB blog used as retrieval-pattern reference (hybrid/RRF/rerank/threads/recency) | Informs ranking + conversational memory; does not change product boundary (ADR-0001) |
 | 2026-08-13 | Documented Cerebras alignment in [`CEREBRAS_KB_ALIGNMENT.md`](./CEREBRAS_KB_ALIGNMENT.md) | Durable concept map: follow core hybrid stack; close Slack-thread + recency/diversity gaps; reject directory/plugin/parity chase |
 | 2026-08-13 | R7/R8: diversity caps + source-type recency decay | Caps after rerank; decay after retrieve boost; docs/runbooks half-life 0; staging/production profiles enable both |
+| 2026-08-13 | Future Teams/Slack “ask Contexto” bots documented as TRIG-1..3 (thin API adapters), not as new agent graph or chat SoR | Keeps ADR-0001 boundary; separates M365-4 ingest from callable trigger surfaces |
 
 ---
 
@@ -362,4 +382,53 @@ Record trade-offs here so future work stays consistent.
 - Replaced CocoIndex import stub with dual-write shadow pilot; production write always uses versioned upsert.
 - SharePoint drive documents extract text then index via `CanonicalSourceRecord` (preserves Graph `source_updated_at`).
 - Go/no-go gates documented; contract mode green in CI; live staging GO still required before enablement.
+
+---
+
+## 15. Future: callable trigger surfaces (Teams / Slack agents)
+
+> **Status:** backlog only — not scheduled. Documents product-aligned options so we do not reinvent chat platforms or confuse Teams **ingest** with Teams **ask**.
+
+### Product framing (ADR-0001)
+
+Contexto stays callable memory infrastructure. Asking Contexto **from** Teams/Slack is an integration/trigger path (same spine as UI / `/v1/chat/completions` / CLI / MCP). It must **not** turn Contexto into a Teams/Slack replacement or a free-form multi-agent bot product.
+
+Today:
+- **Teams connector (M365-4)** = ingest channel threads → `teams_thread` memory for retrieval.
+- **Ask surfaces** = web chat, OpenAI-compat API, CLI, MCP.
+- **Missing** = Bot Framework / `@Contexto` mention / Teams DM agent.
+
+### Backlog
+
+| ID | Item | Priority | Status | Notes |
+|----|------|----------|--------|-------|
+| TRIG-1 | **Teams bot adapter** (Azure Bot + Teams app → Contexto RAG) | P3 | `backlog` | Thin client: map Teams team/channel/user → `tenant_id`/`project_id`; call `POST /v1/chat/completions` (or `/api/chat`) with `ctxo_` API key; reply in-thread with answer + citation links. Reuse Gatekeeper → Retrieve → Synthesis; no new agent graph. |
+| TRIG-2 | **Teams ↔ tenant/project binding UX** | P3 | `backlog` | Curator maps Teams team/channel (or installed app) to a Contexto project; fail closed if unbound. Do not trust Teams payload alone for tenant identity. |
+| TRIG-3 | **Slack ask bot** (parity with TRIG-1) | P3 | `backlog` | Same thin-adapter pattern after Slack ingest quality is solid; optional; do not block Teams if demand is M365-first. |
+
+### Acceptance criteria (when picked up)
+
+- Engineer can `@mention` / DM Contexto in Teams and get a cited RAG answer for the bound tenant/project.
+- Auth uses Contexto API keys (or equivalent service credential); tenant isolation remains enforced server-side.
+- Citations link back to original sources (including ingested `teams_thread` where relevant).
+- Modes (`triage` / `root_cause` / `fix_plan` / incident commander) are optional request params — same contracts as API/CLI.
+
+### Explicitly out of scope
+
+- Replacing Teams as the collaboration system of record.
+- Private chat crawl / org-wide message subscriptions as part of the bot (ingest stays on M365-4 channel threads).
+- Unbounded tool-calling agent loops that bypass Retrieve or tenant filters.
+- Building a full Teams workflow / ticket / wiki product inside Contexto.
+
+### Suggested implementation shape
+
+1. Azure Bot Service + Teams app manifest (or Graph messaging extension).
+2. Adapter service (could live under `backend/app/api/` or a small sidecar) that translates Bot Framework activities → Contexto chat request.
+3. Binding table: Teams `team_id`/`channel_id` (and optionally installer) → Contexto `tenant_id`/`project_id` + API key reference.
+4. Reply Adaptive Card or markdown with answer snippet + citation URLs.
+5. Tests: unbound team → 403/clarification; bound team → mocked `/v1/chat/completions` round-trip; no live Graph/Bot creds in CI.
+
+**Depends on:** stable OpenAI-compat + API-key auth (done); M365 Teams ingest optional but valuable for citations from channel memory.
+
+**Related:** [`docs/M365_INCREMENTAL_SYNC_SPEC.md`](./M365_INCREMENTAL_SYNC_SPEC.md) (ingest vs ask), ADR-0001, ADR-0003.
 

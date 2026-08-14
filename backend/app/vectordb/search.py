@@ -10,10 +10,48 @@ from app.vectordb.client import get_qdrant_client
 logger = get_logger(__name__)
 
 
+def _build_tenant_filter(
+    *,
+    tenant_id: int | None = None,
+    tenant_ids: list[int] | None = None,
+    project_id: int | None = None,
+) -> qm.Filter:
+    """Build a Qdrant filter that always constrains to one or more authorized tenants."""
+    ids: list[int] = []
+    if tenant_ids is not None:
+        ids = [int(t) for t in tenant_ids]
+    elif tenant_id is not None:
+        ids = [int(tenant_id)]
+
+    if not ids:
+        raise ValueError("tenant_id or non-empty tenant_ids is required for vector search")
+
+    must_conditions: list[qm.FieldCondition] = []
+    if len(ids) == 1:
+        must_conditions.append(
+            qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(ids[0])))
+        )
+    else:
+        must_conditions.append(
+            qm.FieldCondition(
+                key="tenant_id",
+                match=qm.MatchAny(any=[str(t) for t in ids]),
+            )
+        )
+
+    if project_id is not None:
+        must_conditions.append(
+            qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id)))
+        )
+
+    return qm.Filter(must=must_conditions)
+
+
 def search_chunks(
     *,
     query_vector: list[float],
-    tenant_id: int,
+    tenant_id: int | None = None,
+    tenant_ids: list[int] | None = None,
     project_id: int | None = None,
     limit: int | None = None,
     score_threshold: float | None = None,
@@ -27,11 +65,11 @@ def search_chunks(
     if score_threshold is None:
         score_threshold = settings.rag_score_threshold
 
-    must_conditions = [qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id)))]
-    if project_id is not None:
-        must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
-
-    query_filter = qm.Filter(must=must_conditions)
+    query_filter = _build_tenant_filter(
+        tenant_id=tenant_id,
+        tenant_ids=tenant_ids,
+        project_id=project_id,
+    )
     hybrid = settings.rag_hybrid_search_enabled and sparse_vector is not None
 
     started_at = time.perf_counter()
@@ -70,9 +108,15 @@ def search_chunks(
     elapsed_ms = int((time.perf_counter() - started_at) * 1000)
 
     items = [{"score": point.score, "id": str(point.id), "payload": point.payload or {}} for point in result.points]
+
+    # Defense-in-depth: never return chunks outside the requested allow-list.
+    allowed = {str(t) for t in (tenant_ids if tenant_ids is not None else [tenant_id])}
+    items = [item for item in items if str((item.get("payload") or {}).get("tenant_id")) in allowed]
+
     logger.info(
         "vector_search",
         tenant_id=tenant_id,
+        tenant_ids=tenant_ids,
         project_id=project_id,
         limit=limit,
         score_threshold=score_threshold,

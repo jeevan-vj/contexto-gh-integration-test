@@ -12,13 +12,15 @@ import { useTenantContext } from "@/hooks/use-tenant-context";
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const router = useRouter();
-  const { tenantId, projectId } = useTenantContext();
+  const { tenantId, projectId, scopeMode } = useTenantContext();
   const { createSession, clearCurrentSession } = useChatSessionStore();
 
   const handleNewChat = async () => {
     clearCurrentSession();
-    if (tenantId) {
-      await createSession(tenantId, projectId);
+    if (scopeMode === "all_authorized") {
+      await createSession(null, null, "all_authorized");
+    } else if (tenantId) {
+      await createSession(tenantId, projectId, "scoped");
     }
     router.push("/dashboard");
   };

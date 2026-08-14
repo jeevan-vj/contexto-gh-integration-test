@@ -8,8 +8,15 @@ class ChatMessage(TypedDict):
 
 class AgentState(TypedDict, total=False):
     message: str
-    tenant_id: int
+    tenant_id: int | None
     project_id: int | None
+    scope_mode: str
+    authorized_tenant_ids: list[int]
+    searchable_tenant_ids: list[int]
+    scope_labels: list[dict[str, Any]]
+    skipped_scopes: list[dict[str, Any]]
+    tenant_names: dict[int, str]
+    project_names: dict[int, str]
     chat_history: list[ChatMessage]
     attachments: list[dict[str, Any]]
     model_id: str | None

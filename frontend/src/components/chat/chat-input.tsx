@@ -24,6 +24,7 @@ interface ChatInputProps {
   autoFocus?: boolean;
   attachedFiles: AttachedFile[];
   attachmentsDisabled?: boolean;
+  attachmentsDisabledReason?: string;
   onFilesAdded: (files: File[]) => void;
   onRemoveFile: (index: number) => void;
   uploading?: boolean;
@@ -58,6 +59,7 @@ export function ChatInput({
   autoFocus,
   attachedFiles,
   attachmentsDisabled,
+  attachmentsDisabledReason,
   onFilesAdded,
   onRemoveFile,
   uploading,
@@ -227,7 +229,9 @@ export function ChatInput({
           disabled={disabled || loading || Boolean(uploading)}
           fileUploadDisabled={Boolean(attachmentsDisabled) || attachedFiles.length >= MAX_ATTACHMENTS}
           fileUploadDisabledReason={
-            attachmentsDisabled ? "Attachments are unavailable in threads" : undefined
+            attachmentsDisabled
+              ? (attachmentsDisabledReason || "Attachments are unavailable")
+              : undefined
           }
           webSearchSelected={webSearch}
           strictPolicy={strictPolicy}
