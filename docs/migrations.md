@@ -1,5 +1,28 @@
 # Migrations
 
+## Production invariant — descriptive revision IDs
+
+[`backend/alembic/env.py`](../backend/alembic/env.py) creates or widens
+`alembic_version.version_num` to `VARCHAR(128)` before migration execution.
+Do not remove this: `0003_chat_messages_session_cursor_index` exceeds Alembic's
+default 32-character version column.
+
+Production startup runs `init_db()` first for this repository's historical
+baseline tables, then `alembic upgrade head` for tracked deltas.
+
+## 2026-08-14 — Scheduled briefing tables
+
+**Alembic:** [`backend/alembic/versions/0004_briefing_tables.py`](../backend/alembic/versions/0004_briefing_tables.py)
+
+- Creates `user_external_identities`, `briefing_definitions`, and `briefing_runs`.
+- Current production head: `0004_briefing_tables`.
+
+**Apply:**
+
+```bash
+cd backend && alembic upgrade head
+```
+
 ## 2026-08-14 — Chat message cursor pagination index
 
 **Alembic:** [`backend/alembic/versions/0003_chat_messages_session_cursor_index.py`](../backend/alembic/versions/0003_chat_messages_session_cursor_index.py)

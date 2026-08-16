@@ -185,6 +185,17 @@ npm run dev  # Port 3000
 docker-compose up -d  # Starts Qdrant + PostgreSQL
 ```
 
+### Local production on this Mac
+```bash
+./scripts/deploy-prod.sh   # Build, back up, publish, restart, verify
+./scripts/verify-prod.sh   # Health + persistence restart check
+./scripts/backup-prod.sh   # PostgreSQL + Qdrant + uploads
+```
+
+The durable instance is available at `http://127.0.0.1:3000`. Application releases live under
+`~/.contexto/prod/releases`; project data remains in external Docker volumes and
+`~/.contexto/prod/uploads`. See [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
+
 ### CLI (v0.1)
 ```bash
 cd cli

@@ -1,0 +1,53 @@
+name: contexto-infra-prod
+
+services:
+  postgres:
+    image: contexto-local/postgres:16.11
+    pull_policy: never
+    restart: unless-stopped
+    env_file:
+      - ${CONTEXTO_PROD_ENV_FILE:?Set CONTEXTO_PROD_ENV_FILE}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  qdrant:
+    image: contexto-local/qdrant:1.17.0
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  redis:
+    image: contexto-local/redis:7
+    pull_policy: never
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+    external: true
+    name: contexto_postgres_data
+  qdrant_data:
+    external: true
+    name: contexto_qdrant_data
+  redis_data:
+    external: true
+    name: contexto_redis_data

@@ -52,6 +52,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | MCP-INGEST-1 | **MCP `ingest_text`** (Markdown/plain text write path for Cursor) | P1 | ✅ `done` | | Curator/admin API key; tenant/project scoped; sync job + versioned upsert; no paths/bytes/URLs; [`app/mcp_server.py`](../backend/app/mcp_server.py) `ingest_text` |
 | J6 | **Connector “extension” contract** | P3 | ✅ `done` | | [`docs/CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md) |
 | J7 | **Air-gapped deployment guide** | P2 | ✅ `done` | | [`docs/AIR_GAPPED_DEPLOYMENT.md`](./AIR_GAPPED_DEPLOYMENT.md) |
+| LOCAL-PROD-1 | **Durable single-Mac production releases** | P1 | ✅ `done` | | Immutable local releases; external PG/Qdrant/Redis volumes; host uploads/secrets; backup, rollback, restore, and restart verification; [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](./LOCAL_PRODUCTION_DEPLOYMENT.md) |
 | J8 | **Jan UI parity** (regenerate, edit message, branch) | P3 | ✅ `done` | | Regenerate/edit in [`message-bubble.tsx`](../frontend/src/components/chat/message-bubble.tsx); session branch via chat API |
 | J9 | **Contexto CLI v0.1** (ask, auth, doctor, profiles) | P1 | ✅ `done` | | [`docs/CLI.md`](./CLI.md) + `cli/` package + API-key chat/health path |
 
@@ -281,6 +282,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | 2026-08-13 | STAB-006: path containment for local document storage/serve + zip-slip rejection on source-code ingest (`app/storage/path_safety.py`). |
 | 2026-08-13 | P7 prompt-injection hygiene: synthesis `SystemMessage`/`HumanMessage` split; all evidence/attachments/history untrusted; `test_prompt_injection_guards.py`. |
 | 2026-08-14 | Chat performance foundations added: independent main/thread Zustand stream stores, rAF delta scheduler, incremental markdown splitting, pinned-scroll helpers, performance marks, and codified frontend budgets. Chat-interface integration remains a separate slice. |
+| 2026-08-14 | LOCAL-PROD-1 shipped: localhost-only production infrastructure reuses external data volumes; immutable native releases are managed by launchd because Zscaler denies registry blobs; pre-release PG/Qdrant/uploads backups, credential rotation, rollback/restore, and persistence verification are scripted. |
 
 ---
 

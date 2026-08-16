@@ -335,6 +335,55 @@ Client components owned parallel bootstrap effects without a shared cache or vis
 
 2026-08-14
 
+---
+
+## Issue
+
+Local production adoption was blocked by registry policy and Alembic's revision-column limit
+
+### Symptoms
+
+- Docker pulls returned a Zscaler block page after certificate trust was repaired.
+- The backend repeatedly failed before binding because Alembic could not store `0003_chat_messages_session_cursor_index`.
+- Old reload-based development processes retained ports 8000 and 3000 during handover.
+
+### Root Cause
+
+- Installing the Zscaler root certificate fixed TLS trust but did not allow Docker registry blob URLs through policy.
+- Alembic creates `alembic_version.version_num` as `VARCHAR(32)` by default; the descriptive revision ID is longer.
+- Uvicorn's reload parent survived a child-process kill and continued owning the listening socket.
+
+### Solution
+
+- Run cached, pinned PostgreSQL/Qdrant/Redis images with `pull_policy: never`; publish immutable native app releases managed by `launchd`.
+- Create or widen `alembic_version.version_num` to `VARCHAR(128)` before migrations.
+- Unload launch agents, terminate both reload parent and child, wait for port release, then bootstrap production agents.
+
+### Verification
+
+- Alembic reached `0004_briefing_tables`.
+- Authenticated API login returned two authorized tenants.
+- Browser login reached `/dashboard` with no material HTTP failures.
+- Restart verification preserved 12 tenants, 11 users, 751 vectors, and 82 uploaded files.
+
+### Prevention
+
+- Treat certificate trust and Zscaler URL policy as separate Docker diagnostics.
+- Keep migration revision storage at 128 characters.
+- Do not run development reload servers alongside the production launch agents.
+
+### Related Files
+
+- `backend/alembic/env.py`
+- `docker-compose.infra-prod.yml`
+- `scripts/install-prod-services.sh`
+- `scripts/verify-prod.sh`
+- `docs/LOCAL_PRODUCTION_DEPLOYMENT.md`
+
+### Date
+
+2026-08-14
+
 ## Issue
 
 Celery GitHub sync returns `403 Forbidden` under Cursor agent proxy
