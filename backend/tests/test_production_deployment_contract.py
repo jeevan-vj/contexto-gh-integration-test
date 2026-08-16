@@ -36,17 +36,29 @@ class TestProductionDeploymentContract:
         assert "name: contexto_postgres_data" in text
         assert "name: contexto_qdrant_data" in text
         assert "name: contexto_redis_data" in text
+        assert "name: contexto_neo4j_data" in text
         assert "/data/uploads" in text
         assert "external: true" in text
+        assert "127.0.0.1:7687:7687" in text
+        assert "7474:7474" not in text
 
     def test_production_compose_has_health_and_restart_guards(self):
         text = _compose_text()
 
-        for service in ("postgres:", "qdrant:", "redis:", "backend:", "frontend:"):
+        for service in ("postgres:", "qdrant:", "redis:", "neo4j:", "backend:", "frontend:"):
             assert service in text
-        assert text.count("restart: unless-stopped") >= 7
-        assert text.count("healthcheck:") >= 4
+        assert text.count("restart: unless-stopped") >= 8
+        assert text.count("healthcheck:") >= 5
         assert ":latest" not in text
+        assert "neo4j:5.26.0-community" in text
+
+    def test_infra_prod_compose_includes_localhost_neo4j(self):
+        text = (ROOT / "docker-compose.infra-prod.yml").read_text()
+        assert "neo4j:" in text
+        assert "127.0.0.1:7687:7687" in text
+        assert "name: contexto_neo4j_data" in text
+        assert "7474:7474" not in text
+        assert "healthcheck:" in text
 
     def test_production_compose_does_not_inline_secrets(self):
         text = _compose_text()

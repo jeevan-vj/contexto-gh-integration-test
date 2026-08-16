@@ -1,5 +1,13 @@
 # Migrations
 
+## 2026-08-16 — Neo4j context-graph schema (not Alembic)
+
+Neo4j constraints/indexes are initialized by `ContextGraphStore.initialize_schema()`
+(`backend/app/context_graph/schema.py`). There is no Alembic revision for the
+graph. Recovery is `python backend/scripts/rebuild_context_graph.py`, which
+clears only `ContextNode` labels and reprojects `jira_issue` chunks from Qdrant
+plus approved `IncidentResolution` rows from PostgreSQL.
+
 ## Production invariant — descriptive revision IDs
 
 [`backend/alembic/env.py`](../backend/alembic/env.py) creates or widens

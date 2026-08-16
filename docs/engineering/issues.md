@@ -833,3 +833,41 @@ Connector activity timestamps/actors never reached Qdrant filters (blocked perso
 ### Date
 
 2026-08-14
+
+## Issue
+
+Postgres LLM KG is not an incident context graph
+
+### Symptoms
+
+- `RAG_KG_ENABLED` extracts generic entities with an LLM and BFS-matches names.
+- It does not model Jira issue identity, approved resolutions, or temporal status.
+
+### Root Cause
+
+The `kg_*` tables were built as an optional extractive overlay, not a rebuildable typed projection.
+
+### Solution
+
+- Keep `RAG_KG_ENABLED` unchanged.
+- Add `RAG_CONTEXT_GRAPH_ENABLED` + Neo4j Community projection for `jira_issue` and approved `resolved_incident` only.
+- Citations remain Qdrant chunk IDs; graph unavailability degrades to vector retrieval.
+
+### Verification
+
+- Focused context-graph, incident-memory, and production-deployment contract tests.
+
+### Prevention
+
+- Do not migrate `kg_*` into Neo4j or generate Cypher from the model.
+- Rebuild the graph after restore so it cannot be newer than Postgres/Qdrant.
+
+### Related Files
+
+- `backend/app/context_graph/`
+- `docs/architecture/ADR-0004-context-graph-projection.md`
+- `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`
+
+### Date
+
+2026-08-16

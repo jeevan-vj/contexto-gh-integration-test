@@ -13,6 +13,7 @@ This deployment is localhost-only. It does not push code or images to a remote r
 | PostgreSQL | Docker Compose | external volume `contexto_postgres_data` |
 | Qdrant | Docker Compose | external volume `contexto_qdrant_data` |
 | Redis | Docker Compose | external volume `contexto_redis_data` |
+| Neo4j Community | Docker Compose | external volume `contexto_neo4j_data` (rebuildable projection) |
 | Backend | macOS `launchd` | immutable release under `~/.contexto/prod/releases/` |
 | Celery worker / beat | macOS `launchd` | same immutable backend release |
 | Frontend | macOS `launchd` | Next.js standalone bundle in the release |
@@ -80,7 +81,9 @@ CONTEXTO_PROD_ENV_FILE="$HOME/.contexto/prod/.env" \
 
 ## Data invariants
 
-- Never delete the three `contexto_*_data` volumes.
+- Never delete the `contexto_*_data` volumes (Postgres, Qdrant, Redis, Neo4j).
+- Neo4j is a derived incident graph. After restore, run `backend/scripts/rebuild_context_graph.py` so it cannot retain facts newer than restored Postgres/Qdrant. Bolt is bound to `127.0.0.1:7687`; the browser UI is not published in production.
+- To use a cached infra image: `docker tag neo4j:5.26.0-community contexto-local/neo4j:5.26`.
 - Never run a volume-removing Compose command against this instance.
 - Do not store production uploads inside the Git checkout.
 - Back up before every release and before changing embedding provider/model.
@@ -105,3 +108,9 @@ Solutions:
 - Rotate connector ciphertext transactionally after a successful backup.
 - Pre-create/widen `alembic_version.version_num` to `VARCHAR(128)`.
 - Unload old services and verify port ownership before starting production launch agents.
+
+## 2026-08-16 — Neo4j incident context graph
+
+Impacted components: `docker-compose*.yml`, `backend/app/context_graph/`, `scripts/{deploy,verify,restore}-prod.sh`.
+
+Decision: Neo4j Community is a rebuildable projection beside Postgres and Qdrant. Production Bolt binds `127.0.0.1:7687`; browser UI stays development-only. Restore rebuilds Contexto-managed labels from canonical stores.

@@ -2,6 +2,7 @@ from app.agents.modes import get_mode_capabilities
 from app.agents.ranking import apply_recency_decay, parse_half_lives_json
 from app.agents.state import AgentState
 from app.config import get_settings
+from app.context_graph.search import search_incident_context
 from app.llm import get_embeddings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
@@ -214,6 +215,10 @@ def retrieval_node(state: AgentState) -> AgentState:
         state["insufficient_evidence"] = True
         state["hybrid_search_used"] = hybrid
         state["recency_decay_used"] = False
+        state["context_graph_used"] = False
+        state["context_graph_result_count"] = 0
+        state["context_graph_latency_ms"] = 0
+        state["context_graph_degraded"] = False
         logger.warning("retrieval_aborted_empty_tenant_scope")
         return state
 
@@ -313,6 +318,43 @@ def retrieval_node(state: AgentState) -> AgentState:
         except Exception as e:
             logger.warning("kg_search_failed", error=str(e))
 
+    context_graph_used = False
+    context_graph_result_count = 0
+    context_graph_latency_ms = 0
+    context_graph_degraded = False
+    if getattr(settings, "rag_context_graph_enabled", False) is True and tenant_ids:
+        try:
+            seed_chunk_ids = [str(chunk.get("id")) for chunk in primary_chunks if chunk.get("id")]
+            graph_lists: list[list[dict]] = []
+            scoped_project = None if is_multi else project_id
+            for tid in tenant_ids:
+                graph_chunks, graph_metrics = search_incident_context(
+                    query=retrieval_query,
+                    tenant_id=tid,
+                    project_id=scoped_project,
+                    seed_chunk_ids=seed_chunk_ids,
+                    limit=retrieval_limit,
+                    settings=settings,
+                )
+                context_graph_latency_ms += int(graph_metrics.get("latency_ms") or 0)
+                context_graph_degraded = context_graph_degraded or bool(graph_metrics.get("degraded"))
+                if graph_chunks:
+                    graph_lists.append(graph_chunks)
+                    context_graph_used = True
+                    context_graph_result_count += len(graph_chunks)
+            if graph_lists:
+                merged_graph = filter_chunks_to_authorized(
+                    _merge_and_dedupe_chunks(graph_lists),
+                    tenant_ids,
+                )
+                if is_multi:
+                    merged_graph = balance_chunks_by_tenant(merged_graph, limit=retrieval_limit)
+                if merged_graph:
+                    all_chunk_lists.append(merged_graph)
+        except Exception as e:
+            context_graph_degraded = True
+            logger.warning("context_graph_search_failed", error=str(e))
+
     if len(all_chunk_lists) > 1:
         merged_chunks = _rrf_merge(all_chunk_lists)[:retrieval_limit]
     else:
@@ -337,6 +379,10 @@ def retrieval_node(state: AgentState) -> AgentState:
     state["retrieved_chunks"] = final_chunks
     state["insufficient_evidence"] = len(final_chunks) == 0
     state["hybrid_search_used"] = hybrid
+    state["context_graph_used"] = context_graph_used
+    state["context_graph_result_count"] = context_graph_result_count
+    state["context_graph_latency_ms"] = context_graph_latency_ms
+    state["context_graph_degraded"] = context_graph_degraded
 
     top_score = final_chunks[0]["score"] if final_chunks else None
     logger.info(
@@ -349,6 +395,9 @@ def retrieval_node(state: AgentState) -> AgentState:
         expansion_used=expansion_used,
         hybrid=hybrid,
         recency_decay_used=state["recency_decay_used"],
+        context_graph_used=context_graph_used,
+        context_graph_result_count=context_graph_result_count,
+        context_graph_degraded=context_graph_degraded,
         scope_mode=state.get("scope_mode", "scoped"),
     )
     return state

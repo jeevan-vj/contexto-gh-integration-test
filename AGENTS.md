@@ -108,6 +108,11 @@ The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB ar
                         │   LLM Provider  │
                         │ (OpenAI/Ollama) │
                         └─────────────────┘
+
+Optional Neo4j Community (`bolt://localhost:7687`) is a rebuildable incident
+context-graph projection. PostgreSQL stays canonical; Qdrant stays the evidence
+index. Enable with `RAG_CONTEXT_GRAPH_ENABLED`. The Postgres LLM KG
+(`RAG_KG_ENABLED`) is a separate optional path.
 ```
 
 ## Directory Structure
@@ -125,6 +130,7 @@ Contexto/
 │   │   │       ├── base.py     # BaseSyncer ABC
 │   │   │       └── github.py   # GitHub syncer (code, issues, PRs, wiki, discussions)
 │   │   ├── ingestion/      # Document/video/email processing
+│   │   ├── context_graph/  # Neo4j incident projection (CG-1)
 │   │   ├── models/         # SQLAlchemy models & Pydantic schemas
 │   │   ├── security/       # Auth, guardrails, tenant isolation
 │   │   └── storage/        # Document storage providers (local, S3, Azure, etc.)
@@ -194,7 +200,9 @@ docker-compose up -d  # Starts Qdrant + PostgreSQL
 
 The durable instance is available at `http://127.0.0.1:3000`. Application releases live under
 `~/.contexto/prod/releases`; project data remains in external Docker volumes and
-`~/.contexto/prod/uploads`. See [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
+`~/.contexto/prod/uploads`. Neo4j data (when enabled) lives in `contexto_neo4j_data`
+and is rebuilt after restore via `backend/scripts/rebuild_context_graph.py`.
+See [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
 
 ### CLI (v0.1)
 ```bash
@@ -437,6 +445,12 @@ SHAREPOINT_CLIENT_SECRET=
 # M365_TEAMS_ENABLED=true
 # M365_ONENOTE_ENABLED=true
 # M365_TEAMS_NOTIFICATIONS_ENABLED=false
+
+# Incident context graph (rebuildable Neo4j projection; independent of RAG_KG_ENABLED)
+# RAG_CONTEXT_GRAPH_ENABLED=false
+# NEO4J_URI=bolt://localhost:7687
+# NEO4J_USERNAME=neo4j
+# NEO4J_PASSWORD=contexto
 
 # Frontend
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000

@@ -67,5 +67,12 @@ tar -xzf "${BACKUP_PATH}/uploads.tar.gz" -C "${LOCAL_STORAGE_DIR}"
 printf '%s\n' "${CONTEXTO_RELEASE}" >"${PROD_RELEASE_FILE}"
 ln -sfn "${PROD_HOME}/releases/${CONTEXTO_RELEASE}" "${PROD_HOME}/current"
 "${SCRIPT_DIR}/install-prod-services.sh"
+
+echo "[restore] Rebuilding derived Neo4j context graph from restored canonical stores"
+(
+  cd "${PROD_HOME}/current/backend"
+  .venv/bin/python scripts/rebuild_context_graph.py || true
+)
+
 "${SCRIPT_DIR}/verify-prod.sh"
 echo "[restore][ok] Restored ${BACKUP_PATH}"

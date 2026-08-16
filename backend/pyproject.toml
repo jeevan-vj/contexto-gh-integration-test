@@ -38,6 +38,7 @@ dependencies = [
   "celery[redis]>=5.4.0",
   "redis>=5.0.0",
   "langchain-text-splitters>=1.1.1",
+  "neo4j>=5.27.0",
 ]
 
 [project.optional-dependencies]
@@ -55,6 +56,13 @@ test = [
   "httpx>=0.28.0",
   "respx>=0.22.0",
 ]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+  "pytest-cov>=6.0.0",
+  "httpx>=0.28.0",
+  "respx>=0.22.0",
+]
 
 [tool.setuptools]
 packages = ["app"]
@@ -64,6 +72,11 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-v --tb=short"
+markers = [
+  "integration: tests that need extra services",
+  "neo4j: tests that need a live Neo4j Community instance",
+  "slow: long-running tests",
+]
 filterwarnings = [
   "ignore::DeprecationWarning",
 ]

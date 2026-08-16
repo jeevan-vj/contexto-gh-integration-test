@@ -118,6 +118,7 @@ class TestLocalHealthEndpoint:
         assert payload["status"] == "warn"
         check_ids = {check["id"] for check in payload["checks"]}
         assert "indexed_chunks" in check_ids
+        assert "context_graph" in check_ids
 
     @patch("app.api.local_health.probe_embedding_health")
     @patch("app.api.local_health.probe_chat_health")

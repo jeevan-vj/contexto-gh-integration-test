@@ -19,7 +19,7 @@ class TestTenantIndexMetadata:
             patch_qdrant(),
             patch_embeddings(),
             patch_delete(),
-            patch("app.ingestion.common.SessionLocal", return_value=db_session),
+            patch("app.indexing.fingerprint.SessionLocal", return_value=db_session),
             patch.object(db_session, "close"),
         ):
             upsert_chunks(
@@ -41,7 +41,7 @@ def patch_qdrant():
     from unittest.mock import MagicMock, patch
 
     mock_client = MagicMock()
-    return patch("app.ingestion.common.get_qdrant_client", return_value=mock_client)
+    return patch("app.indexing.versioned_upsert.get_qdrant_client", return_value=mock_client)
 
 
 def patch_embeddings():
@@ -49,10 +49,10 @@ def patch_embeddings():
 
     mock_emb = MagicMock()
     mock_emb.embed_documents.return_value = [[0.1] * 8]
-    return patch("app.ingestion.common.get_embeddings", return_value=mock_emb)
+    return patch("app.indexing.versioned_upsert.get_embeddings", return_value=mock_emb)
 
 
 def patch_delete():
     from unittest.mock import patch
 
-    return patch("app.ingestion.common.delete_chunks_by_source")
+    return patch("app.indexing.versioned_upsert.delete_stale_source_revisions")

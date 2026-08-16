@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from qdrant_client.http import models as qm
 
 from app.config import get_settings
+from app.context_graph.projection import enqueue_context_graph_projection
 from app.indexing.fingerprint import (
     new_source_revision,
     stable_chunk_point_id,
@@ -211,5 +212,27 @@ def upsert_chunks_versioned(
             )
         except Exception as e:
             logger.warning("kg_enqueue_failed", error=str(e))
+
+    if (
+        settings.rag_context_graph_enabled
+        and target_collection == settings.qdrant_collection
+        and source_type in {"jira_issue", "resolved_incident"}
+    ):
+        try:
+            enqueue_context_graph_projection(
+                tenant_id=tenant_id,
+                project_id=project_id,
+                source_name=source_name,
+                source_type=source_type,
+            )
+        except Exception as e:
+            logger.warning(
+                "context_graph_enqueue_failed",
+                tenant_id=tenant_id,
+                project_id=project_id,
+                source_name=source_name,
+                source_type=source_type,
+                error=str(e),
+            )
 
     return len(points)

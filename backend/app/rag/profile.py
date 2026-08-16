@@ -17,11 +17,13 @@ RAG_PROFILES: dict[str, dict[str, bool | int | float]] = {
         "rag_verify_enabled": True,
         "rag_diversity_caps_enabled": True,
         "rag_recency_decay_enabled": True,
+        "rag_context_graph_enabled": True,
     },
     "production": {
         "rag_hybrid_search_enabled": True,
         "rag_reranker_enabled": True,
         "rag_kg_enabled": False,
+        "rag_context_graph_enabled": False,
         "rag_contextual_retrieval_enabled": True,
         "rag_grade_evidence_enabled": False,
         "mcp_require_api_key": True,

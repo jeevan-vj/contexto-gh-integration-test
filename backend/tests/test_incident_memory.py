@@ -46,7 +46,13 @@ def _seed_jira_run(db_session: Session, tenant: Tenant, user: User) -> tuple[Con
     run.output = {
         "agent_mode": "root_cause",
         "mode_summary": {"root_causes": [{"title": "DB pool saturation", "confidence": 0.78}]},
-        "final_answer": {"answer": "Likely DB pool saturation under peak checkout load."},
+        "final_answer": {
+            "answer": "Likely DB pool saturation under peak checkout load.",
+            "citations": [{"id": "chunk-ops-123", "source_name": "OPS/OPS-123"}],
+        },
+        "verification": {"passed": True},
+        "evidence_chunk_ids": ["chunk-ops-123"],
+        "citations": [{"id": "chunk-ops-123", "source_name": "OPS/OPS-123"}],
     }
     db_session.add(run)
     db_session.commit()
@@ -80,6 +86,9 @@ def test_approve_run_persists_incident_memory_without_writeback(
     assert incident is not None
     assert incident.external_issue_key == "OPS-123"
     assert incident.summary["answer"] == "Likely DB pool saturation under peak checkout load."
+    assert incident.summary["evidence_chunk_ids"] == ["chunk-ops-123"]
+    assert incident.summary["citations"][0]["id"] == "chunk-ops-123"
+    assert incident.summary["verification"]["passed"] is True
     assert incident.approved_by_user_id == test_user.id
     mock_upsert.assert_called_once()
     kwargs = mock_upsert.call_args.kwargs
@@ -87,6 +96,42 @@ def test_approve_run_persists_incident_memory_without_writeback(
     assert kwargs["source_type"] == "resolved_incident"
     assert kwargs["source_name"] == f"resolved_incident_{incident.id}"
     assert kwargs["chunks"][0]["metadata"]["incident_resolution_id"] == incident.id
+
+
+def test_approve_run_is_idempotent_and_enqueues_projection(
+    client: TestClient,
+    auth_headers: dict,
+    db_session: Session,
+    test_tenant: Tenant,
+    test_user: User,
+):
+    _, _, run = _seed_jira_run(db_session, test_tenant, test_user)
+    with (
+        patch("app.api.incident_memory.upsert_chunks", return_value=1),
+        patch("app.api.incident_memory.enqueue_context_graph_projection") as mock_proj,
+    ):
+        first = client.post(
+            f"/api/incident-memory/automation-runs/{run.id}/approve",
+            headers=auth_headers,
+            json={"publish_to_jira": False},
+        )
+        second = client.post(
+            f"/api/incident-memory/automation-runs/{run.id}/approve",
+            headers=auth_headers,
+            json={"publish_to_jira": False},
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["id"] == second.json()["id"]
+    incidents = db_session.scalars(
+        select(IncidentResolution).where(IncidentResolution.automation_run_id == run.id)
+    ).all()
+    assert len(incidents) == 1
+    assert incidents[0].summary["evidence_chunk_ids"] == ["chunk-ops-123"]
+    assert mock_proj.call_count == 2
+    assert mock_proj.call_args.kwargs["source_type"] == "resolved_incident"
+    assert mock_proj.call_args.kwargs["source_name"] == f"resolved_incident_{incidents[0].id}"
 
 
 def test_approve_run_can_write_back_to_jira(

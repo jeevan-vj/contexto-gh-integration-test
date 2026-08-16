@@ -17,6 +17,7 @@ os.environ["CONNECTOR_ENCRYPTION_KEY"] = "aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKv
 os.environ["RAG_RERANKER_ENABLED"] = "false"
 os.environ["RAG_GRADE_EVIDENCE_ENABLED"] = "false"
 os.environ["RAG_KG_ENABLED"] = "false"
+os.environ["RAG_CONTEXT_GRAPH_ENABLED"] = "false"
 os.environ["RAG_HYBRID_SEARCH_ENABLED"] = "false"
 os.environ["MCP_REQUIRE_API_KEY"] = "false"
 os.environ["RATE_LIMIT_ENABLED"] = "false"

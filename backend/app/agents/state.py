@@ -33,6 +33,10 @@ class AgentState(TypedDict, total=False):
     rerank_degraded: bool
     recency_decay_used: bool
     diversity_caps_used: bool
+    context_graph_used: bool
+    context_graph_result_count: int
+    context_graph_latency_ms: int
+    context_graph_degraded: bool
     retrieve_pass: int
     evidence_weak: bool
     force_query_expansion: bool

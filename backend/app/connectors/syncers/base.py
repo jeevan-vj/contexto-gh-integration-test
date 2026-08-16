@@ -89,6 +89,10 @@ class BaseSyncer(ABC):
         if not text or not text.strip():
             return 0
 
+        metadata = dict(extra_metadata or {})
+        metadata.setdefault("provider", self.instance.connector_id)
+        metadata.setdefault("connector_instance_id", self.instance.id)
+
         return await asyncio.to_thread(
             ingest_text_content,
             tenant_id=self.tenant_id,
@@ -97,7 +101,7 @@ class BaseSyncer(ABC):
             text=text,
             source_type=source_type,
             source_url=source_url,
-            extra_metadata=extra_metadata,
+            extra_metadata=metadata,
             source_updated_at=source_updated_at,
         )
 

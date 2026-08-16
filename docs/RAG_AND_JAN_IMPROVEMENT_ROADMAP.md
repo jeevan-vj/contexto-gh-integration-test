@@ -118,6 +118,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | R6 | **Production feature-flag profile** | P1 | ✅ `done` | | `RAG_PROFILE=production` in `app/rag/profile.py` |
 | R7 | **Source diversity caps** | P1 | ✅ `done` | | `apply_diversity_caps` in [`ranking.py`](../backend/app/agents/ranking.py); end of `rerank_node`; staging/production on |
 | R8 | **Source-type recency decay** | P1 | ✅ `done` | | `apply_recency_decay` after incident boost in `retrieval_node`; half-lives JSON override |
+| CG-1 | **Neo4j incident context graph** | P1 | ✅ `done` | | Rebuildable Neo4j projection of `jira_issue` + approved `resolved_incident`; tenant-safe temporal traversal; vector+graph RRF; citations stay Qdrant-only. Spec: [`INCIDENT_CONTEXT_GRAPH_SPEC.md`](./INCIDENT_CONTEXT_GRAPH_SPEC.md), ADR-0004 |
 
 ---
 
@@ -336,6 +337,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-14 | Future production-grade resolution capture documented as MEM-1..3 | Preserve the existing resolved-chat MVP while planning human-approved, structured, evidence-backed memory instead of an LLM wiki or automatic learning from unfinished chats |
 | 2026-08-14 | FP\* chat performance initiative opened (extends B9) | Isolated stream store, incremental markdown, cursor pagination, optimistic done IDs, bootstrap cache, production Next build, deterministic perf budgets |
 | 2026-08-14 | FP1–FP7 shipped | Save-before-done SSE metadata; session message cursor API + index; windowed transcript (TanStack Virtual blocked by npm 403 — used content-visibility + soft window); dashboard gzip 174.2 KB |
+| 2026-08-16 | CG-1: Neo4j as rebuildable incident projection | Postgres canonical; Qdrant evidence index; Neo4j Community for typed temporal incident paths only. Keep `RAG_KG_ENABLED` separate. |
 
 ---
 

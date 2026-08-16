@@ -34,6 +34,7 @@ class TestRagProfile:
         assert out.rag_grade_evidence_enabled is True
         assert out.rag_diversity_caps_enabled is True
         assert out.rag_recency_decay_enabled is True
+        assert out.rag_context_graph_enabled is True
 
     def test_production_enables_hybrid_rerank_not_kg(self):
         s = Settings(
@@ -46,6 +47,7 @@ class TestRagProfile:
         assert out.rag_hybrid_search_enabled is True
         assert out.rag_reranker_enabled is True
         assert out.rag_kg_enabled is False
+        assert out.rag_context_graph_enabled is False
         assert out.rag_contextual_retrieval_enabled is True
         assert out.rag_grade_evidence_enabled is False
         assert out.mcp_require_api_key is True

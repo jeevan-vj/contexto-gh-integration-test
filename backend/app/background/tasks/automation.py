@@ -71,13 +71,17 @@ def _run_automation_core(automation_id: int, event_type: str, payload: dict[str,
             run.error_message = f"Graph failed at node '{result.get('error_node')}'"
         else:
             run.status = "completed"
+            retrieved = result.get("retrieved_chunks") or []
+            final_answer = result.get("final_answer") or {}
             run.output = {
                 "agent_mode": result.get("agent_mode", automation.agent_mode),
                 "mode_summary": result.get("mode_summary"),
-                "final_answer": result.get("final_answer", {}),
+                "final_answer": final_answer,
                 "verification": result.get("verification"),
                 "agent_steps": result.get("agent_steps", []),
                 "node_timings": result.get("node_timings", {}),
+                "evidence_chunk_ids": [str(chunk.get("id")) for chunk in retrieved if chunk.get("id")],
+                "citations": final_answer.get("citations") or result.get("citations") or [],
             }
         run.completed_at = datetime.now(UTC)
         db.commit()

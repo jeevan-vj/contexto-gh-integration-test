@@ -108,5 +108,17 @@
     "id": "spec-1",
     "query": "Known issues document for customer portal SSO",
     "expected_source_substrings": ["customer", "portal"]
+  },
+  {
+    "id": "incident-graph-1",
+    "query": "What resolved the previous OPS-123 checkout outage?",
+    "expected_source_substrings": ["checkout", "ops-123"],
+    "notes": "Multi-hop: Jira issue seed should expand to approved resolved_incident evidence when CG-1 is enabled"
+  },
+  {
+    "id": "incident-graph-2",
+    "query": "As of last month, what was the current status and fix for the checkout pool saturation incident?",
+    "expected_source_substrings": ["checkout", "pool"],
+    "notes": "Temporal: as_of filtering should prefer current/approved facts over superseded status"
   }
 ]

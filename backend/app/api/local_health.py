@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.api.deps_chat_auth import get_chat_principal
 from app.config import Settings, get_settings
+from app.context_graph.store import get_context_graph_store
 from app.llm.health import probe_chat_health, probe_embedding_health
 from app.models.db import IngestionJob, Project, ReindexJob, Tenant
 from app.security.tenant import enforce_tenant_access
@@ -79,6 +80,7 @@ def local_health(
     maybe_local_warning = _local_kg_warning(settings)
     if maybe_local_warning:
         checks.append(maybe_local_warning)
+    checks.append(_context_graph_check(settings))
 
     return {
         "tenant_id": tenant_id,
@@ -318,6 +320,37 @@ def _job_status_to_check_status(job_status: str) -> CheckStatus:
     if normalized in {"failed", "error"}:
         return "fail"
     return "warn"
+
+
+def _context_graph_check(settings: Settings) -> dict:
+    if not settings.rag_context_graph_enabled:
+        return _check(
+            check_id="context_graph",
+            status="ok",
+            title="Incident context graph",
+            message="RAG_CONTEXT_GRAPH_ENABLED is off; chat uses vector retrieval only.",
+            details="informational",
+        )
+    try:
+        health = get_context_graph_store().health()
+        if health.get("ok"):
+            return _check(
+                check_id="context_graph",
+                status="ok",
+                title="Incident context graph",
+                message="Neo4j context graph is reachable.",
+                details=str(health.get("backend")),
+            )
+        raise RuntimeError("context graph health returned not ok")
+    except Exception as exc:
+        return _check(
+            check_id="context_graph",
+            status="fail",
+            title="Incident context graph",
+            message="Context graph is enabled but unreachable. Chat falls back to vector retrieval.",
+            fix="Start Neo4j or disable RAG_CONTEXT_GRAPH_ENABLED.",
+            details=str(exc)[:200],
+        )
 
 
 def _local_kg_warning(settings: Settings) -> dict | None:

@@ -96,6 +96,9 @@ export CONTEXTO_RELEASE="${RELEASE}"
 docker volume inspect contexto_postgres_data >/dev/null
 docker volume inspect contexto_qdrant_data >/dev/null
 docker volume inspect contexto_redis_data >/dev/null
+if ! docker volume inspect contexto_neo4j_data >/dev/null 2>&1; then
+  docker volume create contexto_neo4j_data >/dev/null
+fi
 
 "${SCRIPT_DIR}/build-prod.sh" "${RELEASE}"
 

@@ -37,6 +37,25 @@ services:
       timeout: 5s
       retries: 20
 
+  neo4j:
+    image: neo4j:5.26.0-community
+    restart: unless-stopped
+    env_file:
+      - ${CONTEXTO_PROD_ENV_FILE:?Set CONTEXTO_PROD_ENV_FILE}
+    environment:
+      NEO4J_AUTH: ${NEO4J_AUTH:?Set NEO4J_AUTH}
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
   backend:
     image: contexto-backend:${CONTEXTO_RELEASE:?Set CONTEXTO_RELEASE}
     restart: unless-stopped
@@ -57,6 +76,8 @@ services:
       qdrant:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      neo4j:
         condition: service_healthy
     healthcheck:
       test:
@@ -129,6 +150,9 @@ volumes:
   redis_data:
     external: true
     name: contexto_redis_data
+  neo4j_data:
+    external: true
+    name: contexto_neo4j_data
   uploads_data:
     external: true
     name: contexto_uploads_data

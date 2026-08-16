@@ -39,6 +39,21 @@ qdrant_count() {
     | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['count'])"
 }
 
+neo4j_ready() {
+  docker volume inspect contexto_neo4j_data >/dev/null
+  local container
+  container="$(docker ps --filter volume=contexto_neo4j_data --format '{{.ID}}' | awk 'NR == 1')"
+  if [[ -z "${container}" ]]; then
+    echo "absent"
+    return 0
+  fi
+  if ! docker exec "${container}" wget --no-verbose --tries=1 --spider http://localhost:7474 >/dev/null 2>&1; then
+    echo "[verify][fail] Neo4j health check failed" >&2
+    return 1
+  fi
+  echo "healthy"
+}
+
 upload_count() {
   find "${LOCAL_STORAGE_DIR}" -type f | wc -l | tr -d '[:space:]'
 }
@@ -71,6 +86,7 @@ curl -fsS --max-time 10 http://127.0.0.1:11434/api/tags \
 BEFORE_POSTGRES="$(postgres_counts)"
 BEFORE_QDRANT="$(qdrant_count)"
 BEFORE_UPLOADS="$(upload_count)"
+BEFORE_NEO4J="$(neo4j_ready)"
 
 echo "[verify] Restarting app services to prove persistent stores are independent"
 for service in backend celery-worker celery-beat frontend; do
@@ -82,6 +98,7 @@ wait_for_url "http://127.0.0.1:3000"
 AFTER_POSTGRES="$(postgres_counts)"
 AFTER_QDRANT="$(qdrant_count)"
 AFTER_UPLOADS="$(upload_count)"
+AFTER_NEO4J="$(neo4j_ready)"
 
 if [[ "${BEFORE_POSTGRES}" != "${AFTER_POSTGRES}" ]]; then
   echo "[verify][fail] PostgreSQL counts changed across restart" >&2
@@ -95,8 +112,13 @@ if [[ "${BEFORE_UPLOADS}" != "${AFTER_UPLOADS}" ]]; then
   echo "[verify][fail] Upload count changed across restart" >&2
   exit 1
 fi
+if [[ "${BEFORE_NEO4J}" != "${AFTER_NEO4J}" ]]; then
+  echo "[verify][fail] Neo4j health changed across restart" >&2
+  exit 1
+fi
 
 echo "[verify][ok] release=${CONTEXTO_RELEASE}"
 echo "[verify][ok] postgres tenants:users=${AFTER_POSTGRES}"
 echo "[verify][ok] qdrant_points=${AFTER_QDRANT}"
 echo "[verify][ok] uploaded_files=${AFTER_UPLOADS}"
+echo "[verify][ok] neo4j=${AFTER_NEO4J}"
