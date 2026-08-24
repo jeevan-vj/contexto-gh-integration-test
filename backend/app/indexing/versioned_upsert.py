@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from qdrant_client.http import models as qm
 
 from app.config import get_settings
+from app.context_graph.models import should_project_source
 from app.context_graph.projection import enqueue_context_graph_projection
 from app.indexing.fingerprint import (
     new_source_revision,
@@ -216,7 +217,7 @@ def upsert_chunks_versioned(
     if (
         settings.rag_context_graph_enabled
         and target_collection == settings.qdrant_collection
-        and source_type in {"jira_issue", "resolved_incident"}
+        and should_project_source(source_type, source_name, chunks)
     ):
         try:
             enqueue_context_graph_projection(

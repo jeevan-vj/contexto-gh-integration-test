@@ -1,0 +1,40 @@
+{
+  "generated_at": "2026-08-16T05:12:11.209668+00:00",
+  "query": "Flash Friday checkout gateway timeout \u2014 what fixed SHOP-2201 last time?",
+  "neo4j_live": false,
+  "store": "memory",
+  "vector_only": {
+    "chunk_ids": [
+      "c-shop-2201"
+    ],
+    "count": 1,
+    "search_metrics": {
+      "used": false,
+      "result_count": 0,
+      "latency_ms": 0,
+      "degraded": false
+    },
+    "search_chunk_ids": []
+  },
+  "vector_plus_graph": {
+    "chunk_ids": [
+      "c-code-pg",
+      "c-pr-905",
+      "c-res-2201",
+      "c-shop-2201"
+    ],
+    "count": 4,
+    "includes_prior_resolution": true,
+    "includes_code_evidence": true,
+    "includes_pr": true
+  },
+  "delta": {
+    "added_chunk_ids": [
+      "c-code-pg",
+      "c-pr-905",
+      "c-res-2201"
+    ],
+    "recall_gain": 3
+  },
+  "notes": "Live Neo4j was not required. Graph expansion used InMemoryContextGraphStore. Qdrant resolution of graph hits is skipped in this A/B; identity recall is measured on graph chunk IDs."
+}

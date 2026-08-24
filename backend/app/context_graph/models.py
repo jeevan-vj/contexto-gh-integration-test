@@ -8,8 +8,12 @@ from datetime import datetime
 from typing import Any
 
 ISSUE_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+GITHUB_REF_RE = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b")
+HASH_ISSUE_RE = re.compile(r"(?<![A-Za-z0-9/])#(\d+)\b")
 
-SUPPORTED_SOURCE_TYPES = frozenset({"jira_issue", "resolved_incident"})
+SUPPORTED_SOURCE_TYPES = frozenset(
+    {"jira_issue", "resolved_incident", "github_issue", "github_pr", "document"}
+)
 
 ALLOWED_REL_TYPES = frozenset(
     {
@@ -36,6 +40,7 @@ CONTEXTO_LABELS = frozenset(
         "EvidenceChunk",
         "AutomationRun",
         "Fact",
+        "PullRequest",
     }
 )
 
@@ -54,12 +59,74 @@ def extract_issue_keys(text: str) -> list[str]:
     return seen
 
 
+def extract_github_refs(text: str, *, repo: str | None = None) -> list[str]:
+    if not text and not repo:
+        return []
+    seen: list[str] = []
+    for match in GITHUB_REF_RE.finditer(text or ""):
+        key = f"{match.group(1)}#{match.group(2)}"
+        if key not in seen:
+            seen.append(key)
+    if repo:
+        for match in HASH_ISSUE_RE.finditer(text or ""):
+            key = f"{repo}#{match.group(1)}"
+            if key not in seen:
+                seen.append(key)
+    return seen
+
+
+def seed_issue_keys_from_chunks(chunks: list[dict[str, Any]] | None) -> list[str]:
+    seen: list[str] = []
+    for chunk in chunks or []:
+        payload = chunk.get("payload") or chunk
+        meta = payload.get("metadata") or {}
+        source_name = str(payload.get("source_name") or meta.get("source_name") or "")
+        for key in (
+            *extract_issue_keys(source_name),
+            *extract_github_refs(source_name),
+        ):
+            if key not in seen:
+                seen.append(key)
+        issue_key = meta.get("issue_key") or payload.get("issue_key")
+        if issue_key and str(issue_key) not in seen:
+            seen.append(str(issue_key))
+        repo = meta.get("repo") or payload.get("repo")
+        number = meta.get("issue_number") or meta.get("pr_number") or payload.get("issue_number") or payload.get("pr_number")
+        if repo and number:
+            key = f"{repo}#{number}"
+            if key not in seen:
+                seen.append(key)
+    return seen
+
+
+def should_project_source(
+    source_type: str,
+    source_name: str,
+    chunks: list[dict[str, Any]] | None = None,
+) -> bool:
+    if source_type in {"jira_issue", "resolved_incident", "github_issue", "github_pr"}:
+        return True
+    if source_type != "document":
+        return False
+    if extract_issue_keys(source_name) or extract_github_refs(source_name):
+        return True
+    for chunk in chunks or []:
+        meta = chunk.get("metadata") or (chunk.get("payload") or {}).get("metadata") or {}
+        if meta.get("issue_key") or extract_issue_keys(str(meta.get("source_name") or "")):
+            return True
+    return False
+
+
 def project_node_id(tenant_id: int, project_id: int) -> str:
     return f"project:{tenant_id}:{project_id}"
 
 
 def incident_node_id(tenant_id: int, project_id: int, issue_key: str) -> str:
     return f"incident:{tenant_id}:{project_id}:{issue_key}"
+
+
+def pull_request_node_id(tenant_id: int, project_id: int, repo: str, number: int | str) -> str:
+    return f"pr:{tenant_id}:{project_id}:{repo}#{number}"
 
 
 def resolution_node_id(tenant_id: int, resolution_id: int) -> str:

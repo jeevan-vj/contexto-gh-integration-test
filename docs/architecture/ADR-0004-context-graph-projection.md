@@ -20,7 +20,7 @@ The product spine remains: ingest/sync → remember → retrieve similar evidenc
 2. **Qdrant remains the evidence index.** Synthesis may cite only retrieved Qdrant chunk IDs.
 3. **Neo4j Community is a rebuildable projection**, not a source of truth. Facts newer than restored Postgres/Qdrant must be discarded by rebuild.
 4. **Keep the existing LLM KG separate.** Introduce `RAG_CONTEXT_GRAPH_ENABLED`. Do not migrate `kg_*` tables or make LLM-extracted facts canonical.
-5. **First ontology is incident-only:** deterministic `jira_issue` sources and human-approved `resolved_incident` records.
+5. **Ontology is incident-only:** deterministic `jira_issue`, `github_issue`, `github_pr`, issue-keyed documents, and human-approved `resolved_incident` records. Code evidence is attached from citations, not LLM-extracted.
 6. **Every Cypher query is parameterized and tenant/project constrained**, with optional `as_of` predicates. No model-generated Cypher.
 7. **Fail soft.** Graph unavailability leaves vector retrieval operational and is visible on local health when the flag is enabled.
 
@@ -42,14 +42,16 @@ Advantages
 Disadvantages
 
 - Another datastore to operate locally (Compose volume + health + rebuild).
-- First slice covers only Jira issues and approved resolutions.
+- Follow-on slices add GitHub/docs/code evidence, chat approval, SSE metrics, and temporal close-on-delete. The graph is still not a system of record.
 
 ## Consequences
 
 - Local production Compose must pin Neo4j Community, bind Bolt to `127.0.0.1`, and persist `contexto_neo4j_data`.
-- Restore must rebuild the graph from Qdrant Jira issues and Postgres `IncidentResolution` rows.
+- Restore must rebuild the graph from Qdrant incident sources and Postgres `IncidentResolution` rows.
 - Staging may enable the context graph; production stays off until eval.
 - Citation mapping in synthesis remains the only citation authority.
+- Chat PATCH resolve no longer auto-indexes; memory requires draft + approve (`MEM-1`/`MEM-2`).
+- `delete_chunks_by_source` closes graph facts fail-soft (`CG-5`).
 
 ## Related
 

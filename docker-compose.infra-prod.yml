@@ -45,8 +45,6 @@ services:
     image: contexto-local/neo4j:5.26
     pull_policy: never
     restart: unless-stopped
-    env_file:
-      - ${CONTEXTO_PROD_ENV_FILE:?Set CONTEXTO_PROD_ENV_FILE}
     environment:
       NEO4J_AUTH: ${NEO4J_AUTH:?Set NEO4J_AUTH}
       NEO4J_server_memory_heap_max__size: 512m

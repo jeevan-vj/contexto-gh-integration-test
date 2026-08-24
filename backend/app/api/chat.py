@@ -401,6 +401,10 @@ async def _stream_chat_response(
         done_payload["web_search_used"] = result.get("web_search_used", False)
         done_payload["web_search_result_count"] = result.get("web_search_result_count", 0)
         done_payload["web_search_degraded"] = result.get("web_search_degraded", False)
+        done_payload["context_graph_used"] = result.get("context_graph_used", False)
+        done_payload["context_graph_result_count"] = result.get("context_graph_result_count", 0)
+        done_payload["context_graph_latency_ms"] = result.get("context_graph_latency_ms", 0)
+        done_payload["context_graph_degraded"] = result.get("context_graph_degraded", False)
         done_payload["agent_mode"] = result.get("agent_mode", "pipeline")
         if result.get("mode_summary") is not None:
             done_payload["mode_summary"] = result.get("mode_summary")
@@ -428,6 +432,10 @@ async def _stream_chat_response(
                         "web_search_used": result.get("web_search_used", False),
                         "web_search_result_count": result.get("web_search_result_count", 0),
                         "web_search_degraded": result.get("web_search_degraded", False),
+                        "context_graph_used": result.get("context_graph_used", False),
+                        "context_graph_result_count": result.get("context_graph_result_count", 0),
+                        "context_graph_latency_ms": result.get("context_graph_latency_ms", 0),
+                        "context_graph_degraded": result.get("context_graph_degraded", False),
                     }
                 ),
                 skip_user_message_save=payload.skip_user_message_save,

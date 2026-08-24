@@ -12,6 +12,7 @@ chmod 700 "${PROD_HOME}" "${PROD_BACKUP_DIR}"
 if [[ ! -f "${PROD_ENV_FILE}" ]]; then
   JWT_SECRET="$(openssl rand -hex 48)"
   POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+  NEO4J_PASSWORD="$(openssl rand -hex 16)"
   FERNET_KEY="$(
     "${ROOT_DIR}/backend/.venv/bin/python" -c \
       "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -50,13 +51,19 @@ OLLAMA_CHAT_MODEL=llama3
 OLLAMA_EMBEDDING_MODEL=nomic-embed-text
 RAG_PROFILE=default
 RAG_KG_ENABLED=false
+RAG_CONTEXT_GRAPH_ENABLED=false
+NEO4J_URI=bolt://127.0.0.1:7687
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=${NEO4J_PASSWORD}
+NEO4J_AUTH=neo4j/${NEO4J_PASSWORD}
+NEO4J_DATABASE=neo4j
 KG_TEST_ENDPOINT_ENABLED=false
 M365_TEAMS_NOTIFICATIONS_ENABLED=false
 LOG_LEVEL=INFO
 LOG_FORMAT=json
 EOF
   chmod 600 "${PROD_ENV_FILE}"
-  unset JWT_SECRET POSTGRES_PASSWORD FERNET_KEY
+  unset JWT_SECRET POSTGRES_PASSWORD FERNET_KEY NEO4J_PASSWORD
   echo "[deploy] Created private production environment at ${PROD_ENV_FILE}"
 fi
 
@@ -87,6 +94,7 @@ open(path, "w", encoding="utf-8").write("\n".join(updated) + "\n")
 PY
 fi
 
+ensure_prod_neo4j_env
 load_prod_env
 require_safe_prod_config
 
@@ -147,13 +155,11 @@ if [[ ! -f "${PROD_HOME}/.adopted" ]]; then
 
 fi
 
-echo "[deploy] Stopping development infrastructure without deleting volumes"
-docker compose -f "${ROOT_DIR}/docker-compose.dev.yml" down
-
 echo "[deploy] Pinning cached infrastructure images"
 docker image tag postgres:16-alpine contexto-local/postgres:16.11
 docker image tag qdrant/qdrant:latest contexto-local/qdrant:1.17.0
 docker image tag redis:7-alpine contexto-local/redis:7
+pin_neo4j_image
 
 echo "[deploy] Starting production infrastructure"
 compose_prod_infra up -d --wait --wait-timeout 180

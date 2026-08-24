@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -9,10 +10,23 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.connectors.crypto import decrypt_auth_data
+from app.context_graph.models import extract_github_refs, extract_issue_keys
 from app.context_graph.projection import enqueue_context_graph_projection
 from app.ingestion.common import upsert_chunks
-from app.models.db import Automation, AutomationRun, ConnectorInstance, IncidentResolution
-from app.models.schemas import ApproveAutomationRunRequest, IncidentResolutionOut
+from app.models.db import (
+    Automation,
+    AutomationRun,
+    ChatMessageDB,
+    ChatSession,
+    ConnectorInstance,
+    IncidentResolution,
+)
+from app.models.schemas import (
+    ApproveAutomationRunRequest,
+    ApproveSessionResolutionRequest,
+    IncidentResolutionOut,
+    SessionResolutionDraftOut,
+)
 from app.security.tenant import enforce_tenant_access
 
 router = APIRouter(prefix="/api/incident-memory", tags=["incident-memory"])
@@ -40,14 +54,153 @@ def _build_summary_dict(run: AutomationRun, issue_key: str) -> dict[str, Any]:
 
 
 def _build_memory_text(summary: dict[str, Any]) -> str:
-    answer = str(summary.get("answer") or "").strip()
+    answer = str(summary.get("answer") or summary.get("problem") or "").strip()
     mode_summary = summary.get("mode_summary") or {}
     return (
         "Resolved incident memory\n"
         f"Issue Key: {summary.get('issue_key', 'UNKNOWN')}\n"
         f"Agent Mode: {summary.get('agent_mode', 'pipeline')}\n\n"
+        f"Problem:\n{summary.get('problem') or answer or 'No summary available.'}\n\n"
+        f"Symptoms:\n{summary.get('symptoms') or []}\n\n"
+        f"Environment:\n{summary.get('environment') or ''}\n\n"
+        f"Root causes:\n{summary.get('root_causes') or mode_summary.get('root_causes') or []}\n\n"
+        f"Fix steps:\n{summary.get('fix_steps') or mode_summary.get('fix_steps') or []}\n\n"
+        f"Verification:\n{summary.get('verification') or {}}\n\n"
         f"Resolution Summary:\n{answer or 'No summary available.'}\n\n"
         f"Mode Details:\n{mode_summary}\n"
+    )
+
+
+def _session_scope_mode(session: ChatSession) -> str:
+    return getattr(session, "scope_mode", None) or "scoped"
+
+
+def _load_owned_session(db: Session, session_id: int, current_user: dict) -> ChatSession:
+    session = db.scalar(
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == current_user["id"])
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if _session_scope_mode(session) == "all_authorized":
+        raise HTTPException(
+            status_code=422,
+            detail="Generic chat sessions cannot be resolved into memory without a destination scope",
+        )
+    if session.tenant_id is None:
+        raise HTTPException(status_code=422, detail="Scoped session is missing tenant_id")
+    enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+    return session
+
+
+def _parse_json(raw: str | None) -> Any:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def _build_session_draft(session: ChatSession, messages: list[ChatMessageDB]) -> dict[str, Any]:
+    last_assistant = next(
+        (msg for msg in reversed(messages) if msg.role == "assistant" and msg.parent_message_id is None),
+        None,
+    )
+    last_user = next(
+        (msg for msg in reversed(messages) if msg.role == "user" and msg.parent_message_id is None),
+        None,
+    )
+    citations = _parse_json(last_assistant.citations_json if last_assistant else None) or []
+    if not isinstance(citations, list):
+        citations = []
+    citations = [item for item in citations if isinstance(item, dict)]
+    trace = _parse_json(last_assistant.agent_trace_json if last_assistant else None) or {}
+    if not isinstance(trace, dict):
+        trace = {}
+    mode_summary = trace.get("mode_summary") if isinstance(trace.get("mode_summary"), dict) else {}
+    blob = " ".join(
+        part
+        for part in (
+            last_user.content if last_user else "",
+            last_assistant.content if last_assistant else "",
+            " ".join(str(item.get("source_name") or "") for item in citations),
+        )
+        if part
+    )
+    issue_keys = list(dict.fromkeys([*extract_issue_keys(blob), *extract_github_refs(blob)]))
+    evidence_ids = [str(item["id"]) for item in citations if item.get("id")]
+    for item in trace.get("evidence_chunk_ids") or []:
+        if item and str(item) not in evidence_ids:
+            evidence_ids.append(str(item))
+    return {
+        "session_id": session.id,
+        "tenant_id": session.tenant_id,
+        "project_id": session.project_id,
+        "problem": (last_user.content if last_user else "")[:2000],
+        "symptoms": mode_summary.get("symptoms") or [],
+        "environment": str(mode_summary.get("environment") or ""),
+        "root_causes": mode_summary.get("root_causes") or [],
+        "fix_steps": mode_summary.get("fix_steps") or mode_summary.get("actions") or [],
+        "verification": trace.get("verification") if isinstance(trace.get("verification"), dict) else None,
+        "issue_key": issue_keys[0] if issue_keys else "UNKNOWN",
+        "evidence_chunk_ids": evidence_ids,
+        "citations": citations,
+        "agent_mode": trace.get("agent_mode") or "pipeline",
+        "mode_summary": mode_summary,
+        "answer": (last_assistant.content if last_assistant else "")[:4000],
+    }
+
+
+def _merge_draft(base: dict[str, Any], payload: ApproveSessionResolutionRequest | None) -> dict[str, Any]:
+    if payload is None:
+        return base
+    updates = payload.model_dump(exclude_unset=True)
+    merged = dict(base)
+    merged.update({key: value for key, value in updates.items() if value is not None})
+    return merged
+
+
+def _persist_resolved_incident(
+    *,
+    incident: IncidentResolution,
+    tenant_id: int,
+    project_id: int,
+    summary: dict[str, Any],
+    source_url: str,
+) -> None:
+    source_name = f"resolved_incident_{incident.id}"
+    upsert_chunks(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_type="resolved_incident",
+        source_name=source_name,
+        source_url=source_url,
+        chunks=[
+            {
+                "text": _build_memory_text(summary),
+                "metadata": {
+                    "incident_resolution_id": incident.id,
+                    "automation_run_id": incident.automation_run_id,
+                    "session_id": incident.session_id,
+                    "issue_key": summary.get("issue_key") or incident.external_issue_key,
+                    "evidence_chunk_ids": summary.get("evidence_chunk_ids") or [],
+                    "citations": summary.get("citations") or [],
+                    "verification": summary.get("verification"),
+                    "mode_summary": summary.get("mode_summary") or {},
+                    "problem": summary.get("problem"),
+                    "symptoms": summary.get("symptoms") or [],
+                    "environment": summary.get("environment") or "",
+                    "root_causes": summary.get("root_causes") or [],
+                    "fix_steps": summary.get("fix_steps") or [],
+                },
+            }
+        ],
+    )
+    enqueue_context_graph_projection(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        source_name=source_name,
+        source_type="resolved_incident",
     )
 
 
@@ -168,5 +321,92 @@ async def approve_automation_run(
         external_issue_key=issue_key,
         wrote_jira_comment=wrote_jira_comment,
         source_name=source_name,
+        created_at=incident.created_at,
+    )
+
+
+@router.post("/sessions/{session_id}/draft", response_model=SessionResolutionDraftOut)
+def draft_session_resolution(
+    session_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionResolutionDraftOut:
+    session = _load_owned_session(db, session_id, current_user)
+    messages = list(
+        db.scalars(
+            select(ChatMessageDB)
+            .where(ChatMessageDB.session_id == session.id)
+            .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
+        ).all()
+    )
+    draft = _build_session_draft(session, messages)
+    return SessionResolutionDraftOut.model_validate(draft)
+
+
+@router.post("/sessions/{session_id}/approve", response_model=IncidentResolutionOut)
+def approve_session_resolution(
+    session_id: int,
+    payload: ApproveSessionResolutionRequest | None = None,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IncidentResolutionOut:
+    session = _load_owned_session(db, session_id, current_user)
+    messages = list(
+        db.scalars(
+            select(ChatMessageDB)
+            .where(ChatMessageDB.session_id == session.id)
+            .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
+        ).all()
+    )
+    summary = _merge_draft(_build_session_draft(session, messages), payload)
+    issue_key = str(summary.get("issue_key") or "UNKNOWN")
+
+    incident = db.scalar(
+        select(IncidentResolution).where(
+            IncidentResolution.tenant_id == session.tenant_id,
+            IncidentResolution.session_id == session.id,
+        )
+    )
+    if incident is None:
+        incident = IncidentResolution(
+            tenant_id=session.tenant_id,
+            project_id=session.project_id,
+            automation_run_id=None,
+            connector_instance_id=None,
+            session_id=session.id,
+            external_issue_key=issue_key,
+            approved_by_user_id=current_user["id"],
+        )
+        db.add(incident)
+    else:
+        incident.project_id = session.project_id
+        incident.external_issue_key = issue_key
+        incident.approved_by_user_id = current_user["id"]
+    incident.summary = summary
+    session.is_resolved = True
+    db.commit()
+    db.refresh(incident)
+
+    _persist_resolved_incident(
+        incident=incident,
+        tenant_id=session.tenant_id or 0,
+        project_id=session.project_id or 0,
+        summary=summary,
+        source_url=f"/api/sessions/{session.id}",
+    )
+    session.in_memory = True
+    db.commit()
+    db.refresh(session)
+    db.refresh(incident)
+
+    return IncidentResolutionOut(
+        id=incident.id,
+        automation_run_id=None,
+        session_id=session.id,
+        tenant_id=session.tenant_id or 0,
+        project_id=session.project_id,
+        external_issue_key=issue_key,
+        source_name=f"resolved_incident_{incident.id}",
+        in_memory=True,
         created_at=incident.created_at,
     )

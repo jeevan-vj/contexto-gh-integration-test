@@ -1,42 +1,64 @@
+name: contexto-dev
+
 services:
   qdrant:
-    image: qdrant/qdrant:latest
+    image: contexto-local/qdrant:1.17.0
+    pull_policy: never
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6334:6333"
     volumes:
       - qdrant_data:/qdrant/storage
 
   redis:
-    image: redis:7-alpine
+    image: contexto-local/redis:7
+    pull_policy: never
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_data:/data
 
   postgres:
-    image: postgres:16-alpine
+    image: contexto-local/postgres:16.11
+    pull_policy: never
     environment:
       POSTGRES_USER: contexto
       POSTGRES_PASSWORD: contexto
       POSTGRES_DB: contexto
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   neo4j:
-    image: neo4j:5.26.0-community
+    image: contexto-local/neo4j:5.26
+    pull_policy: never
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7475:7474"
+      - "127.0.0.1:7688:7687"
     environment:
       NEO4J_AUTH: neo4j/contexto
       NEO4J_server_memory_heap_max__size: 512m
     volumes:
       - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
 
 volumes:
   qdrant_data:
+    name: contexto_dev_qdrant_data
   postgres_data:
+    name: contexto_dev_postgres_data
   redis_data:
+    name: contexto_dev_redis_data
   neo4j_data:
+    name: contexto_dev_neo4j_data

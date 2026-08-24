@@ -160,13 +160,15 @@ Contexto/
 
 ## Development Commands
 
+Daily production on this Mac owns **:3000 / :8000** and the `contexto_*_data` volumes. The git checkout uses isolated **:3100 / :8100** and `contexto_dev_*` volumes. See [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
+
 ### Backend
 ```bash
 cd backend
 source .venv/bin/activate
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8100
 
-# One-command local backend bootstrap/start
+# One-command local backend bootstrap/start (isolated infra)
 cd ..
 bash backend/scripts/start_backend_local.sh --with-infra --install
 # or auth-disabled quick local mode
@@ -183,26 +185,31 @@ pytest --cov=app --cov-report=html
 ```bash
 cd frontend
 npm install
-npm run dev  # Port 3000
+npm run dev  # Port 3100; API http://127.0.0.1:8100
 ```
 
-### Infrastructure
+### Isolated development infrastructure
 ```bash
-docker-compose up -d  # Starts Qdrant + PostgreSQL
+./start-dev.sh   # frontend :3100, API :8100, compose project contexto-dev
+docker compose -f docker-compose.dev.yml up -d postgres qdrant redis neo4j
 ```
 
-### Local production on this Mac
+### Local production on this Mac (daily instance)
+
+Operator guide (layout, promote-when-stable, rollback vs restore): [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
+
 ```bash
-./scripts/deploy-prod.sh   # Build, back up, publish, restart, verify
-./scripts/verify-prod.sh   # Health + persistence restart check
-./scripts/backup-prod.sh   # PostgreSQL + Qdrant + uploads
+# Day-to-day usage
+open http://127.0.0.1:3000
+
+# After a feature is stable on :3100
+./scripts/deploy-prod.sh   # working tree → ~/.contexto/prod/current (backs up first)
+./scripts/verify-prod.sh   # health + persistence restart check
+./scripts/rollback-prod.sh <release-name>   # app only; does not undo Alembic
+./scripts/backup-prod.sh
 ```
 
-The durable instance is available at `http://127.0.0.1:3000`. Application releases live under
-`~/.contexto/prod/releases`; project data remains in external Docker volumes and
-`~/.contexto/prod/uploads`. Neo4j data (when enabled) lives in `contexto_neo4j_data`
-and is rebuilt after restore via `backend/scripts/rebuild_context_graph.py`.
-See [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md).
+Daily instance: `launchd` + `docker-compose.infra-prod.yml`. Data: `contexto_*_data` and `~/.contexto/prod/uploads`. Do not publish a dirty tree that still has unrelated WIP.
 
 ### CLI (v0.1)
 ```bash
@@ -278,6 +285,12 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 - `GET /api/briefings/identities?tenant_id=` / `PUT /api/briefings/identities` - External identity bindings (jira/github/slack)
 - Celery Beat `dispatch_due_briefings` every 60s; UI at `/dashboard/briefings`
 - Spec: [`docs/SCHEDULED_BRIEFINGS_SPEC.md`](docs/SCHEDULED_BRIEFINGS_SPEC.md)
+
+### Incident memory
+- `POST /api/incident-memory/automation-runs/{run_id}/approve` - Persist an approved automation resolution (`resolved_incident`) and enqueue graph projection
+- `POST /api/incident-memory/sessions/{id}/draft` - Scoped sessions only; returns editable problem/symptoms/environment/root_causes/fix_steps/verification/issue_key/citations. Does not write Qdrant. 422 for generic chat.
+- `POST /api/incident-memory/sessions/{id}/approve` - Persist one `IncidentResolution`, upsert `resolved_incident`, enqueue projection. Idempotent on `session_id`. Sets **In Memory**.
+- `PATCH /api/sessions/{id}` `{is_resolved:true}` only marks the session resolved. It no longer auto-indexes `resolved_chat`.
 
 ### MCP (stdio; Cursor / external tools)
 
@@ -447,10 +460,12 @@ SHAREPOINT_CLIENT_SECRET=
 # M365_TEAMS_NOTIFICATIONS_ENABLED=false
 
 # Incident context graph (rebuildable Neo4j projection; independent of RAG_KG_ENABLED)
+# Isolated checkout: start-dev.sh sets NEO4J_URI=bolt://127.0.0.1:7688
 # RAG_CONTEXT_GRAPH_ENABLED=false
 # NEO4J_URI=bolt://localhost:7687
 # NEO4J_USERNAME=neo4j
 # NEO4J_PASSWORD=contexto
+# NEO4J_DATABASE=neo4j
 
 # Frontend
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000

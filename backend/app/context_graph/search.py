@@ -7,7 +7,7 @@ from time import perf_counter
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.context_graph.models import extract_issue_keys
+from app.context_graph.models import extract_github_refs, extract_issue_keys
 from app.context_graph.store import get_context_graph_store
 from app.logging import get_logger
 from app.vectordb.client import get_qdrant_client
@@ -42,7 +42,15 @@ def search_incident_context(
         return [], metrics
 
     started = perf_counter()
-    issue_keys = list(dict.fromkeys([*(seed_issue_keys or []), *extract_issue_keys(query)]))
+    issue_keys = list(
+        dict.fromkeys(
+            [
+                *(seed_issue_keys or []),
+                *extract_issue_keys(query),
+                *extract_github_refs(query),
+            ]
+        )
+    )
     chunk_ids = [str(item) for item in (seed_chunk_ids or []) if item]
     if not issue_keys and not chunk_ids:
         metrics["latency_ms"] = int((perf_counter() - started) * 1000)

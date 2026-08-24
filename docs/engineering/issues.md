@@ -851,6 +851,7 @@ The `kg_*` tables were built as an optional extractive overlay, not a rebuildabl
 
 - Keep `RAG_KG_ENABLED` unchanged.
 - Add `RAG_CONTEXT_GRAPH_ENABLED` + Neo4j Community projection for `jira_issue` and approved `resolved_incident` only.
+- Follow-on (2026-08-16): also project `github_issue` / `github_pr` / issue-keyed documents; attach `source_code` evidence; close facts on delete; chat draft/approve writes `IncidentResolution`. Live Neo4j image pull remains Zscaler-blocked.
 - Citations remain Qdrant chunk IDs; graph unavailability degrades to vector retrieval.
 
 ### Verification
@@ -871,3 +872,94 @@ The `kg_*` tables were built as an optional extractive overlay, not a rebuildabl
 ### Date
 
 2026-08-16
+
+---
+
+## Issue
+
+Development compose shared production ports and volumes
+
+### Symptoms
+
+- Daily `launchd` instance already bound `127.0.0.1:3000` / `:8000`.
+- `docker-compose.dev.yml` published `:5432`, `:6333`, `:6379` and used project-default volume names that resolve to `contexto_postgres_data` / `contexto_qdrant_data`.
+- `./scripts/deploy-prod.sh` stopped `docker-compose.dev.yml` on every publish.
+- Checkout `.env` with `DATABASE_URL=...5432` would migrate or ingest against production data.
+
+### Root Cause
+
+The first local-prod adoption reused the existing development volumes. Isolation was never added afterward, so “start local” and “daily instance” were the same runtime.
+
+### Solution
+
+- Compose project `contexto-dev` with explicit `contexto_dev_*` volumes and ports `5433` / `6334` / `6380` / `7688`.
+- App ports `8100` / `3100`. `scripts/dev-common.sh` overrides infra URLs after sourcing `.env`.
+- Remove `docker-compose.dev.yml down` from `deploy-prod.sh`.
+- Keep the application tier on `launchd`; Zscaler still blocks Docker Hub app-base-image pulls.
+
+### Verification
+
+- `pytest backend/tests/test_production_deployment_contract.py -v`
+- Daily instance health on `:8000` / `:3000` after isolated compose start.
+
+### Prevention
+
+- Do not bind development compose to `:5432` / `:6333` / `:3000` / `:8000`.
+- Do not `docker compose down -v` against `contexto_*_data`.
+
+### Related Files
+
+- `docker-compose.dev.yml`
+- `scripts/dev-common.sh`
+- `docs/LOCAL_PRODUCTION_DEPLOYMENT.md`
+
+### Date
+
+2026-08-25
+
+---
+
+## Issue
+
+Neo4j was declared in Compose but never started
+
+### Symptoms
+
+- Isolated `start_dev_infra` brought up Postgres/Qdrant/Redis only.
+- No `contexto-local/neo4j:5.26` image, no `contexto_neo4j_data` volume, Bolt `:7687` / `:7688` closed.
+- Checkout `.env` used `CONTEXT_GRAPH_STORE=memory` while `RAG_CONTEXT_GRAPH_ENABLED=true`.
+- First prod container start crash-looped: `Unrecognized setting. No declared setting with name: DATABASE`.
+
+### Root Cause
+
+Start/deploy scripts never tagged or started Neo4j because the image had not been cached. The Neo4j Docker entrypoint maps every `NEO4J_*` env var onto `neo4j.conf`. Mounting the app env file injected `NEO4J_DATABASE` / `NEO4J_URI`.
+
+### Solution
+
+- Pin `contexto-local/neo4j:5.26` from `neo4j:5.26.0-community` or `public.ecr.aws/docker/library/neo4j:5.26.0-community` (ECR works when Docker Hub blobs are denied).
+- `start_dev_infra` starts neo4j on `:7688` and waits for HTTP 7474 inside the container.
+- Daily infra Bolt `:7687` on `contexto_neo4j_data`; `RAG_CONTEXT_GRAPH_ENABLED=false`.
+- Neo4j Compose service must not use the app `env_file`; pass only `NEO4J_AUTH` and heap size.
+
+### Verification
+
+- `pytest backend/tests/test_production_deployment_contract.py -v` → 13 passed
+- `NEO4J_URI=bolt://127.0.0.1:7688 pytest backend/tests/test_neo4j_integration.py -m neo4j -v` → 1 passed
+- Isolated `contexto-dev-neo4j-1` healthy on `:7688` / `:7475`
+- Daily `contexto-infra-prod-neo4j-1` healthy on `:7687`; `GET /health` still `{"status":"ok"}`
+
+### Prevention
+
+- Do not pass Contexto app env keys into the Neo4j container.
+- Keep production graph flag off until eval; isolated checkout may enable it against `:7688`.
+
+### Related Files
+
+- `docker-compose.dev.yml`
+- `docker-compose.infra-prod.yml`
+- `scripts/dev-common.sh`
+- `scripts/prod-common.sh`
+
+### Date
+
+2026-08-25

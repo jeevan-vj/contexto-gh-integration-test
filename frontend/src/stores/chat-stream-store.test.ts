@@ -28,6 +28,9 @@ describe("createChatStreamStore", () => {
       confidence: 0.92,
       agent_mode: "triage",
       agent_steps: [{ step: "verify", detail: "Evidence supported" }],
+      context_graph_used: true,
+      context_graph_result_count: 2,
+      context_graph_degraded: false,
     });
 
     expect(store.getState().chatHistory[0]?.content).toBe("Grounded answer");
@@ -35,6 +38,9 @@ describe("createChatStreamStore", () => {
       confidence: 0.92,
       agentMode: "triage",
       agentSteps: [{ step: "verify", detail: "Evidence supported" }],
+      contextGraphUsed: true,
+      contextGraphResultCount: 2,
+      contextGraphDegraded: false,
     });
   });
 });

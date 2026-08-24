@@ -3,6 +3,7 @@
 from qdrant_client.http import models as qm
 
 from app.config import get_settings
+from app.context_graph.projection import close_or_detach_context_graph_source
 from app.logging import get_logger
 from app.vectordb.client import get_qdrant_client
 
@@ -52,6 +53,16 @@ def delete_chunks_by_source(
             )
         except Exception as e:
             logger.warning("kg_delete_by_source_failed", error=str(e))
+
+    try:
+        close_or_detach_context_graph_source(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            source_name=source_name,
+            source_type=source_type,
+        )
+    except Exception as e:
+        logger.warning("context_graph_close_by_source_failed", error=str(e))
 
     logger.info(
         "chunks_deleted_by_source",

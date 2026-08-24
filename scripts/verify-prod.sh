@@ -71,12 +71,18 @@ if [[ "$(curl -fsS http://127.0.0.1:8000/health)" != '{"status":"ok"}' ]]; then
   exit 1
 fi
 
-MIGRATION="$(
+HEADS="$(
+  cd "${PROD_HOME}/current/backend"
+  .venv/bin/python -m alembic heads
+)"
+CURRENT="$(
   cd "${PROD_HOME}/current/backend"
   .venv/bin/python -m alembic current
 )"
-if [[ "${MIGRATION}" != *"0004_briefing_tables"* ]]; then
-  echo "[verify][fail] Alembic is not at 0004_briefing_tables" >&2
+HEAD_REV="$(awk '{print $1; exit}' <<<"${HEADS}")"
+CURRENT_REV="$(awk '{print $1; exit}' <<<"${CURRENT}")"
+if [[ -z "${HEAD_REV}" || "${CURRENT_REV}" != "${HEAD_REV}" ]]; then
+  echo "[verify][fail] Alembic current (${CURRENT}) is not the installed head (${HEADS})" >&2
   exit 1
 fi
 

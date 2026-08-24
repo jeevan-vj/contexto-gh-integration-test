@@ -17,12 +17,21 @@ import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useThreadStore } from "@/hooks/use-thread-store";
 import { useModelContext } from "@/hooks/use-model-context";
 import { useAgentModeContext } from "@/hooks/use-agent-mode-context";
-import { uploadChatAttachment } from "@/lib/api-client";
+import {
+  approveSessionResolution,
+  draftSessionResolution,
+  uploadChatAttachment,
+  type SessionResolutionDraft,
+} from "@/lib/api-client";
 import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
 
 const ThreadPanel = dynamic(
   () => import("./thread-panel").then((module) => ({ default: module.ThreadPanel })),
+  { ssr: false }
+);
+const ResolutionDraftModal = dynamic(
+  () => import("./resolution-draft-modal").then((module) => ({ default: module.ResolutionDraftModal })),
   { ssr: false }
 );
 
@@ -39,6 +48,8 @@ export function ChatInterface() {
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [resolving, setResolving] = useState(false);
+  const [draft, setDraft] = useState<SessionResolutionDraft | null>(null);
+  const [draftError, setDraftError] = useState("");
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
@@ -55,7 +66,7 @@ export function ChatInterface() {
   const {
     currentSession,
     createSession,
-    resolveSession,
+    refreshCurrentSession,
     hasMore,
     loadOlderMessages,
   } = useChatSessionStore();
@@ -345,8 +356,26 @@ export function ChatInterface() {
     if (!currentSession?.id || currentSession.is_resolved) return;
     if (currentSession.scope_mode === "all_authorized" || scopeMode === "all_authorized") return;
     setResolving(true);
+    setDraftError("");
     try {
-      await resolveSession(currentSession.id);
+      setDraft(await draftSessionResolution(currentSession.id));
+    } catch (err) {
+      setDraftError(err instanceof Error ? err.message : "Unable to prepare resolution draft");
+    } finally {
+      setResolving(false);
+    }
+  }
+
+  async function handleApproveDraft(next: SessionResolutionDraft) {
+    if (!currentSession?.id) return;
+    setResolving(true);
+    setDraftError("");
+    try {
+      await approveSessionResolution(currentSession.id, next);
+      setDraft(null);
+      await refreshCurrentSession();
+    } catch (err) {
+      setDraftError(err instanceof Error ? err.message : "Unable to approve resolution");
     } finally {
       setResolving(false);
     }
@@ -372,7 +401,7 @@ export function ChatInterface() {
                 title="Mark this chat as resolved and save it to memory"
               >
                 <CheckCircle2 size={14} />
-                {resolving ? "Saving..." : "Resolve & Save to Memory"}
+                {resolving ? "Preparing..." : "Resolve & Save to Memory"}
               </button>
             ) : (
               <>
@@ -508,6 +537,18 @@ export function ChatInterface() {
           <ThreadPanel />
         </div>
       )}
+      {draft ? (
+        <ResolutionDraftModal
+          draft={draft}
+          saving={resolving}
+          error={draftError}
+          onCancel={() => {
+            setDraft(null);
+            setDraftError("");
+          }}
+          onApprove={handleApproveDraft}
+        />
+      ) : null}
     </div>
   );
 }

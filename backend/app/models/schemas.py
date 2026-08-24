@@ -126,6 +126,7 @@ class ChatRequest(BaseModel):
 
 
 class Citation(BaseModel):
+    id: str | None = None
     source_name: str
     source_type: Literal[
         "document", "video", "email", "resolved_chat", "source_code",
@@ -481,14 +482,43 @@ class ApproveAutomationRunRequest(BaseModel):
     comment: str | None = None
 
 
+class SessionResolutionDraftOut(BaseModel):
+    session_id: int
+    tenant_id: int
+    project_id: int | None = None
+    problem: str = ""
+    symptoms: list[Any] = Field(default_factory=list)
+    environment: str = ""
+    root_causes: list[Any] = Field(default_factory=list)
+    fix_steps: list[Any] = Field(default_factory=list)
+    verification: dict[str, Any] | None = None
+    issue_key: str = "UNKNOWN"
+    evidence_chunk_ids: list[str] = Field(default_factory=list)
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ApproveSessionResolutionRequest(BaseModel):
+    problem: str | None = None
+    symptoms: list[Any] | None = None
+    environment: str | None = None
+    root_causes: list[Any] | None = None
+    fix_steps: list[Any] | None = None
+    verification: dict[str, Any] | None = None
+    issue_key: str | None = None
+    evidence_chunk_ids: list[str] | None = None
+    citations: list[dict[str, Any]] | None = None
+
+
 class IncidentResolutionOut(BaseModel):
     id: int
-    automation_run_id: int
+    automation_run_id: int | None = None
+    session_id: int | None = None
     tenant_id: int
     project_id: int | None = None
     external_issue_key: str
     wrote_jira_comment: bool = False
     source_name: str
+    in_memory: bool = True
     created_at: datetime
 
 

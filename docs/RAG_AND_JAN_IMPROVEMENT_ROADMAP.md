@@ -119,6 +119,10 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | R7 | **Source diversity caps** | P1 | ✅ `done` | | `apply_diversity_caps` in [`ranking.py`](../backend/app/agents/ranking.py); end of `rerank_node`; staging/production on |
 | R8 | **Source-type recency decay** | P1 | ✅ `done` | | `apply_recency_decay` after incident boost in `retrieval_node`; half-lives JSON override |
 | CG-1 | **Neo4j incident context graph** | P1 | ✅ `done` | | Rebuildable Neo4j projection of `jira_issue` + approved `resolved_incident`; tenant-safe temporal traversal; vector+graph RRF; citations stay Qdrant-only. Spec: [`INCIDENT_CONTEXT_GRAPH_SPEC.md`](./INCIDENT_CONTEXT_GRAPH_SPEC.md), ADR-0004 |
+| CG-2 | **GitHub + issue-keyed documents** | P1 | ✅ `done` | | Project `github_issue` / `github_pr` and documents whose `issue_key` or `source_name` matches an issue key |
+| CG-3 | **Code/config evidence** | P1 | ✅ `done` | | Attach `source_code` citation/evidence chunks onto resolution and PR nodes without LLM extraction |
+| CG-4 | **Graph metrics in chat** | P1 | ✅ `done` | | Expose `context_graph_*` on SSE `done` + `agent_trace`; non-citation UI badge |
+| CG-5 | **Delete / reconcile** | P1 | ✅ `done` | | Close temporal graph facts on `delete_chunks_by_source`; fail-soft if Neo4j is down |
 
 ---
 
@@ -338,6 +342,8 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-14 | FP\* chat performance initiative opened (extends B9) | Isolated stream store, incremental markdown, cursor pagination, optimistic done IDs, bootstrap cache, production Next build, deterministic perf budgets |
 | 2026-08-14 | FP1–FP7 shipped | Save-before-done SSE metadata; session message cursor API + index; windowed transcript (TanStack Virtual blocked by npm 403 — used content-visibility + soft window); dashboard gzip 174.2 KB |
 | 2026-08-16 | CG-1: Neo4j as rebuildable incident projection | Postgres canonical; Qdrant evidence index; Neo4j Community for typed temporal incident paths only. Keep `RAG_KG_ENABLED` separate. |
+| 2026-08-16 | MEM-1/2 + CG-2..5 | Chat draft/approve feeds `IncidentResolution`; GitHub/docs/code project into the graph; SSE metrics + temporal close-on-delete. Live Neo4j still blocked by Zscaler. |
+| 2026-08-25 | Neo4j Community actually starts in isolated + daily infra | `start_dev_infra` pins/starts `:7688`; prod Bolt `:7687` with graph flag off. Image cached via `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Neo4j service must not ingest the app env file. |
 
 ---
 
@@ -477,8 +483,8 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 
 | ID | Item | Priority | Status | Notes |
 |----|------|----------|--------|-------|
-| MEM-1 | **Reviewed structured resolution capture** | P1 | `backlog` | Generate an editable draft containing problem/symptoms, environment, root cause, resolution steps, verification, issue references, and supporting citations. Require explicit approval before publishing to memory. |
-| MEM-2 | **Canonical resolution lifecycle + vector projection** | P1 | `backlog` | Store the approved record in PostgreSQL; index a deterministic `resolved_incident`/`resolved_chat` projection in Qdrant; support update, supersede, archive, re-index, and idempotent retry. |
+| MEM-1 | **Reviewed structured resolution capture** | P1 | ✅ `done` | Draft modal + `POST /api/incident-memory/sessions/{id}/draft`. Nothing indexed until approve. |
+| MEM-2 | **Canonical resolution lifecycle + vector projection** | P1 | ✅ `done` | Approve writes one `IncidentResolution` + `resolved_incident`; idempotent on `session_id`; PATCH resolve no longer auto-indexes. |
 | MEM-3 | **Destination selection and optional SoR write-back** | P2 | `backlog` | Scoped chats default to their tenant/project. Generic chats require an authorized destination tenant/project before capture. Optionally publish the approved summary to Jira/ADO/Confluence/SharePoint, then retain its external identity and source link. |
 
 ### Acceptance criteria (when picked up)

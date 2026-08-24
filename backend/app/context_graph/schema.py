@@ -40,6 +40,7 @@ SET_LABEL_STATEMENTS = {
     "EvidenceChunk": "MATCH (n:ContextNode {node_id: $node_id}) SET n:EvidenceChunk",
     "AutomationRun": "MATCH (n:ContextNode {node_id: $node_id}) SET n:AutomationRun",
     "Fact": "MATCH (n:ContextNode {node_id: $node_id}) SET n:Fact",
+    "PullRequest": "MATCH (n:ContextNode {node_id: $node_id}) SET n:PullRequest",
 }
 
 MERGE_EDGE = """
@@ -56,6 +57,21 @@ WHERE fact.fact_type = $fact_type
   AND fact.valid_to IS NULL
 SET fact.valid_to = $closed_at
 RETURN count(fact) AS closed
+"""
+
+CLOSE_SOURCE_FACTS = """
+MATCH (n:ContextNode)
+WHERE n.tenant_id = $tenant_id
+  AND n.project_id = $project_id
+  AND n.source_name = $source_name
+  AND ($source_type IS NULL OR n.source_type = $source_type)
+  AND n.valid_to IS NULL
+SET n.valid_to = $closed_at
+WITH n
+OPTIONAL MATCH (n)-[r]-()
+WHERE r.valid_to IS NULL
+SET r.valid_to = $closed_at
+RETURN count(DISTINCT n) AS closed
 """
 
 GET_NODE = """

@@ -2,6 +2,7 @@ from app.agents.modes import get_mode_capabilities
 from app.agents.ranking import apply_recency_decay, parse_half_lives_json
 from app.agents.state import AgentState
 from app.config import get_settings
+from app.context_graph.models import seed_issue_keys_from_chunks
 from app.context_graph.search import search_incident_context
 from app.llm import get_embeddings
 from app.llm.factory import get_chat_llm_for_request
@@ -325,6 +326,7 @@ def retrieval_node(state: AgentState) -> AgentState:
     if getattr(settings, "rag_context_graph_enabled", False) is True and tenant_ids:
         try:
             seed_chunk_ids = [str(chunk.get("id")) for chunk in primary_chunks if chunk.get("id")]
+            seed_issue_keys = seed_issue_keys_from_chunks(primary_chunks)
             graph_lists: list[list[dict]] = []
             scoped_project = None if is_multi else project_id
             for tid in tenant_ids:
@@ -333,6 +335,7 @@ def retrieval_node(state: AgentState) -> AgentState:
                     tenant_id=tid,
                     project_id=scoped_project,
                     seed_chunk_ids=seed_chunk_ids,
+                    seed_issue_keys=seed_issue_keys,
                     limit=retrieval_limit,
                     settings=settings,
                 )

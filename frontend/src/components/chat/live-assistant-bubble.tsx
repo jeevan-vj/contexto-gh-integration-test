@@ -39,6 +39,9 @@ export function LiveAssistantBubble({
   const verification = store((state) => state.verification);
   const agentMode = store((state) => state.agentMode);
   const modeSummary = store((state) => state.modeSummary);
+  const contextGraphUsed = store((state) => state.contextGraphUsed);
+  const contextGraphResultCount = store((state) => state.contextGraphResultCount);
+  const contextGraphDegraded = store((state) => state.contextGraphDegraded);
   const firstPaintMarked = useRef(false);
 
   useEffect(() => {
@@ -79,6 +82,15 @@ export function LiveAssistantBubble({
           <AgentTrace steps={agentSteps} verification={verification} />
         )}
         <ModeResultPanel mode={agentMode} summary={modeSummary} />
+        {(contextGraphUsed || contextGraphDegraded) && (
+          <div className="flex items-center gap-2 text-[11px] text-sidebar-text-muted">
+            <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-medium text-cyan-300">
+              {contextGraphDegraded
+                ? "Context graph unavailable"
+                : `Context graph · ${contextGraphResultCount} linked`}
+            </span>
+          </div>
+        )}
         {citations.length > 0 && (
           <div className="mt-4">
             <div className="mb-2 flex items-center gap-3 text-xs font-semibold uppercase text-sidebar-text-muted">

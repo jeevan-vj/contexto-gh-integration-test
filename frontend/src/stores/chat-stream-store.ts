@@ -41,6 +41,9 @@ export type ChatStreamState = {
   modeSummary: Record<string, unknown> | null;
   agentSteps: AgentStep[];
   verification: Verification | null;
+  contextGraphUsed: boolean;
+  contextGraphResultCount: number;
+  contextGraphDegraded: boolean;
 };
 
 type ChatStreamActions = {
@@ -72,6 +75,9 @@ const initialStreamFields: ChatStreamState = {
   modeSummary: null,
   agentSteps: [],
   verification: null,
+  contextGraphUsed: false,
+  contextGraphResultCount: 0,
+  contextGraphDegraded: false,
 };
 
 function normalizeHistory(messages: ChatMessage[] | ChatMessageWithThread[]): ChatMessage[] {
@@ -113,6 +119,9 @@ export function createChatStreamStore(_scope: StreamScope = "main") {
         modeSummary: payload.mode_summary ?? state.modeSummary,
         agentSteps: payload.agent_steps ?? state.agentSteps,
         verification: payload.verification ?? state.verification,
+        contextGraphUsed: payload.context_graph_used ?? state.contextGraphUsed,
+        contextGraphResultCount: payload.context_graph_result_count ?? state.contextGraphResultCount,
+        contextGraphDegraded: payload.context_graph_degraded ?? state.contextGraphDegraded,
         statusMessage: "",
       })),
     resetStreamFields: () =>
@@ -127,6 +136,9 @@ export function createChatStreamStore(_scope: StreamScope = "main") {
         modeSummary: null,
         agentSteps: [],
         verification: null,
+        contextGraphUsed: false,
+        contextGraphResultCount: 0,
+        contextGraphDegraded: false,
       }),
   }));
 }

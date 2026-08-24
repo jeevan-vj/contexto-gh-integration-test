@@ -14,6 +14,7 @@ from app.context_graph.models import ALLOWED_REL_TYPES, GraphEdge, GraphHit, Gra
 from app.context_graph.schema import (
     CLEAR_CONTEXTO,
     CLOSE_OPEN_FACTS,
+    CLOSE_SOURCE_FACTS,
     COUNT_NODES,
     GET_NODE,
     HEALTH_QUERY,
@@ -68,6 +69,15 @@ class ContextGraphStore(Protocol):
     def merge_node(self, node: GraphNode) -> None: ...
     def merge_edge(self, edge: GraphEdge) -> None: ...
     def close_open_facts(self, *, parent_id: str, fact_type: str, closed_at: datetime) -> int: ...
+    def close_source_facts(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int,
+        source_name: str,
+        source_type: str | None = None,
+        closed_at: datetime | None = None,
+    ) -> int: ...
     def get_node(self, node_id: str) -> GraphNode | None: ...
     def count_nodes(self, *, label: str | None = None, tenant_id: int | None = None) -> int: ...
     def traverse_evidence(
@@ -101,6 +111,17 @@ class NullContextGraphStore:
         return None
 
     def close_open_facts(self, *, parent_id: str, fact_type: str, closed_at: datetime) -> int:
+        return 0
+
+    def close_source_facts(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int,
+        source_name: str,
+        source_type: str | None = None,
+        closed_at: datetime | None = None,
+    ) -> int:
         return 0
 
     def get_node(self, node_id: str) -> GraphNode | None:
@@ -196,6 +217,41 @@ class InMemoryContextGraphStore:
                 continue
             node.properties["valid_to"] = closed_iso
             closed += 1
+        return closed
+
+    def close_source_facts(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int,
+        source_name: str,
+        source_type: str | None = None,
+        closed_at: datetime | None = None,
+    ) -> int:
+        closed_iso = _iso(closed_at or _now())
+        closed = 0
+        matched_ids: set[str] = set()
+        for node in self.nodes.values():
+            props = node.properties
+            if int(props.get("tenant_id", -1)) != tenant_id:
+                continue
+            if int(props.get("project_id", -1)) != project_id:
+                continue
+            if props.get("source_name") != source_name:
+                continue
+            if source_type and props.get("source_type") != source_type:
+                continue
+            matched_ids.add(node.node_id)
+            if props.get("valid_to") is None:
+                props["valid_to"] = closed_iso
+                closed += 1
+        for edge in self.edges:
+            if edge.source_id not in matched_ids and edge.target_id not in matched_ids:
+                continue
+            if int(edge.properties.get("tenant_id", tenant_id)) != tenant_id:
+                continue
+            if edge.properties.get("valid_to") is None:
+                edge.properties["valid_to"] = closed_iso
         return closed
 
     def get_node(self, node_id: str) -> GraphNode | None:
@@ -367,6 +423,25 @@ class Neo4jContextGraphStore:
             parent_id=parent_id,
             fact_type=fact_type,
             closed_at=_iso(closed_at),
+        )
+        return int(rows[0]["closed"]) if rows else 0
+
+    def close_source_facts(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int,
+        source_name: str,
+        source_type: str | None = None,
+        closed_at: datetime | None = None,
+    ) -> int:
+        rows = self._run(
+            CLOSE_SOURCE_FACTS,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            source_name=source_name,
+            source_type=source_type,
+            closed_at=_iso(closed_at or _now()),
         )
         return int(rows[0]["closed"]) if rows else 0
 

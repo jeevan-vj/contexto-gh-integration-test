@@ -193,6 +193,45 @@ export async function resolveSession(sessionId: number): Promise<ChatSession> {
   return updateChatSession(sessionId, { is_resolved: true });
 }
 
+export type SessionResolutionDraft = {
+  session_id: number;
+  tenant_id: number;
+  project_id: number | null;
+  problem: string;
+  symptoms: unknown[];
+  environment: string;
+  root_causes: unknown[];
+  fix_steps: unknown[];
+  verification: Record<string, unknown> | null;
+  issue_key: string;
+  evidence_chunk_ids: string[];
+  citations: Array<Record<string, unknown>>;
+};
+
+export type SessionResolutionApproval = {
+  id: number;
+  session_id: number | null;
+  source_name: string;
+  in_memory: boolean;
+  external_issue_key: string;
+};
+
+export async function draftSessionResolution(sessionId: number): Promise<SessionResolutionDraft> {
+  return apiFetch<SessionResolutionDraft>(`/api/incident-memory/sessions/${sessionId}/draft`, {
+    method: "POST",
+  });
+}
+
+export async function approveSessionResolution(
+  sessionId: number,
+  draft: Partial<SessionResolutionDraft>
+): Promise<SessionResolutionApproval> {
+  return apiFetch<SessionResolutionApproval>(`/api/incident-memory/sessions/${sessionId}/approve`, {
+    method: "POST",
+    body: JSON.stringify(draft),
+  });
+}
+
 export async function deleteChatSession(sessionId: number): Promise<void> {
   return apiFetchNoContent(`/api/sessions/${sessionId}`, {
     method: "DELETE",

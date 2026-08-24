@@ -1,111 +1,97 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# Contexto Development Startup Script
-# Runs all services needed for local development
+# Isolated development stack. Daily production stays on :3000 / :8000.
 
-set -e
+set -euo pipefail
 
-echo "🚀 Starting Contexto Development Environment..."
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/dev-common.sh
+source "${ROOT_DIR}/scripts/dev-common.sh"
 
-# Start infrastructure (Postgres + Qdrant)
-echo "📦 Starting infrastructure services..."
-docker-compose -f docker-compose.dev.yml up -d
+echo "Starting isolated Contexto development environment..."
+echo "  Daily instance remains at http://127.0.0.1:3000"
+echo "  This checkout uses http://127.0.0.1:${DEV_UI_PORT} -> API :${DEV_API_PORT}"
+echo "  Isolated Neo4j Bolt :${DEV_NEO4J_BOLT_PORT} (browser :${DEV_NEO4J_HTTP_PORT})"
 
-# Wait for services to be ready
-echo "⏳ Waiting for services to be ready..."
-sleep 3
+if [[ -f "${ROOT_DIR}/.env" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${ROOT_DIR}/.env"
+  set +a
+fi
+if [[ -f "${ROOT_DIR}/backend/.env" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${ROOT_DIR}/backend/.env"
+  set +a
+fi
+apply_dev_runtime_overrides
 
-# Check if Qdrant is ready
-until curl -s http://localhost:6333/healthz > /dev/null 2>&1; do
-    echo "   Waiting for Qdrant..."
-    sleep 1
-done
-echo "✅ Qdrant is ready"
+start_dev_infra
 
-# Check if Postgres is ready
-until docker-compose -f docker-compose.dev.yml exec -T postgres pg_isready -U contexto > /dev/null 2>&1; do
-    echo "   Waiting for Postgres..."
-    sleep 1
-done
-echo "✅ Postgres is ready"
-
-# Check if Redis is ready
-until docker-compose -f docker-compose.dev.yml exec -T redis redis-cli ping 2>/dev/null | grep -q PONG; do
-    echo "   Waiting for Redis..."
-    sleep 1
-done
-echo "✅ Redis is ready"
-
-# Start backend in background
-echo "🐍 Starting Backend (FastAPI)..."
-cd backend
-if [ ! -d ".venv" ]; then
-    echo "   Creating virtual environment..."
-    python3 -m venv .venv
-    source .venv/bin/activate
-    pip install -e ".[dev]"
+cd "${ROOT_DIR}/backend"
+if [[ ! -d ".venv" ]]; then
+  echo "Creating backend virtual environment..."
+  python3 -m venv .venv
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
+  python -m pip install -e ".[dev]"
 else
-    source .venv/bin/activate
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
 fi
 
-# Run migrations if alembic is configured
-if [ -f "alembic.ini" ]; then
-    echo "📊 Running database migrations..."
-    alembic upgrade head 2>/dev/null || echo "   (migrations skipped)"
+if [[ -f "alembic.ini" ]]; then
+  echo "Creating schema and running migrations against isolated Postgres..."
+  python -c "from app.models.db import init_db; init_db()"
+  alembic upgrade head
 fi
 
-uvicorn app.main:app --reload --port 8000 &
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8100 &
 BACKEND_PID=$!
 
-# Start Celery worker and beat (connector sync)
-# Skip if USE_CELERY=false in project root or backend .env
 if ! (grep -qE "^USE_CELERY=false" ../.env 2>/dev/null || grep -qE "^USE_CELERY=false" .env 2>/dev/null); then
-    echo "🥬 Starting Celery worker..."
-    celery -A app.celery_app worker -l info &
-    CELERY_WORKER_PID=$!
-    echo "⏰ Starting Celery beat..."
-    celery -A app.celery_app beat -l info &
-    CELERY_BEAT_PID=$!
+  echo "Starting Celery worker..."
+  celery -A app.celery_app worker -l info &
+  CELERY_WORKER_PID=$!
+  echo "Starting Celery beat..."
+  celery -A app.celery_app beat -l info &
+  CELERY_BEAT_PID=$!
 else
-    CELERY_WORKER_PID=""
-    CELERY_BEAT_PID=""
+  CELERY_WORKER_PID=""
+  CELERY_BEAT_PID=""
 fi
-cd ..
+cd "${ROOT_DIR}"
 
-# Start frontend in background
-echo "⚛️  Starting Frontend (Next.js)..."
-cd frontend
-if [ ! -d "node_modules" ]; then
-    echo "   Installing dependencies..."
-    npm install
+cd "${ROOT_DIR}/frontend"
+if [[ ! -d "node_modules" ]]; then
+  echo "Installing frontend dependencies..."
+  npm install
 fi
-npm run dev &
+NEXT_PUBLIC_API_BASE_URL="http://127.0.0.1:8100" npm run dev -- --port 3100 &
 FRONTEND_PID=$!
-cd ..
+cd "${ROOT_DIR}"
 
 echo ""
-echo "✨ Contexto is running!"
-echo "   Frontend: http://localhost:3000"
-echo "   Backend:  http://localhost:8000"
-echo "   API Docs: http://localhost:8000/docs"
-[ -n "$CELERY_WORKER_PID" ] && echo "   Celery:   worker + beat (connector sync)"
+echo "Isolated development is running."
+echo "  Frontend: http://127.0.0.1:3100"
+echo "  Backend:  http://127.0.0.1:8100"
+echo "  API Docs: http://127.0.0.1:8100/docs"
+echo "  Daily prod: http://127.0.0.1:3000"
 echo ""
-echo "Press Ctrl+C to stop all services"
+echo "Publish this checkout to the daily instance with: ./scripts/deploy-prod.sh"
+echo "Press Ctrl+C to stop the checkout processes (dev Docker volumes stay)."
 
-# Trap Ctrl+C to cleanup
 cleanup() {
-    echo ""
-    echo "🛑 Stopping services..."
-    kill $BACKEND_PID 2>/dev/null || true
-    kill $FRONTEND_PID 2>/dev/null || true
-    [ -n "$CELERY_WORKER_PID" ] && kill $CELERY_WORKER_PID 2>/dev/null || true
-    [ -n "$CELERY_BEAT_PID" ] && kill $CELERY_BEAT_PID 2>/dev/null || true
-    docker-compose -f docker-compose.dev.yml down
-    echo "👋 Goodbye!"
-    exit 0
+  echo ""
+  echo "Stopping checkout processes..."
+  kill "${BACKEND_PID}" 2>/dev/null || true
+  kill "${FRONTEND_PID}" 2>/dev/null || true
+  [[ -n "${CELERY_WORKER_PID}" ]] && kill "${CELERY_WORKER_PID}" 2>/dev/null || true
+  [[ -n "${CELERY_BEAT_PID}" ]] && kill "${CELERY_BEAT_PID}" 2>/dev/null || true
+  echo "Dev infrastructure left running. Stop it with: docker compose -f docker-compose.dev.yml down"
+  exit 0
 }
 
 trap cleanup SIGINT SIGTERM
-
-# Wait for processes
 wait

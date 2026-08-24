@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 
 HOST="127.0.0.1"
-PORT="8000"
+PORT="8100"
 WITH_INFRA="false"
 INSTALL_DEPS="false"
 AUTH_DISABLED_VALUE=""
@@ -17,11 +17,11 @@ usage() {
 Usage: bash backend/scripts/start_backend_local.sh [options]
 
 Options:
-  --with-infra         Start docker-compose.dev.yml services first (postgres, qdrant, redis)
+  --with-infra         Start isolated docker-compose.dev.yml (postgres/qdrant/redis/neo4j on 5433/6334/6380/7688)
   --install            Create backend/.venv (if missing) and install backend deps
   --auth-disabled      Run backend with AUTH_DISABLED=true
   --host <host>        Uvicorn host (default: 127.0.0.1)
-  --port <port>        Uvicorn port (default: 8000)
+  --port <port>        Uvicorn port (default: 8100; 8000 is the daily prod instance)
   --print-only         Print resolved runtime config and exit
   -h, --help           Show this help
 
@@ -83,9 +83,11 @@ if [[ -f "$BACKEND_DIR/.env" ]]; then
   set +a
 fi
 
+# shellcheck source=../../scripts/dev-common.sh
+source "$ROOT_DIR/scripts/dev-common.sh"
+apply_dev_runtime_overrides
+
 export APP_ENV="${APP_ENV:-local}"
-export DATABASE_URL="${DATABASE_URL:-postgresql+psycopg://contexto:contexto@localhost:5432/contexto}"
-export QDRANT_URL="${QDRANT_URL:-http://localhost:6333}"
 export JWT_SECRET_KEY="${JWT_SECRET_KEY:-dev_secret_key_change_me}"
 export CONNECTOR_ENCRYPTION_KEY="${CONNECTOR_ENCRYPTION_KEY:-aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKvjU3kg=}"
 export OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
@@ -101,6 +103,7 @@ Resolved backend runtime:
   AUTH_DISABLED=${AUTH_DISABLED:-false}
   DATABASE_URL=$DATABASE_URL
   QDRANT_URL=$QDRANT_URL
+  NEO4J_URI=$NEO4J_URI
   OLLAMA_BASE_URL=$OLLAMA_BASE_URL
   HOST=$HOST
   PORT=$PORT
@@ -109,18 +112,7 @@ EOF
 fi
 
 if [[ "$WITH_INFRA" == "true" ]]; then
-  echo "Starting infrastructure from docker-compose.dev.yml ..."
-  docker-compose -f "$ROOT_DIR/docker-compose.dev.yml" up -d postgres qdrant redis
-
-  echo "Waiting for Qdrant ..."
-  until curl -fsS "http://localhost:6333/healthz" >/dev/null 2>&1; do
-    sleep 1
-  done
-
-  echo "Waiting for Postgres ..."
-  until docker-compose -f "$ROOT_DIR/docker-compose.dev.yml" exec -T postgres pg_isready -U contexto >/dev/null 2>&1; do
-    sleep 1
-  done
+  start_dev_infra
 fi
 
 cd "$BACKEND_DIR"

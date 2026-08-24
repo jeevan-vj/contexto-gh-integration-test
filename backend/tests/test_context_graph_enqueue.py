@@ -86,3 +86,33 @@ class TestContextGraphEnqueue:
                 chunks=[{"text": "hello", "metadata": {}}],
             )
             mock_enqueue.assert_not_called()
+
+    def test_enqueues_github_issue_and_issue_keyed_document(self):
+        with _patch_upsert() as (mock_enqueue, mock_settings):
+            mock_settings.return_value = Settings(
+                rag_context_graph_enabled=True,
+                rag_kg_enabled=False,
+                use_celery=True,
+                rag_hybrid_search_enabled=False,
+                rag_parent_child_chunks_enabled=False,
+                rag_contextual_retrieval_enabled=False,
+            )
+            upsert_chunks_versioned(
+                tenant_id=1,
+                project_id=1,
+                source_name="shopmax/checkout#912",
+                source_type="github_issue",
+                source_url="https://github.com/shopmax/checkout/issues/912",
+                chunks=[{"text": "timeout", "metadata": {"repo": "shopmax/checkout", "issue_number": 912}}],
+            )
+            upsert_chunks_versioned(
+                tenant_id=1,
+                project_id=1,
+                source_name="SHOP-2201-checkout-timeout.md",
+                source_type="document",
+                source_url="/docs/SHOP-2201-checkout-timeout.md",
+                chunks=[{"text": "pool", "metadata": {"issue_key": "SHOP-2201"}}],
+            )
+            types = [call.kwargs["source_type"] for call in mock_enqueue.call_args_list]
+            assert "github_issue" in types
+            assert "document" in types

@@ -5,6 +5,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -257,13 +258,33 @@ class AutomationRun(Base):
 
 class IncidentResolution(Base):
     __tablename__ = "incident_resolutions"
+    __table_args__ = (
+        Index(
+            "uq_incident_resolutions_tenant_session",
+            "tenant_id",
+            "session_id",
+            unique=True,
+            sqlite_where=text("session_id IS NOT NULL"),
+            postgresql_where=text("session_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
-    automation_run_id: Mapped[int] = mapped_column(ForeignKey("automation_runs.id", ondelete="CASCADE"), index=True)
-    connector_instance_id: Mapped[int] = mapped_column(
+    automation_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("automation_runs.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    connector_instance_id: Mapped[int | None] = mapped_column(
         ForeignKey("connector_instances.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     external_issue_key: Mapped[str] = mapped_column(String(128), index=True)
@@ -274,8 +295,9 @@ class IncidentResolution(Base):
 
     tenant: Mapped[Tenant] = relationship()
     project: Mapped[Project | None] = relationship()
-    automation_run: Mapped[AutomationRun] = relationship()
-    connector_instance: Mapped[ConnectorInstance] = relationship()
+    automation_run: Mapped[AutomationRun | None] = relationship()
+    connector_instance: Mapped[ConnectorInstance | None] = relationship()
+    session: Mapped["ChatSession | None"] = relationship()
     approved_by_user: Mapped[User] = relationship()
 
     @property
@@ -694,6 +716,41 @@ def _ensure_incident_resolution_table() -> None:
     inspector = inspect(engine)
     if "incident_resolutions" not in inspector.get_table_names():
         Base.metadata.create_all(bind=engine, tables=[IncidentResolution.__table__])
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("incident_resolutions")}
+    dialect = engine.dialect.name
+    statements: list[str] = []
+    if "session_id" not in columns:
+        statements.append("ALTER TABLE incident_resolutions ADD COLUMN session_id INTEGER")
+    if dialect == "postgresql":
+        statements.append("ALTER TABLE incident_resolutions ALTER COLUMN automation_run_id DROP NOT NULL")
+        statements.append("ALTER TABLE incident_resolutions ALTER COLUMN connector_instance_id DROP NOT NULL")
+    if statements:
+        with engine.begin() as conn:
+            for statement in statements:
+                try:
+                    conn.execute(text(statement))
+                except Exception:
+                    continue
+
+    existing_indexes = {index["name"] for index in inspector.get_indexes("incident_resolutions")}
+    if "uq_incident_resolutions_tenant_session" not in existing_indexes:
+        with engine.begin() as conn:
+            if dialect == "postgresql":
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_incident_resolutions_tenant_session "
+                        "ON incident_resolutions (tenant_id, session_id) WHERE session_id IS NOT NULL"
+                    )
+                )
+            elif dialect == "sqlite":
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_incident_resolutions_tenant_session "
+                        "ON incident_resolutions (tenant_id, session_id) WHERE session_id IS NOT NULL"
+                    )
+                )
 
 
 def _ensure_briefing_tables() -> None:

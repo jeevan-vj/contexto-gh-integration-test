@@ -10,6 +10,7 @@ export type ModelOption = {
 };
 
 export type Citation = {
+  id?: string;
   source_name: string;
   source_type:
     | "document"
@@ -61,6 +62,10 @@ export type DonePayload = {
   web_search_used?: boolean;
   web_search_result_count?: number;
   web_search_degraded?: boolean;
+  context_graph_used?: boolean;
+  context_graph_result_count?: number;
+  context_graph_latency_ms?: number;
+  context_graph_degraded?: boolean;
   agent_mode?: AgentMode;
   mode_summary?: Record<string, unknown> | null;
   verification?: Verification;

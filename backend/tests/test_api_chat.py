@@ -372,6 +372,10 @@ class TestChatEndpoint:
                 "web_search_used": True,
                 "web_search_result_count": 2,
                 "web_search_degraded": False,
+                "context_graph_used": True,
+                "context_graph_result_count": 3,
+                "context_graph_latency_ms": 12,
+                "context_graph_degraded": False,
                 "needs_clarification": False,
                 "final_answer": {
                     "answer": "First Second Third",
@@ -444,6 +448,10 @@ class TestChatEndpoint:
         assert done_data["payload"]["web_search_used"] is True
         assert done_data["payload"]["web_search_result_count"] == 2
         assert done_data["payload"]["web_search_degraded"] is False
+        assert done_data["payload"]["context_graph_used"] is True
+        assert done_data["payload"]["context_graph_result_count"] == 3
+        assert done_data["payload"]["context_graph_latency_ms"] == 12
+        assert done_data["payload"]["context_graph_degraded"] is False
 
     @patch("app.api.chat.get_graph")
     def test_chat_done_event_includes_persisted_session_message_ids(

@@ -6,7 +6,6 @@ from sqlalchemy import func, orm, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
-from app.ingestion.chat_ingest import vectorize_resolved_chat
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import (
@@ -295,10 +294,7 @@ def update_session(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Generic chat sessions cannot be resolved into memory without a destination scope",
             )
-        was_resolved = session.is_resolved
         session.is_resolved = payload.is_resolved
-        if payload.is_resolved and not was_resolved and session.tenant_id is not None:
-            background_tasks.add_task(vectorize_resolved_chat, session.id, session.tenant_id)
 
     if payload.title is None and payload.is_resolved is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided to update")

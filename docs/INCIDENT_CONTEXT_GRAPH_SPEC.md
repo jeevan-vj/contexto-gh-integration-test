@@ -19,7 +19,11 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 - Synthesis citations still map only to retrieved Qdrant chunk IDs.
 - Graph-unavailable retrieval degrades to vector-only.
 - Approval of an automation run is idempotent per `automation_run_id`, retains evidence chunk IDs / citations / verification, and enqueues one projection.
-- Restore rebuilds only Contexto-managed labels from Qdrant Jira issues + Postgres approvals.
+- Restore rebuilds only Contexto-managed labels from Qdrant incident sources + Postgres approvals.
+- Chat Resolve & Save drafts a structured resolution, then approve writes `IncidentResolution` + `resolved_incident` (no auto `resolved_chat` index).
+- GitHub issues/PRs and issue-keyed documents project as incidents; `source_code` citations attach as evidence.
+- Source delete closes temporal facts (`valid_to`) instead of `DETACH DELETE`.
+- SSE `done` and `agent_trace_json` expose `context_graph_*` metrics; the UI badge is not a citation.
 
 ## Contract
 
@@ -31,14 +35,14 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 | `NEO4J_URI` | `bolt://localhost:7687` | |
 | `NEO4J_USERNAME` | `neo4j` | |
 | `NEO4J_PASSWORD` | `contexto` | Override in production env file |
-| `NEO4J_DATABASE` | `neo4j` | |
+| `NEO4J_DATABASE` | `neo4j` | App-only. Do not pass this into the Neo4j container; the image maps `NEO4J_*` onto `neo4j.conf`. |
 | `CONTEXT_GRAPH_QUERY_TIMEOUT_SECONDS` | `5` | |
 | `CONTEXT_GRAPH_MAX_HOPS` | `3` | Bounded typed traversal |
 | `CONTEXT_GRAPH_STORE` | `neo4j` | `memory` for unit tests |
 
 ### Ontology (v1)
 
-Nodes: `Project`, `Incident`, `IncidentResolution`, `RootCause`, `ResolutionAction`, `Verification`, `EvidenceChunk`, `AutomationRun`, `Fact`  
+Nodes: `Project`, `Incident`, `IncidentResolution`, `RootCause`, `ResolutionAction`, `Verification`, `EvidenceChunk`, `AutomationRun`, `Fact`, `PullRequest`  
 Edges: `BELONGS_TO`, `RESOLVED_BY`, `HAS_ROOT_CAUSE`, `HAS_ACTION`, `VERIFIED_BY`, `SUPPORTED_BY`, `DERIVED_FROM`, `HAS_FACT`
 
 Every node/edge carries `tenant_id`, `project_id`, stable source identity, `observed_at`, `valid_from`, `valid_to`, transaction timestamps, `authority`, and provenance chunk ID where applicable.
@@ -47,7 +51,7 @@ Every node/edge carries `tenant_id`, `project_id`, stable source identity, `obse
 
 `search_incident_context(query, tenant_id, project_id, seed_chunk_ids, as_of)`:
 
-1. Extract issue keys (`[A-Z][A-Z0-9]+-\d+`) plus vector-result chunk IDs as seeds.
+1. Extract Jira-style keys (`[A-Z][A-Z0-9]+-\d+`), GitHub refs (`owner/repo#123` / `#123` with seed repo), plus vector-result chunk IDs as seeds.
 2. Traverse only the allow-listed edge types at `CONTEXT_GRAPH_MAX_HOPS`.
 3. Resolve hits to Qdrant point IDs and defense-in-depth filter tenant/project.
 4. Rank current / approved / short paths first; merge via existing RRF.
