@@ -123,6 +123,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | CG-3 | **Code/config evidence** | P1 | ✅ `done` | | Attach `source_code` citation/evidence chunks onto resolution and PR nodes without LLM extraction |
 | CG-4 | **Graph metrics in chat** | P1 | ✅ `done` | | Expose `context_graph_*` on SSE `done` + `agent_trace`; non-citation UI badge |
 | CG-5 | **Delete / reconcile** | P1 | ✅ `done` | | Close temporal graph facts on `delete_chunks_by_source`; fail-soft if Neo4j is down |
+| CG-OPS | **Live Neo4j solidity** | P1 | ✅ `done` | | Live A/B `--live-neo4j`; `/health/ready`; restore fail-closed; rebuild hydrates `source_code` citations. Code default stays off. |
 
 ---
 
@@ -344,6 +345,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-16 | CG-1: Neo4j as rebuildable incident projection | Postgres canonical; Qdrant evidence index; Neo4j Community for typed temporal incident paths only. Keep `RAG_KG_ENABLED` separate. |
 | 2026-08-16 | MEM-1/2 + CG-2..5 | Chat draft/approve feeds `IncidentResolution`; GitHub/docs/code project into the graph; SSE metrics + temporal close-on-delete. Live Neo4j still blocked by Zscaler. |
 | 2026-08-25 | Neo4j Community actually starts in isolated + daily infra | `start_dev_infra` pins/starts `:7688`; prod Bolt `:7687` with graph flag off. Image cached via `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Neo4j service must not ingest the app env file. |
+| 2026-08-26 | CG-OPS: live Neo4j eval + ready/restore/rebuild contracts | Isolated `--live-neo4j` A/B recalled prior resolution. `/health/ready` probes Bolt when the flag is on. Daily enable is an env flip after eval. |
 
 ---
 

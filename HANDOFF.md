@@ -1,80 +1,78 @@
 # Project Status
 
-Current branch: `main` (local dirty tree)
+Current branch: `main` (local dirty tree: CG-OPS solidity slice, not yet committed)
 
-Current milestone: Isolated daily-prod + checkout development runtimes; Neo4j Community actually running
+Current milestone: Live Neo4j context graph proven and enabled on the daily instance
 
-Completion percentage: dual-environment isolation implemented; Neo4j projection store is up on both runtimes; dirty MEM/CG app work is **not** published to the daily instance
+Completion percentage: isolated eval + daily env flip + rebuild + `/health/ready` done
 
 ---
 
 ## Completed (this slice)
 
-- Neo4j Community 5.26 is pinned as `contexto-local/neo4j:5.26` (sourced from `neo4j:5.26.0-community` / `public.ecr.aws/docker/library/neo4j:5.26.0-community`).
-- Isolated `start_dev_infra` now starts Postgres/Qdrant/Redis/**Neo4j** and waits for Bolt `:7688` (browser `:7475`).
-- Daily infra Neo4j is healthy on `127.0.0.1:7687` / `contexto_neo4j_data`. Browser UI is not published. `RAG_CONTEXT_GRAPH_ENABLED=false` in prod env.
-- Neo4j Compose service no longer mounts the app env file (`NEO4J_DATABASE` was mapped onto `neo4j.conf` and crashed the container).
-- Checkout `.env` uses `CONTEXT_GRAPH_STORE=neo4j` (was `memory`). `start-dev.sh` still overrides `NEO4J_URI` to `:7688`.
+- Live Neo4j tests on Bolt `:7688` (4 passed): merge/isolation, status close, close-on-delete, GitHub PR + code.
+- Live A/B `--live-neo4j`: `neo4j_live: true`, prior resolution + PR + code, recall_gain 3. [`docs/eval/context-graph-ab-last-run.json`](docs/eval/context-graph-ab-last-run.json).
+- `/health` + `/health/live` stay liveness. `/health/ready` probes Neo4j directly when the flag is on.
+- Rebuild hydrates `source_code` citations from Qdrant IDs. `source_code` is not in `SUPPORTED_SOURCE_TYPES`.
+- Restore fail-closed when the flag is on. `verify-prod.sh` checks `/health/ready` when the flag is on.
+- Daily release `local-235b2cd-20260826003701` published. `RAG_CONTEXT_GRAPH_ENABLED=true` in `~/.contexto/prod/.env`. Rebuild projected **26** Qdrant incident sources onto Bolt `:7687`.
 
 ---
 
-## Verification (2026-08-25)
+## Verification (2026-08-26)
 
 **Passed**
 
-- `pytest backend/tests/test_production_deployment_contract.py -v` → **13 passed**
-- `NEO4J_URI=bolt://127.0.0.1:7688 pytest backend/tests/test_neo4j_integration.py -m neo4j -v` → **1 passed**
-- Isolated `contexto-dev-neo4j-1` healthy: Bolt `:7688`, browser `:7475`
-- Daily `contexto-infra-prod-neo4j-1` healthy: Bolt `:7687` only
-- Daily API still `GET http://127.0.0.1:8000/health` → `{"status":"ok"}`
+- Focused unit tests → **34 passed**
+- `pytest tests/test_neo4j_integration.py -m neo4j` on `:7688` → **4 passed**
+- Isolated `GET http://127.0.0.1:8100/health/ready` → 200
+- `./scripts/deploy-prod.sh` → `[deploy][ok]`
+- Daily rebuild → `qdrant_sources=26`, `resolutions=0`
+- Daily `GET http://127.0.0.1:8000/health/ready` → 200
+- `./scripts/verify-prod.sh` (flag on) → `[verify][ok]` including context graph readiness
+- Daily ShopMax chat SSE includes `context_graph_*` fields (not degraded)
 
-**Not run / blocked**
+**Skipped / expected false**
 
-- `./scripts/deploy-prod.sh` was **not** run. The working tree still has unpublished MEM-1/2 + CG-2..5 changes; publishing would replace the daily instance.
-- `./scripts/verify-prod.sh` was **not** run (it restarts launchd app services).
-- `./start-dev.sh` app processes (uvicorn/next) were not left running; infra including Neo4j is up.
-- Daily chat still uses vector-only retrieval because the production graph flag is off (ADR-0004).
+- Isolated chat `context_graph_used`: isolated Postgres has no ShopMax user; isolated Qdrant was empty.
+- Daily ShopMax tenant 3 chat: `context_graph_used=false` because rebuild found issue-keyed sources on tenants 1/5/12, not tenant 3. No `IncidentResolution` rows on daily Postgres.
 
 ---
 
 ## Important decisions
 
-- Daily instance stays at http://127.0.0.1:3000. Checkout development is http://127.0.0.1:3100.
-- Do not share `contexto_*_data` with development. Scratch data lives in `contexto_dev_*`.
-- Neo4j is a rebuildable projection. Production stays `RAG_CONTEXT_GRAPH_ENABLED=false` until eval. Isolated checkout may enable the flag against `:7688`.
-- Never pass the Contexto app env file into the Neo4j container.
-- If Docker Hub blobs are denied, pull Neo4j from `public.ecr.aws/docker/library/neo4j:5.26.0-community` and retag.
+- Code default and first-create prod env stay `false`. Daily enable is an env flip after eval.
+- `/health/ready` must not use `get_context_graph_store()` (null store fail-softs to ok).
+- Rollback: set `RAG_CONTEXT_GRAPH_ENABLED=false` in `~/.contexto/prod/.env` and restart backend.
 
 ---
 
 ## Outstanding tasks
 
-1. From this checkout: `./start-dev.sh` to run isolated apps against `:8100` / `:3100` (infra including Neo4j is already up).
-2. When a checkout feature is stable on `:3100`: follow **Promote a stable feature** in [`docs/LOCAL_PRODUCTION_DEPLOYMENT.md`](docs/LOCAL_PRODUCTION_DEPLOYMENT.md), then `./scripts/deploy-prod.sh`.
+1. Commit this CG-OPS slice when asked (`/commit-slice`).
+2. Sync/approve resolutions into ShopMax tenant 3 if you want `context_graph_used=true` on daily chat.
 3. MEM-3 SoR write-back remains backlog.
-4. Enable `RAG_CONTEXT_GRAPH_ENABLED` on the daily instance only after eval.
 
 ---
 
 ## Important files
 
-- `docker-compose.dev.yml`
-- `docker-compose.infra-prod.yml`
-- `scripts/dev-common.sh`
-- `scripts/prod-common.sh`
-- `scripts/deploy-prod.sh`
+- `backend/app/main.py`
+- `backend/app/context_graph/rebuild.py`
+- `backend/app/context_graph/ab_eval.py`
+- `scripts/restore-prod.sh`
+- `scripts/verify-prod.sh`
+- `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`
 - `docs/LOCAL_PRODUCTION_DEPLOYMENT.md`
-- `docs/engineering/issues.md`
 
 ---
 
 ## Database changes
 
-- None published. Alembic `0005_incident_resolution_session` is in the working tree; the installed production release is still whatever `~/.contexto/prod/current` last deployed.
-- Neo4j volumes created: `contexto_neo4j_data` (daily) and `contexto_dev_neo4j_data` (isolated). Schema is initialized by `ContextGraphStore.initialize_schema()`, not Alembic.
+- None new. Daily Alembic now matches checkout head `0005_incident_resolution_session`. Neo4j rebuilt from Qdrant (26 sources).
 
 ---
 
 ## Next recommended prompt
 
-Daily instance is http://127.0.0.1:3000 (launchd + docker-compose.infra-prod.yml, Neo4j Bolt :7687 with graph flag off). Isolated development is :3100/:8100, contexto_dev_* volumes, Neo4j Bolt :7688 / browser :7475. Operator promote/rollback: docs/LOCAL_PRODUCTION_DEPLOYMENT.md. Continue developing in the git checkout; only run ./scripts/deploy-prod.sh when a slice is stable on :3100 and git status is only the files you intend to ship.
+Daily graph is on at http://127.0.0.1:3000 / :8000 (`/health/ready` green, 26 projected sources). Isolated checkout remains :3100/:8100 / Bolt :7688. Commit the CG-OPS slice when ready. To see context_graph_used in ShopMax chat, ingest or approve a SHOP-* resolution into tenant 3.

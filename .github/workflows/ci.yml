@@ -94,7 +94,7 @@ jobs:
           pip install -e ".[dev]"
       - name: Neo4j integration
         working-directory: backend
-        run: pytest tests/test_neo4j_integration.py -m neo4j -q
+        run: pytest tests/test_neo4j_integration.py -m neo4j -v
 
   frontend:
     runs-on: ubuntu-latest

@@ -677,6 +677,10 @@ Primary extension guide:
 - Check `NEXT_PUBLIC_API_BASE_URL` is correct
 - Ensure backend is running on port 8000
 
+### Process health vs graph readiness
+- `GET /health` and `GET /health/live` are process liveness (`{"status":"ok"}`).
+- `GET /health/ready` is structured. When `RAG_CONTEXT_GRAPH_ENABLED=true`, Neo4j must be reachable or ready returns 503. Chat still fail-softs to vector-only.
+
 ### Local health panel shows warnings
 - Open `GET /api/local/health?tenant_id=<id>&project_id=<id?>` to inspect the raw check payload
 - `qdrant` failure: confirm Qdrant is reachable at `QDRANT_URL` and collection exists

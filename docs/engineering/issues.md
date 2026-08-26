@@ -951,7 +951,7 @@ Start/deploy scripts never tagged or started Neo4j because the image had not bee
 ### Prevention
 
 - Do not pass Contexto app env keys into the Neo4j container.
-- Keep production graph flag off until eval; isolated checkout may enable it against `:7688`.
+- Keep the code default and first-create prod env off; enable the daily instance only after live A/B eval.
 
 ### Related Files
 
@@ -963,3 +963,50 @@ Start/deploy scripts never tagged or started Neo4j because the image had not bee
 ### Date
 
 2026-08-25
+
+---
+
+## Issue
+
+Context graph was implemented but never proven on live Neo4j
+
+### Symptoms
+
+- A/B eval recorded `neo4j_live: false` and used `InMemoryContextGraphStore`.
+- `GET /health` could not distinguish process-alive from Neo4j-down when the flag was on.
+- Restore ignored rebuild failure (`|| true`).
+- Rebuild of GitHub PRs dropped `source_code` file paths when citations were ID-only.
+
+### Root Cause
+
+Feature slices CG-1..5 shipped against an in-memory store while image pull was blocked. After Community 5.26 started, ops contracts were not updated.
+
+### Solution
+
+- Live A/B: `python backend/scripts/ab_eval_context_graph.py --live-neo4j`.
+- `/health/live` + `/health/ready` (ready probes Neo4j directly; does not use the fail-soft null store).
+- Restore fail-closed when `RAG_CONTEXT_GRAPH_ENABLED=true`.
+- Rebuild hydrates citation point IDs from Qdrant. `source_code` stays out of `SUPPORTED_SOURCE_TYPES`.
+
+### Verification
+
+- `pytest tests/test_neo4j_integration.py -m neo4j` against `bolt://127.0.0.1:7688` → 4 passed
+- Live A/B: `neo4j_live: true`, `includes_prior_resolution: true`, recall_gain 3
+- Isolated `GET http://127.0.0.1:8100/health/ready` → 200
+
+### Prevention
+
+- Do not enable the daily flag without `--live-neo4j` and `/health/ready`.
+- Do not treat `get_context_graph_store()` as a readiness probe; it fail-softs to null.
+
+### Related Files
+
+- `backend/app/main.py`
+- `backend/app/context_graph/rebuild.py`
+- `backend/app/context_graph/ab_eval.py`
+- `scripts/restore-prod.sh`
+- `scripts/verify-prod.sh`
+
+### Date
+
+2026-08-26

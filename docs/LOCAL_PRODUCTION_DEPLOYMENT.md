@@ -160,11 +160,7 @@ ls ~/ContextoBackups
 ./scripts/restore-prod.sh ~/ContextoBackups/<timestamp> --yes
 ```
 
-After restore, rebuild Neo4j from Postgres/Qdrant if the graph is enabled:
-
-```bash
-python backend/scripts/rebuild_context_graph.py
-```
+If `RAG_CONTEXT_GRAPH_ENABLED=true` in the prod env, restore runs `rebuild_context_graph.py` and **fails** if rebuild fails. If the flag is off, restore skips the rebuild.
 
 ---
 
@@ -226,9 +222,25 @@ CONTEXTO_PROD_ENV_FILE="$HOME/.contexto/prod/.env" \
 - Never `docker compose down -v` against either project.
 - Isolated development uses `contexto_dev_*` and ports 5433/6334/6380/7688/8100/3100. Never point the checkout at production `:5432` / `:6333`.
 - `./scripts/deploy-prod.sh` must not stop `docker-compose.dev.yml`. Publish replaces only `~/.contexto/prod/current` and `launchd`.
-- Neo4j is a rebuildable projection. Isolated Bolt is `127.0.0.1:7688` (browser `127.0.0.1:7475`). Production Bolt is `127.0.0.1:7687`; the browser UI is not published. After restore, run `backend/scripts/rebuild_context_graph.py`.
+- Neo4j is a rebuildable projection. Isolated Bolt is `127.0.0.1:7688` (browser `127.0.0.1:7475`). Production Bolt is `127.0.0.1:7687`; the browser UI is not published.
 - Pin the cached image as `contexto-local/neo4j:5.26`. If Docker Hub blobs are blocked, pull `public.ecr.aws/docker/library/neo4j:5.26.0-community` and retag. `start-dev.sh` and `deploy-prod.sh` do this automatically.
-- Daily production keeps `RAG_CONTEXT_GRAPH_ENABLED=false` until eval. Isolated checkout may enable the flag against `:7688`.
+- Isolated checkout may enable `RAG_CONTEXT_GRAPH_ENABLED=true` against `:7688`. Code default and first-create prod env stay `false`.
+- `GET /health` remains liveness. When the daily flag is on, `./scripts/verify-prod.sh` also requires `GET /health/ready`.
+
+### Enable the daily context graph after eval
+
+Only after isolated live A/B (`neo4j_live: true`, prior resolution recalled) and the working tree is this slice:
+
+1. `./scripts/backup-prod.sh`
+2. `./scripts/deploy-prod.sh` (does **not** flip the flag)
+3. Set `RAG_CONTEXT_GRAPH_ENABLED=true` in `~/.contexto/prod/.env` (Bolt stays `127.0.0.1:7687`)
+4. Restart `com.contexto.backend` and `com.contexto.celery-worker`
+5. `cd ~/.contexto/prod/current/backend && .venv/bin/python scripts/rebuild_context_graph.py`
+6. `./scripts/verify-prod.sh` and `curl -fsS http://127.0.0.1:8000/health/ready`
+
+Rollback: set the flag back to `false` and restart backend. Vectors are unchanged; Neo4j is rebuildable.
+
+If daily Qdrant has no issue-keyed sources, `/health/ready` and rebuild success are the gate. `context_graph_used` stays false until Jira/GitHub/approved resolutions exist.
 - Do not store production uploads inside the Git checkout.
 - Back up before every release and before changing embedding provider/model.
 - Alembic `alembic_version.version_num` must remain `VARCHAR(128)`.
@@ -281,5 +293,11 @@ Impacted: `docker-compose.dev.yml`, `docker-compose.infra-prod.yml`, `docker-com
 
 Problem: Compose declared Neo4j but start/deploy never pinned or started it. No image, no volume, no container. Checkout used `CONTEXT_GRAPH_STORE=memory`. Passing the app env file into the Neo4j container mapped `NEO4J_DATABASE` onto `neo4j.conf` and crashed Community 5.26 (`Unrecognized setting: DATABASE`).
 
-Solution: pin `contexto-local/neo4j:5.26` from `neo4j:5.26.0-community` or `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Isolated start waits on `:7688` / browser `:7475`. Daily infra Bolt `:7687` with no published browser. `NEO4J_AUTH` is required in prod env; `RAG_CONTEXT_GRAPH_ENABLED` stays false until eval. Neo4j service receives only `NEO4J_AUTH` + heap, not `env_file`.
+Solution: pin `contexto-local/neo4j:5.26` from `neo4j:5.26.0-community` or `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Isolated start waits on `:7688` / browser `:7475`. Daily infra Bolt `:7687` with no published browser. `NEO4J_AUTH` is required in prod env. Neo4j service receives only `NEO4J_AUTH` + heap, not `env_file`. First-create prod env still writes `RAG_CONTEXT_GRAPH_ENABLED=false`; enable after eval via the operator steps above.
+
+## 2026-08-26 — live Neo4j eval and ops contracts
+
+Impacted: `backend/app/main.py`, `backend/app/context_graph/rebuild.py`, `backend/app/context_graph/ab_eval.py`, `scripts/restore-prod.sh`, `scripts/verify-prod.sh`.
+
+Decision: `/health` stays liveness. `/health/ready` fails only when the graph flag is on and Neo4j is down. Restore rebuild is required when the flag is on. Rebuild hydrates `source_code` evidence from Qdrant point IDs without adding `source_code` to `SUPPORTED_SOURCE_TYPES`. Live A/B uses `--live-neo4j`. Daily enable is an env flip after eval, not a code-default change.
 

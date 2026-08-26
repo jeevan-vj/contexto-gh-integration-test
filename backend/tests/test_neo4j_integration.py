@@ -91,3 +91,158 @@ def test_neo4j_merge_traversal_and_isolation(neo4j_store):
     hits = neo4j_store.traverse_evidence(tenant_id=91001, project_id=1, seed_issue_keys=["OPS-777"])
     assert "neo-res" in {hit.chunk_id for hit in hits}
     assert "neo-foreign" not in {hit.chunk_id for hit in hits}
+
+
+def test_neo4j_status_change_closes_previous_fact(neo4j_store):
+    opened = datetime.now(UTC) - timedelta(hours=2)
+    closed = datetime.now(UTC) - timedelta(hours=1)
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="OPS/OPS-888",
+            source_type="jira_issue",
+            observed_at=opened,
+            chunks=[
+                {
+                    "id": "neo-status-open",
+                    "payload": {
+                        "tenant_id": "91001",
+                        "project_id": "1",
+                        "metadata": {"issue_key": "OPS-888", "status": "Open"},
+                    },
+                }
+            ],
+            extra={"issue_key": "OPS-888", "status": "Open"},
+        ),
+    )
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="OPS/OPS-888",
+            source_type="jira_issue",
+            observed_at=closed,
+            chunks=[
+                {
+                    "id": "neo-status-resolved",
+                    "payload": {
+                        "tenant_id": "91001",
+                        "project_id": "1",
+                        "metadata": {"issue_key": "OPS-888", "status": "Resolved"},
+                    },
+                }
+            ],
+            extra={"issue_key": "OPS-888", "status": "Resolved"},
+        ),
+    )
+    assert neo4j_store.count_nodes(label="Incident", tenant_id=91001) == 1
+    open_fact = neo4j_store.get_node("fact:91001:1:OPS-888:status:Open")
+    resolved_fact = neo4j_store.get_node("fact:91001:1:OPS-888:status:Resolved")
+    assert open_fact is not None
+    assert resolved_fact is not None
+    assert open_fact.properties.get("valid_to") is not None
+    assert resolved_fact.properties.get("valid_to") in (None, "")
+
+
+def test_neo4j_close_on_delete_hides_current_evidence(neo4j_store):
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="OPS/OPS-999",
+            source_type="jira_issue",
+            chunks=[
+                {
+                    "id": "neo-close",
+                    "payload": {"tenant_id": "91001", "project_id": "1", "metadata": {"issue_key": "OPS-999"}},
+                }
+            ],
+            extra={"issue_key": "OPS-999", "status": "Open"},
+        ),
+    )
+    closed = neo4j_store.close_source_facts(
+        tenant_id=91001,
+        project_id=1,
+        source_name="OPS/OPS-999",
+        source_type="jira_issue",
+        closed_at=datetime.now(UTC),
+    )
+    assert closed >= 1
+    later = neo4j_store.traverse_evidence(
+        tenant_id=91001,
+        project_id=1,
+        seed_issue_keys=["OPS-999"],
+        as_of=datetime.now(UTC) + timedelta(seconds=1),
+    )
+    assert "neo-close" not in {hit.chunk_id for hit in later}
+    incident = neo4j_store.get_node("incident:91001:1:OPS-999")
+    assert incident is not None
+
+
+def test_neo4j_projects_github_pr_and_source_code(neo4j_store):
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="ops/checkout#12",
+            source_type="github_issue",
+            chunks=[
+                {
+                    "id": "neo-gh-issue",
+                    "payload": {
+                        "tenant_id": "91001",
+                        "project_id": "1",
+                        "metadata": {"repo": "ops/checkout", "issue_number": 12},
+                    },
+                }
+            ],
+            extra={"repo": "ops/checkout", "issue_number": 12},
+        ),
+    )
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="ops/checkout#9",
+            source_type="github_pr",
+            chunks=[
+                {
+                    "id": "neo-gh-pr",
+                    "payload": {
+                        "tenant_id": "91001",
+                        "project_id": "1",
+                        "metadata": {"repo": "ops/checkout", "pr_number": 9, "issue_key": "ops/checkout#12"},
+                    },
+                }
+            ],
+            extra={
+                "repo": "ops/checkout",
+                "pr_number": 9,
+                "issue_key": "ops/checkout#12",
+                "evidence_chunk_ids": ["neo-code"],
+                "citations": [
+                    {
+                        "id": "neo-code",
+                        "source_type": "source_code",
+                        "source_name": "gateway.py",
+                        "file_path": "src/gateway.py",
+                    }
+                ],
+            },
+        ),
+    )
+    code = neo4j_store.get_node("chunk:neo-code")
+    assert code is not None
+    assert code.properties.get("file_path") == "src/gateway.py"
+    hits = neo4j_store.traverse_evidence(
+        tenant_id=91001,
+        project_id=1,
+        seed_issue_keys=["ops/checkout#12"],
+    )
+    assert {hit.chunk_id for hit in hits} >= {"neo-gh-issue", "neo-gh-pr", "neo-code"}

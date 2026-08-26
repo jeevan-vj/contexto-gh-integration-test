@@ -71,6 +71,19 @@ if [[ "$(curl -fsS http://127.0.0.1:8000/health)" != '{"status":"ok"}' ]]; then
   exit 1
 fi
 
+if [[ "${RAG_CONTEXT_GRAPH_ENABLED:-false}" == "true" ]]; then
+  echo "[verify] Context graph readiness"
+  wait_for_url "http://127.0.0.1:8000/health/ready"
+  python3 - <<'PY'
+import json
+import urllib.request
+
+payload = json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=10))
+if payload.get("status") != "ok":
+    raise SystemExit(f"[verify][fail] /health/ready status={payload.get('status')}")
+PY
+fi
+
 HEADS="$(
   cd "${PROD_HOME}/current/backend"
   .venv/bin/python -m alembic heads

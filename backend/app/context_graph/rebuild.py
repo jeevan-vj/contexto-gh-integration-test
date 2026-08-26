@@ -77,6 +77,7 @@ def _reproject_qdrant_sources(store, *, tenant_id: int | None) -> int:
 
     for (tid, pid, source_name, source_type), chunks in grouped.items():
         meta = (chunks[0].get("payload") or {}).get("metadata") or {}
+        extra = _hydrate_extra_citations(dict(meta), tenant_id=tid, project_id=pid)
         project_source(
             store,
             ProjectSource(
@@ -85,7 +86,7 @@ def _reproject_qdrant_sources(store, *, tenant_id: int | None) -> int:
                 source_name=source_name,
                 source_type=source_type,
                 chunks=chunks,
-                extra=dict(meta),
+                extra=extra,
             ),
         )
     return len(grouped)
@@ -113,6 +114,19 @@ def _reproject_resolutions(store, *, tenant_id: int | None) -> int:
             limit=20,
         )
         summary = incident.summary or {}
+        extra = _hydrate_extra_citations(
+            {
+                "incident_resolution_id": incident.id,
+                "automation_run_id": incident.automation_run_id,
+                "issue_key": incident.external_issue_key or summary.get("issue_key"),
+                "mode_summary": summary.get("mode_summary") or {},
+                "verification": summary.get("verification") or {},
+                "evidence_chunk_ids": summary.get("evidence_chunk_ids") or [],
+                "citations": summary.get("citations") or [],
+            },
+            tenant_id=incident.tenant_id,
+            project_id=project_id,
+        )
         project_source(
             store,
             ProjectSource(
@@ -121,16 +135,80 @@ def _reproject_resolutions(store, *, tenant_id: int | None) -> int:
                 source_name=source_name,
                 source_type="resolved_incident",
                 chunks=chunks,
-                extra={
-                    "incident_resolution_id": incident.id,
-                    "automation_run_id": incident.automation_run_id,
-                    "issue_key": incident.external_issue_key or summary.get("issue_key"),
-                    "mode_summary": summary.get("mode_summary") or {},
-                    "verification": summary.get("verification") or {},
-                    "evidence_chunk_ids": summary.get("evidence_chunk_ids") or [],
-                    "citations": summary.get("citations") or [],
-                },
+                extra=extra,
             ),
         )
         count += 1
     return count
+
+
+def _evidence_ids_from_extra(extra: dict[str, Any]) -> list[str]:
+    ids: list[str] = []
+    for item in extra.get("evidence_chunk_ids") or []:
+        if item:
+            ids.append(str(item))
+    for citation in extra.get("citations") or []:
+        if isinstance(citation, dict) and citation.get("id"):
+            ids.append(str(citation["id"]))
+    return list(dict.fromkeys(ids))
+
+
+def _retrieve_chunks_by_ids(ids: list[str]) -> list[dict[str, Any]]:
+    if not ids:
+        return []
+    settings = get_settings()
+    client = get_qdrant_client()
+    records = client.retrieve(
+        collection_name=settings.qdrant_collection,
+        ids=ids,
+        with_payload=True,
+        with_vectors=False,
+    )
+    return [{"id": str(rec.id), "payload": rec.payload or {}} for rec in records]
+
+
+def _hydrate_extra_citations(
+    extra: dict[str, Any],
+    *,
+    tenant_id: int,
+    project_id: int,
+) -> dict[str, Any]:
+    """Fill citation file_path / source_type from Qdrant point IDs."""
+    hydrated = dict(extra)
+    ids = _evidence_ids_from_extra(hydrated)
+    if not ids:
+        return hydrated
+    try:
+        chunks = _retrieve_chunks_by_ids(ids)
+    except Exception as exc:
+        logger.warning("context_graph_rebuild_retrieve_failed", error=str(exc), tenant_id=tenant_id)
+        return hydrated
+
+    citations = [dict(item) for item in hydrated.get("citations") or [] if isinstance(item, dict)]
+    by_id = {str(item["id"]): item for item in citations if item.get("id")}
+    for chunk in chunks:
+        payload = chunk.get("payload") or {}
+        try:
+            chunk_tenant = int(payload.get("tenant_id") or 0)
+        except (TypeError, ValueError):
+            chunk_tenant = 0
+        if chunk_tenant and chunk_tenant != tenant_id:
+            continue
+        try:
+            chunk_project = int(payload.get("project_id") or 0)
+        except (TypeError, ValueError):
+            chunk_project = 0
+        if project_id and chunk_project and chunk_project != project_id:
+            continue
+        point_id = str(chunk["id"])
+        meta = payload.get("metadata") or {}
+        existing = by_id.get(point_id) or {"id": point_id}
+        existing.setdefault("source_type", payload.get("source_type"))
+        existing.setdefault("source_name", payload.get("source_name"))
+        file_path = existing.get("file_path") or meta.get("file_path") or payload.get("file_path")
+        if file_path:
+            existing["file_path"] = file_path
+        by_id[point_id] = existing
+    hydrated["citations"] = list(by_id.values())
+    hydrated["evidence_chunk_ids"] = list(dict.fromkeys([*ids, *by_id.keys()]))
+    return hydrated

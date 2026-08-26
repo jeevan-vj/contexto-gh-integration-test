@@ -48,7 +48,7 @@ Disadvantages
 
 - Local production Compose must pin Neo4j Community, bind Bolt to `127.0.0.1`, and persist `contexto_neo4j_data`.
 - Restore must rebuild the graph from Qdrant incident sources and Postgres `IncidentResolution` rows.
-- Staging may enable the context graph; production stays off until eval.
+- Staging / isolated checkout may enable the context graph against Bolt `:7688`. The code default and `deploy-prod.sh` first-create template stay `RAG_CONTEXT_GRAPH_ENABLED=false`. Daily instance enable is an operator env flip on `~/.contexto/prod/.env` after live A/B eval, not a new-install default.
 - Citation mapping in synthesis remains the only citation authority.
 - Chat PATCH resolve no longer auto-indexes; memory requires draft + approve (`MEM-1`/`MEM-2`).
 - `delete_chunks_by_source` closes graph facts fail-soft (`CG-5`).

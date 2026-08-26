@@ -4,6 +4,7 @@ import uuid
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import (
     api_keys,
@@ -115,6 +116,64 @@ async def request_logging_middleware(request: Request, call_next):
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/health/live")
+def health_live() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def probe_context_graph_ready() -> dict:
+    """Probe Neo4j directly. Do not use get_context_graph_store(); it fail-softs to null."""
+    from app.context_graph.store import Neo4jContextGraphStore
+
+    store = Neo4jContextGraphStore()
+    health_payload = store.health()
+    if not health_payload.get("ok") or health_payload.get("backend") != "neo4j":
+        raise RuntimeError("context graph health returned not ok")
+    return health_payload
+
+
+@app.get("/health/ready")
+def health_ready() -> JSONResponse:
+    runtime = get_settings()
+    checks: list[dict] = []
+    ready = True
+    if runtime.rag_context_graph_enabled:
+        try:
+            probe_context_graph_ready()
+            checks.append(
+                {
+                    "id": "context_graph",
+                    "status": "ok",
+                    "title": "Incident context graph",
+                    "message": "Neo4j context graph is reachable.",
+                }
+            )
+        except Exception as exc:
+            ready = False
+            checks.append(
+                {
+                    "id": "context_graph",
+                    "status": "fail",
+                    "title": "Incident context graph",
+                    "message": "Context graph is enabled but unreachable.",
+                    "details": str(exc)[:200],
+                }
+            )
+    else:
+        checks.append(
+            {
+                "id": "context_graph",
+                "status": "skipped",
+                "title": "Incident context graph",
+                "message": "RAG_CONTEXT_GRAPH_ENABLED is off; chat uses vector retrieval only.",
+            }
+        )
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ok" if ready else "fail", "checks": checks},
+    )
 
 
 app.include_router(auth.router)

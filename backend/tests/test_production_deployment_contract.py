@@ -168,3 +168,19 @@ class TestProductionDeploymentContract:
         assert "0004_briefing_tables" not in text
         assert "alembic heads" in text
         assert "alembic current" in text
+
+    def test_restore_fails_closed_when_graph_enabled(self):
+        text = (ROOT / "scripts" / "restore-prod.sh").read_text()
+        assert "rebuild_context_graph.py" in text
+        assert "rebuild_context_graph.py || true" not in text
+        assert "RAG_CONTEXT_GRAPH_ENABLED" in text
+
+    def test_verify_prod_checks_ready_when_graph_enabled(self):
+        text = (ROOT / "scripts" / "verify-prod.sh").read_text()
+        assert "/health/ready" in text
+        assert "RAG_CONTEXT_GRAPH_ENABLED" in text
+
+    def test_deploy_first_create_leaves_graph_disabled(self):
+        deploy = (ROOT / "scripts" / "deploy-prod.sh").read_text()
+        assert "RAG_CONTEXT_GRAPH_ENABLED=false" in deploy
+        assert "RAG_CONTEXT_GRAPH_ENABLED=true" not in deploy

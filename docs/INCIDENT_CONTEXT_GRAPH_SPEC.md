@@ -1,6 +1,6 @@
 # Incident Context Graph — CG-1 spec
 
-Date: 2026-08-16  
+Date: 2026-08-16 (ops update 2026-08-26)  
 Roadmap: `CG-1`  
 ADR: [`ADR-0004`](./architecture/ADR-0004-context-graph-projection.md)
 
@@ -24,6 +24,10 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 - GitHub issues/PRs and issue-keyed documents project as incidents; `source_code` citations attach as evidence.
 - Source delete closes temporal facts (`valid_to`) instead of `DETACH DELETE`.
 - SSE `done` and `agent_trace_json` expose `context_graph_*` metrics; the UI badge is not a citation.
+- `GET /health` and `GET /health/live` stay process liveness. `GET /health/ready` is structured; when the flag is on, Neo4j must be reachable or ready returns 503. Chat remains fail-soft.
+- Rebuild hydrates `source_code` evidence from Qdrant point IDs on resolution/PR citations. `source_code` is not a first-class incident source type.
+- Restore rebuild is fail-closed when `RAG_CONTEXT_GRAPH_ENABLED=true`.
+- Live A/B: `python backend/scripts/ab_eval_context_graph.py --live-neo4j` writes [`docs/eval/context-graph-ab-last-run.json`](./eval/context-graph-ab-last-run.json) with `neo4j_live: true`.
 
 ## Contract
 
@@ -60,8 +64,8 @@ Request state: `context_graph_used`, `context_graph_result_count`, `context_grap
 
 ## Edge cases
 
-- Disabled flag: no driver, no enqueue, health is informational.
-- Enabled but unreachable: health `fail`; chat still returns vector results.
+- Disabled flag: no driver, no enqueue, `/health/ready` skips Neo4j, local health is informational.
+- Enabled but unreachable: `/health/ready` fails; chat still returns vector results.
 - Re-approve same automation run: one `IncidentResolution` row, same `source_name`, no duplicate graph identities.
 - Cross-tenant seed: rejected even if Neo4j returned it.
 - `as_of` before a later status/resolution: closed facts are excluded.
