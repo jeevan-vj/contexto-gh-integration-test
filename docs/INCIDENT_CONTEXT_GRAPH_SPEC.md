@@ -24,7 +24,7 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 - GitHub issues/PRs and issue-keyed documents project as incidents; `source_code` citations attach as evidence.
 - Source delete closes temporal facts (`valid_to`) instead of `DETACH DELETE`.
 - SSE `done` and `agent_trace_json` expose `context_graph_*` metrics; the UI badge is not a citation.
-- `GET /health` and `GET /health/live` stay process liveness. `GET /health/ready` is structured; when the flag is on, Neo4j must be reachable or ready returns 503. Chat remains fail-soft.
+- `GET /health` and `GET /health/live` stay process liveness. `GET /health/ready` is structured (Postgres, Qdrant, Redis, production config, optional chat LLM). When the graph flag is on, Neo4j must also be reachable or ready returns 503. Chat remains fail-soft.
 - Rebuild hydrates `source_code` evidence from Qdrant point IDs on resolution/PR citations. `source_code` is not a first-class incident source type.
 - Restore rebuild is fail-closed when `RAG_CONTEXT_GRAPH_ENABLED=true`.
 - Live A/B: `python backend/scripts/ab_eval_context_graph.py --live-neo4j` writes [`docs/eval/context-graph-ab-last-run.json`](./eval/context-graph-ab-last-run.json) with `neo4j_live: true`.

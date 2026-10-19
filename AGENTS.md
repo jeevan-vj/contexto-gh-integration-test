@@ -678,8 +678,9 @@ Primary extension guide:
 - Ensure backend is running on port 8000
 
 ### Process health vs graph readiness
-- `GET /health` and `GET /health/live` are process liveness (`{"status":"ok"}`).
-- `GET /health/ready` is structured. When `RAG_CONTEXT_GRAPH_ENABLED=true`, Neo4j must be reachable or ready returns 503. Chat still fail-softs to vector-only.
+- `GET /health` and `GET /health/live` are process liveness (`{"status":"ok"}`). They do not probe dependencies.
+- `GET /health/ready` is structured (`config`, `postgres`, `qdrant`, `redis`, `chat_provider`, `context_graph`). Postgres, Qdrant, Redis (when `USE_CELERY=true`), insecure production config, and Neo4j (when `RAG_CONTEXT_GRAPH_ENABLED=true`) fail closed with 503. Chat LLM is reported but optional. Chat still fail-softs to vector-only if Neo4j is down.
+- Production (`APP_ENV=production`) is not ready if `JWT_SECRET_KEY` is the default placeholder or `AUTH_DISABLED=true`. Details never include secret values or credential URLs.
 
 ### Local health panel shows warnings
 - Open `GET /api/local/health?tenant_id=<id>&project_id=<id?>` to inspect the raw check payload

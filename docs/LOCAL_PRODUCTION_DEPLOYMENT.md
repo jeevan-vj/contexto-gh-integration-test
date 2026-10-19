@@ -225,7 +225,7 @@ CONTEXTO_PROD_ENV_FILE="$HOME/.contexto/prod/.env" \
 - Neo4j is a rebuildable projection. Isolated Bolt is `127.0.0.1:7688` (browser `127.0.0.1:7475`). Production Bolt is `127.0.0.1:7687`; the browser UI is not published.
 - Pin the cached image as `contexto-local/neo4j:5.26`. If Docker Hub blobs are blocked, pull `public.ecr.aws/docker/library/neo4j:5.26.0-community` and retag. `start-dev.sh` and `deploy-prod.sh` do this automatically.
 - Isolated checkout may enable `RAG_CONTEXT_GRAPH_ENABLED=true` against `:7688`. Code default and first-create prod env stay `false`.
-- `GET /health` remains liveness. When the daily flag is on, `./scripts/verify-prod.sh` also requires `GET /health/ready`.
+- `GET /health` remains liveness. `GET /health/ready` fails closed on Postgres, Qdrant, Redis (Celery on), insecure production config, and Neo4j when the graph flag is on. `./scripts/verify-prod.sh` requires `/health/ready`.
 
 ### Enable the daily context graph after eval
 
@@ -299,5 +299,15 @@ Solution: pin `contexto-local/neo4j:5.26` from `neo4j:5.26.0-community` or `publ
 
 Impacted: `backend/app/main.py`, `backend/app/context_graph/rebuild.py`, `backend/app/context_graph/ab_eval.py`, `scripts/restore-prod.sh`, `scripts/verify-prod.sh`.
 
-Decision: `/health` stays liveness. `/health/ready` fails only when the graph flag is on and Neo4j is down. Restore rebuild is required when the flag is on. Rebuild hydrates `source_code` evidence from Qdrant point IDs without adding `source_code` to `SUPPORTED_SOURCE_TYPES`. Live A/B uses `--live-neo4j`. Daily enable is an env flip after eval, not a code-default change.
+Decision: `/health` stays liveness. `/health/ready` (CG-OPS) failed only when the graph flag was on and Neo4j was down. STAB-007 (2026-09-02) expanded the same endpoint to also fail closed on Postgres, Qdrant, Redis, and insecure production config; Neo4j remains flag-gated. Restore rebuild is required when the flag is on. Rebuild hydrates `source_code` evidence from Qdrant point IDs without adding `source_code` to `SUPPORTED_SOURCE_TYPES`. Live A/B uses `--live-neo4j`. Daily enable is an env flip after eval, not a code-default change.
+
+## 2026-09-02 — STAB-007 readiness probes
+
+Impacted: `backend/app/health/ready.py`, `backend/app/main.py`, `backend/tests/test_health.py`.
+
+Problem: `/health/ready` only probed Neo4j, so a deploy could look ready with Postgres/Qdrant/Redis down, or with `JWT_SECRET_KEY=change_me` / `AUTH_DISABLED=true` in production.
+
+Solution: structured checks for config, postgres, qdrant, redis (skip if `USE_CELERY=false`), optional chat LLM (reported, not blocking), and existing context-graph probe. Credential URLs and placeholder secret values are stripped from the payload. Chat still fail-softs if Neo4j is down.
+
+Constraint: do not treat `get_context_graph_store()` as a readiness probe; it fail-softs to null. Do not 503 ready on LLM failure.
 

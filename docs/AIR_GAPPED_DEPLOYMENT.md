@@ -117,9 +117,10 @@ Contexto MCP is **stdio-local** and accepts **Markdown/plain text only** for wri
 2. `cd backend && uvicorn app.main:app --reload`
 3. Register/login, create tenant + project
 4. Ingest KB (`data/ecommerce-kb/` sample or connectors disabled)
-5. `GET /api/llm/status` — chat + embedding probes green
-6. `GET /api/llm/index-metadata/{tenant_id}` — index model matches embed config
-7. Chat smoke test; optional `python scripts/run_golden_eval.py`
+5. `GET /health/live` — process up. `GET /health/ready` — Postgres, Qdrant, Redis (if `USE_CELERY=true`) must be reachable; chat LLM is optional
+6. `GET /api/llm/status` — chat + embedding probes green
+7. `GET /api/llm/index-metadata/{tenant_id}` — index model matches embed config
+8. Chat smoke test; optional `python scripts/run_golden_eval.py`
 
 ## Model change / re-index
 
@@ -130,3 +131,4 @@ See [`EMBEDDING_OPS.md`](./EMBEDDING_OPS.md). Changing `EMBEDDING_PROVIDER` or m
 - No outbound connector sync without explicit OAuth/network policy
 - Rotate `JWT_SECRET_KEY` and API keys per environment
 - Keep `AUTH_DISABLED=false` outside local dev
+- `APP_ENV=production` makes `GET /health/ready` fail closed on placeholder `JWT_SECRET_KEY` or `AUTH_DISABLED=true` (STAB-007)

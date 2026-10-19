@@ -173,13 +173,11 @@ flowchart LR
 ### STAB-007: Add Real Liveness And Readiness Checks
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: Operations, deploy safety
 - Target files:
+  - `backend/app/health/ready.py`
   - `backend/app/main.py`
-  - `backend/app/llm/health.py`
-  - `backend/app/models/db.py`
-  - `backend/app/config.py`
   - `backend/tests/test_health.py`
 - Problem: Current health check only confirms the process is alive.
 - Acceptance criteria:
@@ -349,6 +347,31 @@ flowchart LR
   - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
 
 ## Progress Log
+
+### 2026-09-02: STAB-007
+
+- Status: `done`
+- Summary:
+  - `/health` and `/health/live` stay process liveness and ignore dependency failures.
+  - `/health/ready` now probes `config`, `postgres`, `qdrant`, `redis` (skipped when `USE_CELERY=false`), optional `chat_provider`, and the existing flag-gated `context_graph` check.
+  - Chat LLM failure is reported but does not 503 readiness.
+  - `APP_ENV=production` fails closed on placeholder `JWT_SECRET_KEY` or `AUTH_DISABLED=true` without echoing secret values.
+  - Exception details redact credential URLs.
+- Tests added:
+  - Extended `backend/tests/test_health.py` (16 cases: live vs ready, infra fail, redis skip, optional LLM, production config, secret redaction)
+- Verification commands:
+  - `pytest tests/test_health.py -v`
+- Docs updated:
+  - `docs/STABILITY_HARDENING_BACKLOG.md`
+  - `docs/AIR_GAPPED_DEPLOYMENT.md`
+  - `docs/LOCAL_PRODUCTION_DEPLOYMENT.md`
+  - `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`
+  - `docs/engineering/issues.md`
+  - `AGENTS.md`
+  - `HANDOFF.md`
+- Follow-up risks:
+  - Daily `APP_ENV=production` with `JWT_SECRET_KEY=change_me` will 503 `/health/ready` after this ships.
+  - Next hardening candidate: STAB-010 (frontend route protection).
 
 ### 2026-08-13: STAB-004
 

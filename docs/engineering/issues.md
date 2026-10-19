@@ -984,7 +984,7 @@ Feature slices CG-1..5 shipped against an in-memory store while image pull was b
 ### Solution
 
 - Live A/B: `python backend/scripts/ab_eval_context_graph.py --live-neo4j`.
-- `/health/live` + `/health/ready` (ready probes Neo4j directly; does not use the fail-soft null store).
+- `/health/live` + `/health/ready` (ready probes Neo4j directly when the flag is on; does not use the fail-soft null store). STAB-007 later expanded the same ready payload to Postgres/Qdrant/Redis/production config.
 - Restore fail-closed when `RAG_CONTEXT_GRAPH_ENABLED=true`.
 - Rebuild hydrates citation point IDs from Qdrant. `source_code` stays out of `SUPPORTED_SOURCE_TYPES`.
 

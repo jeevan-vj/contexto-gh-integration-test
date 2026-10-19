@@ -346,6 +346,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-16 | MEM-1/2 + CG-2..5 | Chat draft/approve feeds `IncidentResolution`; GitHub/docs/code project into the graph; SSE metrics + temporal close-on-delete. Live Neo4j still blocked by Zscaler. |
 | 2026-08-25 | Neo4j Community actually starts in isolated + daily infra | `start_dev_infra` pins/starts `:7688`; prod Bolt `:7687` with graph flag off. Image cached via `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Neo4j service must not ingest the app env file. |
 | 2026-08-26 | CG-OPS: live Neo4j eval + ready/restore/rebuild contracts | Isolated `--live-neo4j` A/B recalled prior resolution. `/health/ready` probes Bolt when the flag is on. Daily enable is an env flip after eval. |
+| 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
 
 ---
 
