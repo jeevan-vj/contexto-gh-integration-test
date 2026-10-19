@@ -47,6 +47,7 @@ function persistState(state: typeof DEFAULT_STATE): void {
 type TenantState = typeof DEFAULT_STATE & {
   hydrated: boolean;
   hydrateFromStorage: () => void;
+  reset: () => void;
   setTenant: (tenantId: number | null) => void;
   setProject: (projectId: number | null) => void;
   setScopeMode: (scopeMode: ChatScopeMode) => void;
@@ -64,6 +65,10 @@ export const useTenantContext = create<TenantState>((set, get) => ({
     const stored = readStoredState();
     persistState(stored);
     set({ ...stored, hydrated: true });
+  },
+  reset: () => {
+    persistState(DEFAULT_STATE);
+    set({ ...DEFAULT_STATE, hydrated: true });
   },
   setTenant: (tenantId) => {
     const next = { tenantId, projectId: null, scopeMode: "scoped" as const };

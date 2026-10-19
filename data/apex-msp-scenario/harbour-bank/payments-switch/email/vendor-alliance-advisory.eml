@@ -1,0 +1,24 @@
+From: alliance-support@vendor-access.example
+To: harbour-bank-payments@apexmanaged.co.nz
+Subject: Alliance Access 7.1.9 — server-connection channel limit under ISO 20022 burst
+Date: Tue, 18 Nov 2025 09:04:00 +1300
+Message-ID: <aa-adv-20251118@vendor-access.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Harbour Bank / Apex Managed Services,
+
+Under month-end ISO 20022 pacs.008 bursts, Alliance Access 7.1.9 can exhaust
+server-connection channels and surface MQRC_MAX_CONNS_LIMIT. In-flight
+messages remain PEND_ACK.
+
+Advisory:
+
+1. Upgrade to AA 7.2.4 (fixes channel accounting under burst).
+2. Size MAX_CHANNELS to at least 80 for this customer's peak window.
+3. Enable idempotent retry on the customer bridge; do not portal-resubmit
+   PEND_ACK batches.
+
+This matches the pattern we reviewed on HB-4412 / HB-PMT-001.
+
+Alliance Access Support

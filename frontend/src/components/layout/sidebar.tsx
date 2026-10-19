@@ -3,17 +3,28 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Settings, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug, Bot, CalendarClock } from "lucide-react";
+import { Plus, Search, LogOut, PanelLeftClose, PanelLeftOpen, Database, User, FileText, Plug, Bot, CalendarClock } from "lucide-react";
 import { ContextSelector } from "@/components/layout/context-selector";
 import { ChatHistory } from "@/components/layout/chat-history";
 import { useChatSessionStore } from "@/hooks/use-chat-session-store";
 import { useTenantContext } from "@/hooks/use-tenant-context";
+import { signOut } from "@/lib/auth";
+import { clearBootstrapCache } from "@/lib/bootstrap-cache";
 
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const router = useRouter();
   const { tenantId, projectId, scopeMode } = useTenantContext();
   const { createSession, clearCurrentSession } = useChatSessionStore();
+  const resetTenant = useTenantContext((state) => state.reset);
+
+  const handleSignOut = () => {
+    clearBootstrapCache();
+    signOut();
+    resetTenant();
+    clearCurrentSession();
+    router.push("/login");
+  };
 
   const handleNewChat = async () => {
     clearCurrentSession();
@@ -150,20 +161,22 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* User Profile Area */}
       <div className="mt-auto border-t border-sidebar-border p-2">
         <button
+          type="button"
+          onClick={handleSignOut}
           className={`flex w-full items-center rounded-md p-2 text-sm transition-colors hover:bg-sidebar-hover ${
             isCollapsed ? "justify-center" : "gap-3"
           }`}
+          title="Sign out"
         >
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
             <User size={14} />
           </div>
           {!isCollapsed && (
             <div className="flex flex-1 items-center justify-between">
-              <span className="font-medium">User Profile</span>
-              <Settings size={16} className="text-sidebar-text-muted" />
+              <span className="font-medium">Sign out</span>
+              <LogOut size={16} className="text-sidebar-text-muted" />
             </div>
           )}
         </button>

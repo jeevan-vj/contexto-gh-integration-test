@@ -114,6 +114,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | R2 | **Enable reranker in staging** | P0 | ✅ `done` | | Via staging profile; see [`RAG_TUNING.md`](./RAG_TUNING.md) |
 | R3 | **Enable KG in staging** | P1 | ✅ `done` | | Staging profile enables KG; enqueue gated on `rag_kg_enabled` |
 | R4 | **Golden-set eval harness** | P0 | ✅ `done` | | [`golden_eval_cases.json`](../backend/data/golden_eval_cases.json), `run_golden_eval.py` |
+| EVAL-MSP-1 | **Enterprise MSP fixture (two customers, three projects)** | P1 | ✅ `done` | | Apex L2 user, Harbour Bank + Metro Health, ingest + isolation eval. [`ENTERPRISE_MSP_DEMO.md`](./eval/ENTERPRISE_MSP_DEMO.md), `e2e_enterprise_msp.py` |
 | R5 | **Tune `rag_score_threshold` / top_k** | P1 | ✅ `done` | | Baselines in [`RAG_TUNING.md`](./RAG_TUNING.md) |
 | R6 | **Production feature-flag profile** | P1 | ✅ `done` | | `RAG_PROFILE=production` in `app/rag/profile.py` |
 | R7 | **Source diversity caps** | P1 | ✅ `done` | | `apply_diversity_caps` in [`ranking.py`](../backend/app/agents/ranking.py); end of `rerank_node`; staging/production on |
@@ -346,6 +347,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-16 | MEM-1/2 + CG-2..5 | Chat draft/approve feeds `IncidentResolution`; GitHub/docs/code project into the graph; SSE metrics + temporal close-on-delete. Live Neo4j still blocked by Zscaler. |
 | 2026-08-25 | Neo4j Community actually starts in isolated + daily infra | `start_dev_infra` pins/starts `:7688`; prod Bolt `:7687` with graph flag off. Image cached via `public.ecr.aws/docker/library/neo4j:5.26.0-community`. Neo4j service must not ingest the app env file. |
 | 2026-08-26 | CG-OPS: live Neo4j eval + ready/restore/rebuild contracts | Isolated `--live-neo4j` A/B recalled prior resolution. `/health/ready` probes Bolt when the flag is on. Daily enable is an env flip after eval. |
+| 2026-08-26 | EVAL-MSP-1: tenant=customer, project=system | Additive Apex MSP fixture (Harbour Bank + Metro Health). ShopMax stays the single-retailer demo. Isolation via `forbid_keywords`. |
 | 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
 
 ---

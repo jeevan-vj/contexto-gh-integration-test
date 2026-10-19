@@ -494,6 +494,11 @@ python scripts/e2e_test.py
 # See data/shopmax-org-scenario/ and docs/eval/ORG_SCENARIO_GAPS.md
 python scripts/e2e_org_scenario.py --out ../docs/eval/org-scenario-last-run.json
 python scripts/e2e_org_scenario.py --skip-ingest --fast --tenant-id <id> --project-id <id>
+
+# Enterprise MSP (two customers, three projects, isolation)
+# See data/apex-msp-scenario/ and docs/eval/ENTERPRISE_MSP_DEMO.md
+python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8000 --fast
+python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 --fast
 ```
 
 ## Common Tasks
@@ -687,6 +692,7 @@ Primary extension guide:
 - `qdrant` failure: confirm Qdrant is reachable at `QDRANT_URL` and collection exists
 - `indexed_chunks` warning: ingest content or run connector sync for the selected tenant/project scope
 - `index_embedding_match` warning: re-index after changing embedding provider/model
+- `latest_reindex` is **ok** when no re-index job exists — ingest already wrote the index. A missing `ReindexJob` is not “no index”.
 - `chat_provider` / `embedding_provider` failure: fix provider credentials/model config in `.env`
 - `kg_local_latency` warning: disable `RAG_KG_ENABLED` for faster local loops unless KG is required
 

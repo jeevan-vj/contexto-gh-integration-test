@@ -1,3 +1,5 @@
+ShopMax remains a single-retailer checkout demo. For the multi-customer MSP story (one L2 engineer, two tenants, three projects), use [`ENTERPRISE_MSP_DEMO.md`](ENTERPRISE_MSP_DEMO.md).
+
 # Value-Prop Demo — ShopMax Org Scenario
 
 **Date:** 2026-08-13  

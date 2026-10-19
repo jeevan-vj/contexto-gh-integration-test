@@ -296,10 +296,9 @@ def _latest_reindex_check(db: Session, tenant_id: int, project_id: int | None) -
     if job is None:
         return _check(
             check_id="latest_reindex",
-            status="warn",
+            status="ok",
             title="Latest re-index job",
-            message="No re-index jobs found for this scope.",
-            fix="Run a re-index when embedding settings change.",
+            message="No re-index job is required; ingest writes the search index directly.",
         )
 
     status = _job_status_to_check_status(job.status)

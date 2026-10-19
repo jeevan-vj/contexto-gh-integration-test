@@ -53,4 +53,21 @@ describe("useTenantContext", () => {
       value: previousWindow,
     });
   });
+
+  it("reset clears tenant/project so sign-out cannot keep the previous user's workspace", () => {
+    useTenantContext.setState({
+      tenantId: 13,
+      projectId: 16,
+      scopeMode: "all_authorized",
+      hydrated: true,
+    });
+
+    useTenantContext.getState().reset();
+
+    const state = useTenantContext.getState();
+    expect(state.tenantId).toBeNull();
+    expect(state.projectId).toBeNull();
+    expect(state.scopeMode).toBe("scoped");
+    expect(state.hydrated).toBe(true);
+  });
 });

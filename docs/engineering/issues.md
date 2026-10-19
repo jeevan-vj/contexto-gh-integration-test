@@ -1010,3 +1010,60 @@ Feature slices CG-1..5 shipped against an in-memory store while image pull was b
 ### Date
 
 2026-08-26
+
+## Issue
+
+Sidebar "User Profile" did not sign out
+
+### Symptoms
+
+Daily UI showed a User Profile / settings control that did nothing. Engineers could not switch accounts. Workspace pickers showed "No workspaces" for the current JWT. `/login` existed but was undiscoverable from the dashboard.
+
+### Root Cause
+
+JWT lives in `localStorage` (`contexto_access_token`). `clearToken()` existed but no UI called it. The profile button had no `onClick`. Login also left the previous user's `sessionStorage` tenant/project ids in place.
+
+### Solution
+
+- Sidebar **Sign out** calls `signOut()`, resets tenant zustand, clears bootstrap cache, routes to `/login`.
+- `setToken` / `signOut` clear workspace scope keys so a new login cannot inherit another user's tenant.
+
+### Prevention
+
+Keep a unit test that `signOut` and `setToken` drop `contexto.tenantId` / `contexto.projectId`.
+
+### Related Files
+
+- `frontend/src/lib/auth.ts`
+- `frontend/src/components/layout/sidebar.tsx`
+- `frontend/src/app/login/page.tsx`
+- `frontend/src/hooks/use-tenant-context.ts`
+
+### Date
+
+2026-08-26
+
+## Issue
+
+Health banner treated “no re-index job” as missing search index
+
+### Symptoms
+
+Documents page showed “No re-index jobs found for this scope” after a successful ingest. Users thought Harbour Bank payments docs were not indexed. Chat already retrieved them.
+
+### Root Cause
+
+`_latest_reindex_check` warned when `ReindexJob` was empty. Re-index jobs only exist after an embedding-model change. Normal ingest writes Qdrant directly and never creates a `ReindexJob`.
+
+### Solution
+
+Empty re-index history is `ok`: ingest already wrote the search index. Banner still surfaces a failed or running re-index job.
+
+### Related Files
+
+- `backend/app/api/local_health.py`
+- `backend/tests/test_local_health.py`
+
+### Date
+
+2026-08-26

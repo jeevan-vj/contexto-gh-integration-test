@@ -1,0 +1,127 @@
+{
+  "scenario_id": "apex-msp-harbour-hb-9104",
+  "title": "Apex Managed Services — multi-customer L2 memory",
+  "user": {
+    "email": "jordan.lee@apexmanaged.co.nz",
+    "password": "apex-msp-2026"
+  },
+  "tenants": [
+    {
+      "key": "harbour-bank",
+      "name": "Harbour Bank",
+      "role": "Managed platform customer — retail bank"
+    },
+    {
+      "key": "metro-health",
+      "name": "Metro Health",
+      "role": "Managed platform customer — regional health service"
+    }
+  ],
+  "projects": [
+    {
+      "tenant_key": "harbour-bank",
+      "key": "payments-switch",
+      "name": "ISO 20022 Payments Switch",
+      "persona_prompt": "You are an Apex Managed Services L2 engineer on Harbour Bank's ISO 20022 payments switch. Prefer cited prior P1s, CAB-approved config, and vendor advisories. Do not invent settlement amounts or customer account numbers. If evidence is missing, say so."
+    },
+    {
+      "tenant_key": "harbour-bank",
+      "key": "internet-banking",
+      "name": "Internet Banking",
+      "persona_prompt": "You are an Apex Managed Services L2 engineer on Harbour Bank Internet Banking. Scope answers to session, OIDC, and portal evidence in this project. Do not pull payments-switch incidents unless they are cited here."
+    },
+    {
+      "tenant_key": "metro-health",
+      "key": "patient-portal",
+      "name": "Patient Portal",
+      "persona_prompt": "You are an Apex Managed Services L2 engineer on Metro Health Patient Portal. Prefer cited IdP/SAML runbooks. Do not use Harbour Bank evidence. Never echo NHI values that are not in retrieved citations."
+    }
+  ],
+  "ingest": [
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/payments-switch-runbook.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/payments-known-issues.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/kt-session-month-end.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/tickets/HB-4412-resolved-mq-channels.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/tickets/HB-9104-eom-pend-ack.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/github/pr-441-max-channels.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/chat/slack-incidents-hb-9104.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/pipelines/eom-settlement-run-8831.md"
+    },
+    {
+      "kind": "email",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/email/vendor-alliance-advisory.eml"
+    },
+    {
+      "kind": "source_code",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/src/alliance_bridge.py",
+      "repo_name": "harbour-payments-switch"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "internet-banking",
+      "path": "data/apex-msp-scenario/harbour-bank/internet-banking/knowledge/ib-session-runbook.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "internet-banking",
+      "path": "data/apex-msp-scenario/harbour-bank/internet-banking/tickets/IB-3301-redis-session-eviction.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "metro-health",
+      "project_key": "patient-portal",
+      "path": "data/apex-msp-scenario/metro-health/patient-portal/knowledge/saml-idp-runbook.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "metro-health",
+      "project_key": "patient-portal",
+      "path": "data/apex-msp-scenario/metro-health/patient-portal/tickets/MH-2201-resolved-clock-skew.md"
+    }
+  ]
+}

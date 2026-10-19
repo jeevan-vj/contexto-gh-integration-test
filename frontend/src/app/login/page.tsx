@@ -4,8 +4,16 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { setToken } from "@/lib/auth";
+import { clearBootstrapCache } from "@/lib/bootstrap-cache";
+import { useTenantContext } from "@/hooks/use-tenant-context";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+function beginAuthenticatedSession(token: string) {
+  setToken(token);
+  useTenantContext.getState().reset();
+  clearBootstrapCache();
+}
 
 export default function LoginPage() {
   return (
@@ -36,7 +44,7 @@ function LoginForm() {
             throw new Error("SSO sign-in failed");
           }
           const data = (await response.json()) as { access_token: string };
-          setToken(data.access_token);
+          beginAuthenticatedSession(data.access_token);
           router.replace("/dashboard");
         })
         .catch(() => {
@@ -70,7 +78,7 @@ function LoginForm() {
     }
 
     const data = (await response.json()) as { access_token: string };
-    setToken(data.access_token);
+    beginAuthenticatedSession(data.access_token);
     router.push("/dashboard");
   }
 

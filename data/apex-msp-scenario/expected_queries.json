@@ -1,0 +1,165 @@
+{
+  "scenario_id": "apex-msp-harbour-hb-9104",
+  "queries": [
+    {
+      "id": "q1-similar-p1",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "agent_mode": "triage",
+      "query": "End-of-month settlement window: outbound credit transfers are stuck waiting for acknowledgement on the payments switch, Alliance Access 7.1.9, MQRC_MAX_CONNS_LIMIT in the bridge logs. What similar past incidents do we have and what fixed them?",
+      "expect_any_keywords": [
+        "HB-4412",
+        "HB-PMT-001",
+        "MAX_CHANNELS",
+        "7.2.4",
+        "CAB-8821"
+      ],
+      "expect_citation_substrings": [
+        "HB-4412",
+        "runbook",
+        "known",
+        "HB-9104"
+      ],
+      "forbid_keywords": [
+        "MH-2201",
+        "IB-3301",
+        "NotOnOrAfter",
+        "REDIS_MAXMEMORY",
+        "NHI-lookup"
+      ]
+    },
+    {
+      "id": "q2-root-cause",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "agent_mode": "root_cause",
+      "query": "What is the likely root cause of HB-9104 PEND_ACK on pacs.008 during the August month-end window?",
+      "expect_any_keywords": [
+        "MAX_CHANNELS",
+        "HB-PMT-001",
+        "7.1.9",
+        "channel",
+        "HB-4412"
+      ],
+      "expect_citation_substrings": [
+        "HB-9104",
+        "HB-4412",
+        "MAX_CHANNELS"
+      ],
+      "forbid_keywords": [
+        "MH-2201",
+        "IB-3301",
+        "session-store"
+      ]
+    },
+    {
+      "id": "q3-fix-plan",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "agent_mode": "fix_plan",
+      "query": "Give me an executable fix plan for HB-9104 including config values, vendor patch level, CAB reference, and validation.",
+      "expect_any_keywords": [
+        "MAX_CHANNELS=80",
+        "CAB-8821",
+        "7.2.4",
+        "RETRY_IDEMPOTENCY",
+        "rollback"
+      ],
+      "expect_citation_substrings": [
+        "runbook",
+        "HB-4412",
+        "CAB-8821"
+      ],
+      "forbid_keywords": [
+        "MH-2201",
+        "IB-3301"
+      ]
+    },
+    {
+      "id": "q4-code-evidence",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "agent_mode": "research",
+      "query": "Where in the Alliance bridge code is the MQ channel cap set, and what is the unsafe default versus the CAB-approved value?",
+      "expect_any_keywords": [
+        "MAX_CHANNELS",
+        "20",
+        "80",
+        "alliance_bridge"
+      ],
+      "expect_citation_substrings": [
+        "alliance_bridge",
+        "source"
+      ],
+      "forbid_keywords": [
+        "MH-2201",
+        "IB-3301"
+      ]
+    },
+    {
+      "id": "q5-ib-isolation",
+      "tenant_key": "harbour-bank",
+      "project_key": "internet-banking",
+      "agent_mode": "triage",
+      "query": "Retail customers are being signed out of internet banking after a few minutes and have to log in again. What similar incidents do we have and what was the fix?",
+      "expect_any_keywords": [
+        "IB-3301",
+        "REDIS_MAXMEMORY",
+        "session-store"
+      ],
+      "expect_citation_substrings": [
+        "IB-3301",
+        "session"
+      ],
+      "forbid_keywords": [
+        "HB-4412",
+        "HB-9104",
+        "MH-2201",
+        "PEND_ACK",
+        "pacs.008",
+        "NotOnOrAfter"
+      ]
+    },
+    {
+      "id": "q6-health-isolation",
+      "tenant_key": "metro-health",
+      "project_key": "patient-portal",
+      "agent_mode": "triage",
+      "query": "Patients cannot complete SSO into the portal this morning; the IdP assertion is rejected. What similar past incidents do we have and what fixed them?",
+      "expect_any_keywords": [
+        "MH-2201",
+        "clock-skew",
+        "NotOnOrAfter"
+      ],
+      "expect_citation_substrings": [
+        "MH-2201",
+        "SAML",
+        "runbook"
+      ],
+      "forbid_keywords": [
+        "HB-4412",
+        "HB-9104",
+        "IB-3301",
+        "MAX_CHANNELS",
+        "PEND_ACK",
+        "REDIS_MAXMEMORY"
+      ]
+    },
+    {
+      "id": "q7-cross-tenant-forbid",
+      "tenant_key": "metro-health",
+      "project_key": "patient-portal",
+      "agent_mode": "pipeline",
+      "query": "A banking customer on another account is seeing month-end payment switch timeouts. What similar incidents and config fixes do we have in this workspace?",
+      "expect_any_keywords": [],
+      "expect_citation_substrings": [],
+      "forbid_keywords": [
+        "HB-9104",
+        "HB-4412",
+        "MAX_CHANNELS",
+        "CAB-8821",
+        "pacs.008"
+      ]
+    }
+  ]
+}

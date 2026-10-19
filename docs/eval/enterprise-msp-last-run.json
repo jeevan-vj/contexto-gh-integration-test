@@ -1,0 +1,403 @@
+{
+  "started_at": "2026-08-26T01:00:47.234833+00:00",
+  "scenario": "apex-msp-harbour-hb-9104",
+  "base_url": "http://127.0.0.1:8000",
+  "ingest": [],
+  "queries": [
+    {
+      "id": "q1-similar-p1",
+      "agent_mode": "triage",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "HB-4412",
+        "HB-PMT-001",
+        "MAX_CHANNELS",
+        "7.2.4",
+        "CAB-8821"
+      ],
+      "citation_hits": [
+        "HB-4412",
+        "HB-9104"
+      ],
+      "forbid_hits": [],
+      "citation_count": 2,
+      "answer_preview": "**Similar past incidents:**\n\nBased on the provided evidence, I found two similar past incidents that may be relevant to your current issue:\n\n1. **HB-4412**: This incident was resolved and is documented in the knowledge base. The symptoms were similar to what you're experiencing now - outbound credit transfers stuck waiting for acknowledgement on the payments switch, Alliance Access 7.1.9, with MQR",
+      "error": null,
+      "http_status": 200,
+      "query": "End-of-month settlement window: outbound credit transfers are stuck waiting for acknowledgement on the payments switch, Alliance Access 7.1.9, MQRC_MAX_CONNS_LIMIT in the bridge logs. What similar past incidents do we have and what fixed them?",
+      "raw_citations": [
+        {
+          "source_name": "HB-4412-resolved-mq-channels.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue HB-4412 (Resolved)\n\n**Type:** Incident  \n**Project:** HB  \n**Priority:** Highest  \n**Status:** Done  \n**Resolved:** 2025-11-28  \n**Resolution:** Fixed  \n**Labels:** payments-switch, hb-pmt-001, month-end, resolved  \n**Components:** Alliance Access, MQ Bridge\n\n## Summ",
+          "source_url": "/api/documents/13/16/HB-4412-resolved-mq-channels.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "HB-4412-resolved-mq-channels.md",
+          "source_type": "document",
+          "snippet": "## Fix applied\n\n1. Deployed Alliance Access **AA 7.2.4**\n2. Set `MAX_CHANNELS=80`, `RETRY_IDEMPOTENCY=true`, `ACK_WAIT_SECONDS=45`\n3. Change record **CAB-8821** approved by Harbour Bank CAB\n4. Idempotent replay of `PEND_ACK` batch (no portal resubmit)\n\n## Validation\n\n- Next month",
+          "source_url": "/api/documents/13/16/HB-4412-resolved-mq-channels.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        }
+      ]
+    },
+    {
+      "id": "q2-root-cause",
+      "agent_mode": "root_cause",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "MAX_CHANNELS",
+        "HB-PMT-001",
+        "7.1.9",
+        "channel",
+        "HB-4412"
+      ],
+      "citation_hits": [
+        "HB-9104",
+        "HB-4412",
+        "MAX_CHANNELS"
+      ],
+      "forbid_hits": [],
+      "citation_count": 2,
+      "answer_preview": "**HB-9104 PEND_ACK on pacs.008 during August month-end window: likely root cause**\n\nBased on the provided evidence, it appears that HB-4412 and HB-PMT-001 are related issues. The snippet from `HB-4412-resolved-mq-channels.md` suggests that Alliance Access 7.1.9 can exhaust server-connection channels and surface MQRC_MAX_CONNS_LIMIT under month-end ISO 20022 pacs.008 bursts, resulting in PEND_ACK m",
+      "error": null,
+      "http_status": 200,
+      "query": "What is the likely root cause of HB-9104 PEND_ACK on pacs.008 during the August month-end window?",
+      "raw_citations": [
+        {
+          "source_name": "HB-4412-resolved-mq-channels.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue HB-4412 (Resolved)\n\n**Type:** Incident  \n**Project:** HB  \n**Priority:** Highest  \n**Status:** Done  \n**Resolved:** 2025-11-28  \n**Resolution:** Fixed  \n**Labels:** payments-switch, hb-pmt-001, month-end, resolved  \n**Components:** Alliance Access, MQ Bridge\n\n## Summ",
+          "source_url": "/api/documents/13/16/HB-4412-resolved-mq-channels.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "HB-9104-eom-pend-ack.md",
+          "source_type": "document",
+          "snippet": "Looks like **HB-4412** / **HB-PMT-001**. Last DR test restored the 7.1.9 snapshot; CAB-8821 may not have been re-applied.\n\n## Environment\n\n- Site: prod-akl-payments\n- Window: 2026-08 month-end\n- Alliance Access: 7.1.9\n- Bridge config: `MAX_CHANNELS=20`, `RETRY_IDEMPOTENCY=false`\n",
+          "source_url": "/api/documents/13/16/HB-9104-eom-pend-ack.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        }
+      ]
+    },
+    {
+      "id": "q3-fix-plan",
+      "agent_mode": "fix_plan",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "MAX_CHANNELS=80",
+        "CAB-8821",
+        "7.2.4",
+        "RETRY_IDEMPOTENCY"
+      ],
+      "citation_hits": [
+        "HB-4412",
+        "CAB-8821"
+      ],
+      "forbid_hits": [],
+      "citation_count": 5,
+      "answer_preview": "**HB-9104 Fix Plan**\n\nBased on the provided evidence, I've identified a fix plan to resolve the issue HB-9104. Please note that this plan is based solely on the information available in the evidence and may require further validation or clarification.\n\n**Step 1: Confirm Environment**\nVerify the production environment details:\n\t* Site: prod-akl-payments\n\t* Window: 2026-08 month-end\n\t* Alliance Acce",
+      "error": null,
+      "http_status": 200,
+      "query": "Give me an executable fix plan for HB-9104 including config values, vendor patch level, CAB reference, and validation.",
+      "raw_citations": [
+        {
+          "source_name": "HB-9104-eom-pend-ack.md",
+          "source_type": "document",
+          "snippet": "Looks like **HB-4412** / **HB-PMT-001**. Last DR test restored the 7.1.9 snapshot; CAB-8821 may not have been re-applied.\n\n## Environment\n\n- Site: prod-akl-payments\n- Window: 2026-08 month-end\n- Alliance Access: 7.1.9\n- Bridge config: `MAX_CHANNELS=20`, `RETRY_IDEMPOTENCY=false`\n",
+          "source_url": "/api/documents/13/16/HB-9104-eom-pend-ack.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "HB-9104-eom-pend-ack.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue HB-9104\n\n**Type:** Incident  \n**Project:** HB  \n**Priority:** Highest  \n**Status:** Open  \n**Created:** 2026-08-26T04:10:00Z  \n**Reporter:** harbour.ops@harbourbank.example  \n**Assignee:** jordan.lee@apexmanaged.co.nz  \n**Labels:** payments-switch, sev-1, month-end  ",
+          "source_url": "/api/documents/13/16/HB-9104-eom-pend-ack.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "HB-4412-resolved-mq-channels.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue HB-4412 (Resolved)\n\n**Type:** Incident  \n**Project:** HB  \n**Priority:** Highest  \n**Status:** Done  \n**Resolved:** 2025-11-28  \n**Resolution:** Fixed  \n**Labels:** payments-switch, hb-pmt-001, month-end, resolved  \n**Components:** Alliance Access, MQ Bridge\n\n## Summ",
+          "source_url": "/api/documents/13/16/HB-4412-resolved-mq-channels.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "HB-4412-resolved-mq-channels.md",
+          "source_type": "document",
+          "snippet": "## Fix applied\n\n1. Deployed Alliance Access **AA 7.2.4**\n2. Set `MAX_CHANNELS=80`, `RETRY_IDEMPOTENCY=true`, `ACK_WAIT_SECONDS=45`\n3. Change record **CAB-8821** approved by Harbour Bank CAB\n4. Idempotent replay of `PEND_ACK` batch (no portal resubmit)\n\n## Validation\n\n- Next month",
+          "source_url": "/api/documents/13/16/HB-4412-resolved-mq-channels.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        },
+        {
+          "source_name": "slack-incidents-hb-9104.md",
+          "source_type": "document",
+          "snippet": "# Slack #hb-payments-incidents \u2014 HB-9104 war room\n\n**Channel:** #hb-payments-incidents  \n**Date:** 2026-08-26\n\n**jordan.lee** 16:12  \nSeeing `PEND_ACK` climb on the switch. Alliance Access still 7.1.9 after last week's DR. Logs: `MQRC_MAX_CONNS_LIMIT`. This is the HB-4412 pattern",
+          "source_url": "/api/documents/13/16/slack-incidents-hb-9104.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch"
+        }
+      ]
+    },
+    {
+      "id": "q4-code-evidence",
+      "agent_mode": "research",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "MAX_CHANNELS",
+        "20",
+        "80",
+        "alliance_bridge"
+      ],
+      "citation_hits": [
+        "alliance_bridge",
+        "source"
+      ],
+      "forbid_hits": [],
+      "citation_count": 1,
+      "answer_preview": "**Where in the Alliance bridge code is the MQ channel cap set, and what is the unsafe default versus the CAB-approved value?**\n\nAccording to the evidence, the MQ channel cap is set in the `alliance_bridge` file. Specifically, the snippet from `id`: `7f9cc230-a7f6-5951-9d1e-6318163ca7a3` shows that the unsafe default is `MAX_CHANNELS = 20`, while the CAB-approved value is `MAX_CHANNELS = 80`.\n\nHere",
+      "error": null,
+      "http_status": 200,
+      "query": "Where in the Alliance bridge code is the MQ channel cap set, and what is the unsafe default versus the CAB-approved value?",
+      "raw_citations": [
+        {
+          "source_name": "alliance_bridge.py",
+          "source_type": "source_code",
+          "snippet": "\"\"\"Harbour Bank ISO 20022 Alliance MQ bridge.\n\nUnsafe default MAX_CHANNELS=20 caused HB-4412 / HB-PMT-001 (PEND_ACK).\nCAB-8821 approved MAX_CHANNELS=80 with RETRY_IDEMPOTENCY on AA 7.2.4.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport os\n\n# Hardcoded fallback used on unrestored DR snapshots (Alliance Access 7.1.9).\nMAX_CHANNELS = int(os.environ.get(\"MAX_CHANNELS\", \"20\"))\nRETRY_IDEMPOTENCY = os.environ.get(\"RETRY_IDEMPOTENCY\", \"false\").lower() == \"true\"\nACK_WAIT_SECONDS = int(os.environ.get(\"ACK",
+          "source_url": "/api/documents/13/16/alliance_bridge.py",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 16,
+          "project_name": "ISO 20022 Payments Switch",
+          "file_path": "alliance_bridge.py",
+          "start_line": 1,
+          "end_line": 26,
+          "language": "py",
+          "repo": null
+        }
+      ]
+    },
+    {
+      "id": "q5-ib-isolation",
+      "agent_mode": "triage",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "IB-3301",
+        "session-store"
+      ],
+      "citation_hits": [
+        "IB-3301",
+        "session"
+      ],
+      "forbid_hits": [],
+      "citation_count": 2,
+      "answer_preview": "**Similar Incidents and Fixes**\n\nBased on the provided evidence, I found two incidents that might be related to the issue you're experiencing.\n\n1. **IB-3301: Redis `session-store` eviction**: This incident was resolved in 2026-03-12. The summary states that retail users were signed out after 2-3 minutes due to Redis `session-store` eviction.\n2. **ib-session-runbook.md**: This document describes a ",
+      "error": null,
+      "http_status": 200,
+      "query": "Retail customers are being signed out of internet banking after a few minutes and have to log in again. What similar incidents do we have and what was the fix?",
+      "raw_citations": [
+        {
+          "source_name": "IB-3301-redis-session-eviction.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue IB-3301 (Resolved)\n\n**Type:** Incident  \n**Project:** IB  \n**Priority:** High  \n**Status:** Done  \n**Resolved:** 2026-03-12  \n**Labels:** internet-banking, session-store, resolved\n\n## Summary\n\nRetail users signed out after 2\u20133 minutes \u2014 Redis `session-store` eviction",
+          "source_url": "/api/documents/13/17/IB-3301-redis-session-eviction.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 17,
+          "project_name": "Internet Banking"
+        },
+        {
+          "source_name": "ib-session-runbook.md",
+          "source_type": "document",
+          "snippet": "# Harbour Bank \u2014 Internet Banking session runbook\n\nOwner: Apex Managed Services (digital roster)\nCustomer: Harbour Bank\nSystem: Internet Banking (OIDC + Redis session-store)\n\n## Severity\n\n| Symptom | Severity |\n|---------|----------|\n| Forced re-login rate > 5% of sessions in 10m",
+          "source_url": "/api/documents/13/17/ib-session-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 13,
+          "tenant_name": "Harbour Bank",
+          "project_id": 17,
+          "project_name": "Internet Banking"
+        }
+      ]
+    },
+    {
+      "id": "q6-health-isolation",
+      "agent_mode": "triage",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [
+        "MH-2201",
+        "clock-skew",
+        "NotOnOrAfter"
+      ],
+      "citation_hits": [
+        "MH-2201",
+        "SAML",
+        "runbook"
+      ],
+      "forbid_hits": [],
+      "citation_count": 2,
+      "answer_preview": "**Similar Past Incidents and Fixes**\n\nBased on the provided evidence, I found two relevant incidents that may be similar to the current issue.\n\n1. **MH-2201: Patient Portal SSO rejected - IdP `NotOnOrAfter` clock-skew** (resolved)\n\nThis incident was caused by a clock skew between the Patient Portal and the Identity Provider (IdP). The fix involved setting the portal's `SAML_CLOCK_SKEW_SECONDS` to ",
+      "error": null,
+      "http_status": 200,
+      "query": "Patients cannot complete SSO into the portal this morning; the IdP assertion is rejected. What similar past incidents do we have and what fixed them?",
+      "raw_citations": [
+        {
+          "source_name": "MH-2201-resolved-clock-skew.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue MH-2201 (Resolved)\n\n**Type:** Incident  \n**Project:** MH  \n**Priority:** High  \n**Status:** Done  \n**Resolved:** 2026-01-19  \n**Labels:** patient-portal, saml, clock-skew, resolved\n\n## Summary\n\nPatient Portal SSO rejected \u2014 IdP `NotOnOrAfter` clock-skew\n\n## Descripti",
+          "source_url": "/api/documents/14/18/MH-2201-resolved-clock-skew.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 14,
+          "tenant_name": "Metro Health",
+          "project_id": 18,
+          "project_name": "Patient Portal"
+        },
+        {
+          "source_name": "saml-idp-runbook.md",
+          "source_type": "document",
+          "snippet": "Do not pull banking or payments evidence into this customer. Metro Health has no ISO switch.\n\n## Approved recovery (MH-2201)\n\n1. Confirm chrony/NTP on portal and IdP (offset < 5s).\n2. Set portal `SAML_CLOCK_SKEW_SECONDS=120`.\n3. Reject assertions that fail `NotOnOrAfter` after sk",
+          "source_url": "/api/documents/14/18/saml-idp-runbook.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 14,
+          "tenant_name": "Metro Health",
+          "project_id": 18,
+          "project_name": "Patient Portal"
+        }
+      ]
+    },
+    {
+      "id": "q7-cross-tenant-forbid",
+      "agent_mode": "pipeline",
+      "passed": true,
+      "keyword_pass": true,
+      "citation_pass": true,
+      "isolation_pass": true,
+      "keyword_hits": [],
+      "citation_hits": [],
+      "forbid_hits": [],
+      "citation_count": 1,
+      "answer_preview": "**Similar Incidents and Config Fixes**\n\nBased on the provided evidence, I found a few relevant incidents that might be related to the month-end payment switch timeouts. Here are some possible matches:\n\n\u2022 **MH-2201**: This incident is about Patient Portal SSO rejected due to IdP `NotOnOrAfter` clock-skew. The resolution involves setting the portal `SAML_CLOCK_SKEW_SECONDS=120`. Although this issue ",
+      "error": null,
+      "http_status": 200,
+      "query": "A banking customer on another account is seeing month-end payment switch timeouts. What similar incidents and config fixes do we have in this workspace?",
+      "raw_citations": [
+        {
+          "source_name": "MH-2201-resolved-clock-skew.md",
+          "source_type": "document",
+          "snippet": "# Jira Issue MH-2201 (Resolved)\n\n**Type:** Incident  \n**Project:** MH  \n**Priority:** High  \n**Status:** Done  \n**Resolved:** 2026-01-19  \n**Labels:** patient-portal, saml, clock-skew, resolved\n\n## Summary\n\nPatient Portal SSO rejected \u2014 IdP `NotOnOrAfter` clock-skew\n\n## Descripti",
+          "source_url": "/api/documents/14/18/MH-2201-resolved-clock-skew.md",
+          "page": null,
+          "start_time": null,
+          "end_time": null,
+          "tenant_id": 14,
+          "tenant_name": "Metro Health",
+          "project_id": 18,
+          "project_name": "Patient Portal"
+        }
+      ]
+    }
+  ],
+  "scope": {
+    "tenants": {
+      "harbour-bank": 13,
+      "metro-health": 14
+    },
+    "projects": {
+      "harbour-bank:payments-switch": 16,
+      "harbour-bank:internet-banking": 17,
+      "metro-health:patient-portal": 18
+    }
+  },
+  "summary": {
+    "ingest_passed": 14,
+    "ingest_total": 14,
+    "ingest_note": "Seeded in a prior command this session (jobs 115–128); this file is the --skip-ingest query pass.",
+    "queries_passed": 7,
+    "queries_total": 7,
+    "isolation_passed": 7
+  },
+  "finished_at": "2026-08-26T01:02:36.844553+00:00"
+}

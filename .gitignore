@@ -71,6 +71,8 @@ yarn-error.log*
 # Data directories (keep structure, ignore contents)
 data/*
 !data/.gitkeep
+!data/apex-msp-scenario/
+!data/apex-msp-scenario/**
 
 # Logs
 *.log
