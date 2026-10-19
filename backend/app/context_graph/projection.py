@@ -9,16 +9,19 @@ from app.config import get_settings
 from app.context_graph.models import (
     AUTHORITY_APPROVED,
     AUTHORITY_CONNECTOR,
+    BODY_LINKED_SOURCE_TYPES,
     SUPPORTED_SOURCE_TYPES,
     GraphEdge,
     GraphNode,
     ProjectSource,
     action_node_id,
     automation_run_node_id,
+    chunk_search_blobs,
     evidence_chunk_node_id,
     extract_github_refs,
     extract_issue_keys,
     incident_node_id,
+    linked_issue_keys,
     project_node_id,
     pull_request_node_id,
     resolution_node_id,
@@ -118,8 +121,18 @@ def project_source(store: ContextGraphStore, source: ProjectSource) -> dict[str,
         return _project_resolved_incident(store, source)
     if source.source_type == "github_pr":
         return _project_github_pr(store, source)
-    if source.source_type in {"jira_issue", "github_issue"} or _is_issue_keyed_document(source):
+    if source.source_type in {"jira_issue", "github_issue"}:
         return _project_incident(store, source)
+    if source.source_type in BODY_LINKED_SOURCE_TYPES:
+        keys = linked_issue_keys(source.source_name, source.chunks, source.extra)
+        if not keys:
+            return {"status": "skipped", "reason": "missing_issue_key"}
+        last: dict[str, Any] = {"status": "skipped", "reason": "missing_issue_key"}
+        for issue_key in keys:
+            last = _project_incident(store, source, issue_key=issue_key)
+        last = dict(last)
+        last["issue_keys"] = keys
+        return last
     logger.info(
         "context_graph_projection_skipped",
         source_type=source.source_type,
@@ -128,12 +141,29 @@ def project_source(store: ContextGraphStore, source: ProjectSource) -> dict[str,
     return {"status": "skipped", "reason": "unsupported_source_type"}
 
 
-def _is_issue_keyed_document(source: ProjectSource) -> bool:
-    if source.source_type != "document":
-        return False
-    return should_project_source(source.source_type, source.source_name, source.chunks) or bool(
-        source.extra.get("issue_key")
-    )
+_INCIDENT_IDENTITY_FIELDS = (
+    "source_name",
+    "source_type",
+    "status",
+    "provider",
+    "repo",
+    "connector_instance_id",
+)
+_SEARCH_TEXT_CAP = 1600
+
+
+def _search_text(source: ProjectSource, issue_key: str) -> str:
+    parts = [issue_key, source.source_name, *chunk_search_blobs(source.chunks)]
+    return " ".join(part for part in parts if part).lower()[:800]
+
+
+def _merge_search_text(existing: str, incoming: str) -> str:
+    parts: list[str] = []
+    for part in (existing, incoming):
+        text = (part or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    return " ".join(parts)[:_SEARCH_TEXT_CAP]
 
 
 def _infer_file_path(meta: dict[str, Any]) -> str | None:
@@ -164,10 +194,14 @@ def _resolve_issue_key(source: ProjectSource, meta: dict[str, Any]) -> str:
     return keys[0] if keys else ""
 
 
-def _project_incident(store: ContextGraphStore, source: ProjectSource) -> dict[str, Any]:
+def _project_incident(
+    store: ContextGraphStore,
+    source: ProjectSource,
+    issue_key: str | None = None,
+) -> dict[str, Any]:
     meta = _first_metadata(source.chunks)
     extra = source.extra
-    issue_key = _resolve_issue_key(source, meta)
+    issue_key = issue_key or _resolve_issue_key(source, meta)
     if not issue_key:
         return {"status": "skipped", "reason": "missing_issue_key"}
     status = str(extra.get("status") or meta.get("status") or "").strip()
@@ -206,13 +240,21 @@ def _project_incident(store: ContextGraphStore, source: ProjectSource) -> dict[s
     )
     existing = store.get_node(inc_id)
     previous_status = str((existing.properties.get("status") if existing else "") or "")
-    store.merge_node(
-        GraphNode(
-            inc_id,
-            ("Incident",),
-            {**base, "issue_key": issue_key, "status": status},
-        )
-    )
+    search_text = _search_text(source, issue_key)
+    if existing and existing.properties.get("search_text"):
+        search_text = _merge_search_text(str(existing.properties["search_text"]), search_text)
+    incident_props: dict[str, Any] = {
+        **base,
+        "issue_key": issue_key,
+        "status": status,
+        "search_text": search_text,
+    }
+    if existing and source.source_type in BODY_LINKED_SOURCE_TYPES:
+        for field in _INCIDENT_IDENTITY_FIELDS:
+            kept = existing.properties.get(field)
+            if kept:
+                incident_props[field] = kept
+    store.merge_node(GraphNode(inc_id, ("Incident",), incident_props))
     store.merge_edge(
         _edge(inc_id, proj_id, "BELONGS_TO", tenant_id=tenant_id, project_id=project_id, observed_at=observed_at, authority=authority)
     )

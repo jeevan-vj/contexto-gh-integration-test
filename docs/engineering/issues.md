@@ -1067,3 +1067,49 @@ Empty re-index history is `ok`: ingest already wrote the search index. Banner st
 ### Date
 
 2026-08-26
+
+## Issue
+
+Context graph expanded only when the question already named an issue key
+
+### Symptoms
+
+- Neo4j traversal ignored `CONTEXT_GRAPH_MAX_HOPS` (`del max_hops`) and did not drop closed relationships.
+- Root-cause and resolution structure never reached synthesis. The badge counted links. The prompt saw only chunk text.
+- Slack, email, and runbooks linked to an incident only when the filename contained the key.
+- A question such as "what fixed month-end settlement last time" with no key never entered the graph unless vector search had already returned that incident's chunk.
+
+### Root Cause
+
+CG-1..5 shipped a typed projection and a chunk-id expander. Ranking, the prompt, body identity, and the Neo4j walk were thinner than the in-memory store used in tests.
+
+### Solution
+
+- Clamp Neo4j hops to 1..5, filter `valid_to` on relationships and intermediate nodes, and keep the best path per chunk.
+- Re-projection keeps the earlier `valid_from` on edges.
+- Rank `RESOLVED_BY` plus `human_approved` first. Synthesis evidence gets `prior_resolution` and `graph_path`. Citations do not.
+- Project `slack_message`, `email`, `teams_thread`, `confluence_page`, and `document` when the body names an issue key (max 5). Store `search_text` on `Incident`. A body link does not replace an existing ticket's `source_name`, `source_type`, or `status`.
+- If the question has no issue key, seed up to 3 incidents with at least two distinctive token hits. An explicit key does not fuzzy-add others.
+- Rebuild scrolls the body-linked source types. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays false until a new `--live-neo4j` A/B.
+
+### Verification
+
+- Context-graph suite plus synthesis streaming: 56 passed, including body-link identity (`tests/test_context_graph_recall.py` and the existing context-graph suite, plus `tests/test_synthesis_streaming.py`).
+- Live Neo4j A/B not re-run.
+
+### Prevention
+
+- Do not treat the in-memory store as proof of the Cypher walk. `traverse_evidence_cypher()` is the Neo4j contract.
+- Do not copy graph path fields onto `Citation`.
+
+### Related Files
+
+- `backend/app/context_graph/schema.py`
+- `backend/app/context_graph/search.py`
+- `backend/app/context_graph/projection.py`
+- `backend/app/agents/synthesis.py`
+- `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`
+
+### Date
+
+2026-10-02

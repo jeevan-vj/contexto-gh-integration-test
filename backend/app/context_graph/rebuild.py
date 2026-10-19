@@ -8,7 +8,7 @@ from qdrant_client.http import models as qm
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.context_graph.models import ProjectSource, should_project_source
+from app.context_graph.models import BODY_LINKED_SOURCE_TYPES, ProjectSource, should_project_source
 from app.context_graph.projection import project_source
 from app.context_graph.store import get_context_graph_store
 from app.logging import get_logger
@@ -45,7 +45,7 @@ def rebuild_context_graph(*, tenant_id: int | None = None) -> dict[str, Any]:
 def _reproject_qdrant_sources(store, *, tenant_id: int | None) -> int:
     settings = get_settings()
     client = get_qdrant_client()
-    source_types = ("jira_issue", "github_issue", "github_pr", "document")
+    source_types = ("jira_issue", "github_issue", "github_pr", *tuple(sorted(BODY_LINKED_SOURCE_TYPES)))
     grouped: dict[tuple[int, int, str, str], list[dict[str, Any]]] = {}
     for source_type in source_types:
         must = [qm.FieldCondition(key="source_type", match=qm.MatchValue(value=source_type))]

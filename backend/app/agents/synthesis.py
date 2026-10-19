@@ -351,6 +351,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             "start_time": payload.get("video_start_time"),
             "end_time": payload.get("video_end_time"),
         }
+        graph = item.get("context_graph") or {}
+        if isinstance(graph, dict) and graph:
+            path = [str(rel) for rel in (graph.get("path_rel_types") or [])]
+            evidence_item["prior_resolution"] = graph.get("authority") == "human_approved" or "RESOLVED_BY" in path
+            evidence_item["graph_hops"] = graph.get("hops")
+            evidence_item["graph_path"] = path
 
         if source_type == "source_code":
             meta = payload.get("metadata", {})
@@ -651,6 +657,7 @@ ANSWER FORMATTING:
 - Use **bold** for section headings
 - Prefix KB-sourced content with [KB]
 - Prefix past resolved-ticket memory with [Previous Resolution]
+- When an evidence item has prior_resolution true, prefer that approved fix over similar unapproved chunks and prefix the claim with [Previous Resolution]
 
 SOURCE CODE REFERENCES:
 - When evidence includes source_code items, reference the exact file_path and line range

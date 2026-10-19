@@ -47,7 +47,13 @@ MERGE_EDGE = """
 MATCH (a:ContextNode {node_id: $source_id})
 MATCH (b:ContextNode {node_id: $target_id})
 MERGE (a)-[r:%s]->(b)
+WITH r, r.valid_from AS old_from
 SET r += $props
+SET r.valid_from = CASE
+  WHEN old_from IS NULL THEN r.valid_from
+  WHEN $valid_from IS NULL OR old_from < $valid_from THEN old_from
+  ELSE $valid_from
+END
 RETURN type(r) AS rel_type
 """
 
@@ -86,7 +92,17 @@ WHERE ($label IS NULL OR $label IN labels(n))
 RETURN count(n) AS count
 """
 
-TRAVERSE_EVIDENCE = """
+_TRAVERSE_REL_TYPES = (
+    "BELONGS_TO|RESOLVED_BY|HAS_ROOT_CAUSE|HAS_ACTION|VERIFIED_BY|"
+    "SUPPORTED_BY|DERIVED_FROM|HAS_FACT"
+)
+_TRAVERSE_HOP_CAP = 5
+
+
+def traverse_evidence_cypher(max_hops: int) -> str:
+    """Static Cypher with a clamped hop depth. Neo4j cannot parameterize *1..n."""
+    hops = max(1, min(int(max_hops), _TRAVERSE_HOP_CAP))
+    return """
 MATCH (seed:ContextNode)
 WHERE seed.tenant_id = $tenant_id
   AND ($project_id IS NULL OR seed.project_id = $project_id)
@@ -97,20 +113,65 @@ WHERE seed.tenant_id = $tenant_id
   )
   AND seed.valid_from <= $as_of
   AND (seed.valid_to IS NULL OR seed.valid_to > $as_of)
-OPTIONAL MATCH path = (seed)-[r:BELONGS_TO|RESOLVED_BY|HAS_ROOT_CAUSE|HAS_ACTION|VERIFIED_BY|SUPPORTED_BY|DERIVED_FROM|HAS_FACT*1..3]-(linked:EvidenceChunk)
+OPTIONAL MATCH path = (seed)-[r:__RELS__*1..__HOPS__]-(linked:EvidenceChunk)""".replace(
+        "__RELS__", _TRAVERSE_REL_TYPES
+    ).replace("__HOPS__", str(hops)) + """
 WHERE linked.tenant_id = $tenant_id
   AND ($project_id IS NULL OR linked.project_id = $project_id)
   AND linked.valid_from <= $as_of
   AND (linked.valid_to IS NULL OR linked.valid_to > $as_of)
-  AND ALL(rel IN relationships(path) WHERE rel.tenant_id = $tenant_id)
-WITH seed, linked, path
+  AND ALL(rel IN relationships(path) WHERE rel.tenant_id = $tenant_id
+        AND rel.valid_from <= $as_of
+        AND (rel.valid_to IS NULL OR rel.valid_to > $as_of))
+  AND ALL(node IN nodes(path) WHERE node.tenant_id = $tenant_id
+        AND ($project_id IS NULL OR node.project_id = $project_id)
+        AND node.valid_from <= $as_of
+        AND (node.valid_to IS NULL OR node.valid_to > $as_of))
+WITH linked, path
 WHERE linked IS NOT NULL
-RETURN DISTINCT linked.chunk_id AS chunk_id,
-       length(path) AS hops,
-       coalesce(linked.authority, 'connector') AS authority,
-       linked.valid_to IS NULL AS current,
-       [rel IN relationships(path) | type(rel)] AS path_rel_types
-ORDER BY current DESC, hops ASC
+WITH linked.chunk_id AS chunk_id,
+     length(path) AS hops,
+     coalesce(linked.authority, 'connector') AS authority,
+     linked.valid_to IS NULL AS current,
+     [rel IN relationships(path) | type(rel)] AS path_rel_types
+ORDER BY current DESC,
+         CASE WHEN 'RESOLVED_BY' IN path_rel_types THEN 0 ELSE 1 END,
+         CASE WHEN authority = 'human_approved' THEN 0 ELSE 1 END,
+         hops ASC
+WITH chunk_id, collect({
+    hops: hops,
+    authority: authority,
+    current: current,
+    path_rel_types: path_rel_types
+})[0] AS best
+RETURN chunk_id,
+       best.hops AS hops,
+       best.authority AS authority,
+       best.current AS current,
+       best.path_rel_types AS path_rel_types
+ORDER BY best.current DESC,
+         CASE WHEN 'RESOLVED_BY' IN best.path_rel_types THEN 0 ELSE 1 END,
+         CASE WHEN best.authority = 'human_approved' THEN 0 ELSE 1 END,
+         best.hops ASC
+LIMIT $limit
+"""
+
+
+TRAVERSE_EVIDENCE = traverse_evidence_cypher(3)
+
+MATCH_ISSUE_KEYS = """
+MATCH (n:Incident)
+WHERE n.tenant_id = $tenant_id
+  AND ($project_id IS NULL OR n.project_id = $project_id)
+  AND n.valid_from <= $as_of
+  AND (n.valid_to IS NULL OR n.valid_to > $as_of)
+WITH n,
+     size([token IN $tokens WHERE toLower(
+       coalesce(n.search_text, '') + ' ' + coalesce(n.issue_key, '') + ' ' + coalesce(n.source_name, '')
+     ) CONTAINS token]) AS hits
+WHERE hits >= $min_hits AND coalesce(n.issue_key, '') <> ''
+RETURN n.issue_key AS issue_key, hits
+ORDER BY hits DESC, issue_key ASC
 LIMIT $limit
 """
 

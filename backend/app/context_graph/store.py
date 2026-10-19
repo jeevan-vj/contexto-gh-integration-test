@@ -18,11 +18,12 @@ from app.context_graph.schema import (
     COUNT_NODES,
     GET_NODE,
     HEALTH_QUERY,
+    MATCH_ISSUE_KEYS,
     MERGE_EDGE,
     MERGE_NODE_NO_APOC,
     SCHEMA_STATEMENTS,
     SET_LABEL_STATEMENTS,
-    TRAVERSE_EVIDENCE,
+    traverse_evidence_cypher,
 )
 from app.logging import get_logger
 
@@ -51,6 +52,22 @@ def _parse_dt(value: datetime | str | None) -> datetime | None:
     text = str(value).replace("Z", "+00:00")
     parsed = datetime.fromisoformat(text)
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _keep_earlier_valid_from(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(existing)
+    old_from = _parse_dt(merged.get("valid_from"))
+    new_from = _parse_dt(incoming.get("valid_from"))
+    merged.update(incoming)
+    if old_from and (new_from is None or old_from < new_from):
+        merged["valid_from"] = _iso(old_from)
+    return merged
+
+
+def _hit_rank(hit: GraphHit) -> tuple:
+    resolved = "RESOLVED_BY" in hit.path_rel_types
+    approved = hit.authority == "human_approved"
+    return (not hit.current, not resolved, not approved, hit.hops, hit.chunk_id)
 
 
 def _in_window(props: dict[str, Any], as_of: datetime) -> bool:
@@ -92,6 +109,16 @@ class ContextGraphStore(Protocol):
         max_hops: int = 3,
         limit: int = 8,
     ) -> list[GraphHit]: ...
+    def match_issue_keys(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int | None,
+        tokens: list[str],
+        as_of: datetime | None = None,
+        min_hits: int = 2,
+        limit: int = 3,
+    ) -> list[str]: ...
     def clear_contexto_nodes(self, *, tenant_id: int | None = None) -> int: ...
 
 
@@ -144,6 +171,18 @@ class NullContextGraphStore:
     ) -> list[GraphHit]:
         return []
 
+    def match_issue_keys(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int | None,
+        tokens: list[str],
+        as_of: datetime | None = None,
+        min_hits: int = 2,
+        limit: int = 3,
+    ) -> list[str]:
+        return []
+
     def clear_contexto_nodes(self, *, tenant_id: int | None = None) -> int:
         return 0
 
@@ -172,12 +211,7 @@ class InMemoryContextGraphStore:
         props = dict(node.properties)
         existing = self.nodes.get(node.node_id)
         if existing:
-            merged = dict(existing.properties)
-            old_from = _parse_dt(merged.get("valid_from"))
-            new_from = _parse_dt(props.get("valid_from"))
-            merged.update(props)
-            if old_from and (new_from is None or old_from < new_from):
-                merged["valid_from"] = _iso(old_from)
+            merged = _keep_earlier_valid_from(existing.properties, props)
             labels = tuple(dict.fromkeys((*existing.labels, *node.labels, "ContextNode")))
             self.nodes[node.node_id] = GraphNode(node.node_id, labels, merged)
             return
@@ -193,7 +227,9 @@ class InMemoryContextGraphStore:
                 and existing.target_id == edge.target_id
                 and existing.rel_type == edge.rel_type
             ):
-                existing.properties.update(edge.properties)
+                merged = _keep_earlier_valid_from(existing.properties, edge.properties)
+                existing.properties.clear()
+                existing.properties.update(merged)
                 return
         self.edges.append(
             GraphEdge(edge.source_id, edge.target_id, edge.rel_type, dict(edge.properties))
@@ -312,27 +348,35 @@ class InMemoryContextGraphStore:
                 seeds.append(node.node_id)
 
         hits: dict[str, GraphHit] = {}
+
+        def consider(node: GraphNode, hops: int, path: tuple[str, ...]) -> None:
+            if "EvidenceChunk" not in node.labels or hops <= 0:
+                return
+            chunk_id = str(node.properties.get("chunk_id") or "")
+            if not chunk_id:
+                return
+            candidate = GraphHit(
+                chunk_id=chunk_id,
+                hops=hops,
+                authority=str(node.properties.get("authority") or "connector"),
+                current=node.properties.get("valid_to") is None,
+                path_rel_types=path,
+            )
+            current = hits.get(chunk_id)
+            if current is None or _hit_rank(candidate) < _hit_rank(current):
+                hits[chunk_id] = candidate
+
         for seed in seeds:
             queue: deque[tuple[str, int, tuple[str, ...]]] = deque([(seed, 0, ())])
             visited = {seed}
             while queue:
                 current_id, hops, path = queue.popleft()
                 node = self.nodes.get(current_id)
-                if node and "EvidenceChunk" in node.labels and hops > 0:
-                    chunk_id = str(node.properties.get("chunk_id") or "")
-                    if chunk_id and chunk_id not in hits:
-                        hits[chunk_id] = GraphHit(
-                            chunk_id=chunk_id,
-                            hops=hops,
-                            authority=str(node.properties.get("authority") or "connector"),
-                            current=node.properties.get("valid_to") is None,
-                            path_rel_types=path,
-                        )
+                if node:
+                    consider(node, hops, path)
                 if hops >= max_hops:
                     continue
                 for neighbor, rel_type in adjacency.get(current_id, []):
-                    if neighbor in visited:
-                        continue
                     neighbor_node = self.nodes.get(neighbor)
                     if neighbor_node is None:
                         continue
@@ -343,11 +387,59 @@ class InMemoryContextGraphStore:
                         continue
                     if not _in_window(nprops, as_of):
                         continue
+                    next_path = (*path, rel_type)
+                    consider(neighbor_node, hops + 1, next_path)
+                    if neighbor in visited:
+                        continue
                     visited.add(neighbor)
-                    queue.append((neighbor, hops + 1, (*path, rel_type)))
+                    queue.append((neighbor, hops + 1, next_path))
 
-        ranked = sorted(hits.values(), key=lambda hit: (not hit.current, hit.hops, hit.chunk_id))
+        ranked = sorted(hits.values(), key=_hit_rank)
         return ranked[:limit]
+
+    def match_issue_keys(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int | None,
+        tokens: list[str],
+        as_of: datetime | None = None,
+        min_hits: int = 2,
+        limit: int = 3,
+    ) -> list[str]:
+        if len(tokens) < min_hits:
+            return []
+        as_of = as_of or _now()
+        scored: list[tuple[int, str]] = []
+        for node in self.nodes.values():
+            if "Incident" not in node.labels:
+                continue
+            props = node.properties
+            if int(props.get("tenant_id", -1)) != tenant_id:
+                continue
+            if project_id is not None and int(props.get("project_id", -1)) != project_id:
+                continue
+            if not _in_window(props, as_of):
+                continue
+            haystack = " ".join(
+                [
+                    str(props.get("search_text") or ""),
+                    str(props.get("issue_key") or ""),
+                    str(props.get("source_name") or ""),
+                ]
+            ).lower()
+            hit_count = sum(1 for token in tokens if token in haystack)
+            issue_key = str(props.get("issue_key") or "")
+            if hit_count >= min_hits and issue_key:
+                scored.append((hit_count, issue_key))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        seen: list[str] = []
+        for _hits, issue_key in scored:
+            if issue_key not in seen:
+                seen.append(issue_key)
+            if len(seen) >= limit:
+                break
+        return seen
 
     def clear_contexto_nodes(self, *, tenant_id: int | None = None) -> int:
         if tenant_id is None:
@@ -415,7 +507,13 @@ class Neo4jContextGraphStore:
     def merge_edge(self, edge: GraphEdge) -> None:
         if edge.rel_type not in ALLOWED_REL_TYPES:
             raise ValueError(f"unsupported relationship type: {edge.rel_type}")
-        self._run(MERGE_EDGE % edge.rel_type, source_id=edge.source_id, target_id=edge.target_id, props=dict(edge.properties))
+        self._run(
+            MERGE_EDGE % edge.rel_type,
+            source_id=edge.source_id,
+            target_id=edge.target_id,
+            props=dict(edge.properties),
+            valid_from=edge.properties.get("valid_from"),
+        )
 
     def close_open_facts(self, *, parent_id: str, fact_type: str, closed_at: datetime) -> int:
         rows = self._run(
@@ -470,10 +568,9 @@ class Neo4jContextGraphStore:
         max_hops: int = 3,
         limit: int = 8,
     ) -> list[GraphHit]:
-        del max_hops  # bounded in static Cypher *1..3
         as_of = as_of or _now()
         rows = self._run(
-            TRAVERSE_EVIDENCE,
+            traverse_evidence_cypher(max_hops),
             tenant_id=tenant_id,
             project_id=project_id,
             seed_node_ids=seed_node_ids or [""],
@@ -496,7 +593,36 @@ class Neo4jContextGraphStore:
                     path_rel_types=tuple(row.get("path_rel_types") or ()),
                 )
             )
-        return hits
+        return sorted(hits, key=_hit_rank)[:limit]
+
+    def match_issue_keys(
+        self,
+        *,
+        tenant_id: int,
+        project_id: int | None,
+        tokens: list[str],
+        as_of: datetime | None = None,
+        min_hits: int = 2,
+        limit: int = 3,
+    ) -> list[str]:
+        if len(tokens) < min_hits:
+            return []
+        as_of = as_of or _now()
+        rows = self._run(
+            MATCH_ISSUE_KEYS,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            tokens=tokens,
+            as_of=_iso(as_of),
+            min_hits=min_hits,
+            limit=max(limit, 1),
+        )
+        seen: list[str] = []
+        for row in rows:
+            issue_key = str(row.get("issue_key") or "")
+            if issue_key and issue_key not in seen:
+                seen.append(issue_key)
+        return seen
 
     def clear_contexto_nodes(self, *, tenant_id: int | None = None) -> int:
         rows = self._run(CLEAR_CONTEXTO, tenant_id=tenant_id)

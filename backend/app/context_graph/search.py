@@ -7,7 +7,7 @@ from time import perf_counter
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.context_graph.models import extract_github_refs, extract_issue_keys
+from app.context_graph.models import extract_github_refs, extract_issue_keys, query_match_tokens
 from app.context_graph.store import get_context_graph_store
 from app.logging import get_logger
 from app.vectordb.client import get_qdrant_client
@@ -42,22 +42,31 @@ def search_incident_context(
         return [], metrics
 
     started = perf_counter()
-    issue_keys = list(
-        dict.fromkeys(
-            [
-                *(seed_issue_keys or []),
-                *extract_issue_keys(query),
-                *extract_github_refs(query),
-            ]
-        )
-    )
+    query_keys = list(dict.fromkeys([*extract_issue_keys(query), *extract_github_refs(query)]))
+    issue_keys = list(dict.fromkeys([*(seed_issue_keys or []), *query_keys]))
     chunk_ids = [str(item) for item in (seed_chunk_ids or []) if item]
-    if not issue_keys and not chunk_ids:
-        metrics["latency_ms"] = int((perf_counter() - started) * 1000)
-        return [], metrics
 
     try:
         store = get_context_graph_store()
+        if not query_keys:
+            tokens = query_match_tokens(query)
+            if len(tokens) >= 2:
+                try:
+                    matched = store.match_issue_keys(
+                        tenant_id=tenant_id,
+                        project_id=project_id,
+                        tokens=tokens,
+                        as_of=as_of,
+                    )
+                except Exception as exc:
+                    logger.warning("context_graph_text_seed_failed", error=str(exc))
+                    matched = []
+                for key in matched:
+                    if key not in issue_keys:
+                        issue_keys.append(key)
+        if not issue_keys and not chunk_ids:
+            metrics["latency_ms"] = int((perf_counter() - started) * 1000)
+            return [], metrics
         hits = store.traverse_evidence(
             tenant_id=tenant_id,
             project_id=project_id,
@@ -125,12 +134,15 @@ def _fetch_chunks_by_ids(
         hit = hop_by_id.get(str(rec.id))
         hops = hit.hops if hit else 1
         current = hit.current if hit else True
+        path = list(hit.path_rel_types) if hit else []
         approved = (hit.authority == "human_approved") if hit else False
         score = 0.82 - (0.04 * max(hops - 1, 0))
         if current:
             score += 0.04
         if approved:
-            score += 0.04
+            score += 0.08
+        if "RESOLVED_BY" in path:
+            score += 0.12
         result.append(
             {
                 "id": str(rec.id),
@@ -140,8 +152,9 @@ def _fetch_chunks_by_ids(
                     "hops": hops,
                     "current": current,
                     "authority": hit.authority if hit else "connector",
-                    "path_rel_types": list(hit.path_rel_types) if hit else [],
+                    "path_rel_types": path,
                 },
             }
         )
+    result.sort(key=lambda item: item["score"], reverse=True)
     return result

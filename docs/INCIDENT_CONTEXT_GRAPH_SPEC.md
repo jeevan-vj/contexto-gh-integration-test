@@ -1,6 +1,6 @@
 # Incident Context Graph — CG-1 spec
 
-Date: 2026-08-16 (ops update 2026-08-26)  
+Date: 2026-08-16 (ops update 2026-08-26, recall update 2026-10-02)  
 Roadmap: `CG-1`  
 ADR: [`ADR-0004`](./architecture/ADR-0004-context-graph-projection.md)
 
@@ -22,6 +22,10 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 - Restore rebuilds only Contexto-managed labels from Qdrant incident sources + Postgres approvals.
 - Chat Resolve & Save drafts a structured resolution, then approve writes `IncidentResolution` + `resolved_incident` (no auto `resolved_chat` index).
 - GitHub issues/PRs and issue-keyed documents project as incidents; `source_code` citations attach as evidence.
+- Slack, email, Teams, Confluence, and documents also project when the body names an issue key (at most five keys). A later mention keeps an existing ticket's `source_name`, `source_type`, and `status`, and appends the mention onto `search_text`. `source_code` stays out of `SUPPORTED_SOURCE_TYPES`.
+- A question with no issue key can seed up to three current incidents by distinctive token overlap on `search_text`. An explicit issue key does not fuzzy-add other incidents.
+- Neo4j traversal clamps hops to 1..5, drops closed relationships and intermediate nodes, and keeps the best path per chunk (`RESOLVED_BY`, then `human_approved`, then fewer hops).
+- Synthesis evidence may include `prior_resolution`, `graph_hops`, and `graph_path`. Citations stay Qdrant fields only.
 - Source delete closes temporal facts (`valid_to`) instead of `DETACH DELETE`.
 - SSE `done` and `agent_trace_json` expose `context_graph_*` metrics; the UI badge is not a citation.
 - `GET /health` and `GET /health/live` stay process liveness. `GET /health/ready` is structured (Postgres, Qdrant, Redis, production config, optional chat LLM). When the graph flag is on, Neo4j must also be reachable or ready returns 503. Chat remains fail-soft.
@@ -56,9 +60,12 @@ Every node/edge carries `tenant_id`, `project_id`, stable source identity, `obse
 `search_incident_context(query, tenant_id, project_id, seed_chunk_ids, as_of)`:
 
 1. Extract Jira-style keys (`[A-Z][A-Z0-9]+-\d+`), GitHub refs (`owner/repo#123` / `#123` with seed repo), plus vector-result chunk IDs as seeds.
-2. Traverse only the allow-listed edge types at `CONTEXT_GRAPH_MAX_HOPS`.
-3. Resolve hits to Qdrant point IDs and defense-in-depth filter tenant/project.
-4. Rank current / approved / short paths first; merge via existing RRF.
+2. When the question itself has no issue key, add up to three issue keys whose `search_text` contains at least two distinctive tokens from the question (stopwords dropped, token length at least 5).
+3. Traverse only the allow-listed edge types. Hop depth is `CONTEXT_GRAPH_MAX_HOPS`, clamped to 1..5 inside the Cypher pattern because Neo4j cannot parameterize `*1..n`.
+4. Drop relationships and intermediate nodes outside the `as_of` window (`valid_to` included). Re-projection keeps the earlier `valid_from` on nodes and edges.
+5. Resolve hits to Qdrant point IDs and defense-in-depth filter tenant/project.
+6. Keep one path per chunk: current, then a path through `RESOLVED_BY`, then `human_approved`, then fewer hops. Merge that list via existing RRF.
+7. Synthesis sees `prior_resolution` / `graph_path` on evidence items and is told to prefer an approved prior fix. Those fields are not copied onto citations.
 
 Request state: `context_graph_used`, `context_graph_result_count`, `context_graph_latency_ms`, `context_graph_degraded`.
 
@@ -68,7 +75,8 @@ Request state: `context_graph_used`, `context_graph_result_count`, `context_grap
 - Enabled but unreachable: `/health/ready` fails; chat still returns vector results.
 - Re-approve same automation run: one `IncidentResolution` row, same `source_name`, no duplicate graph identities.
 - Cross-tenant seed: rejected even if Neo4j returned it.
-- `as_of` before a later status/resolution: closed facts are excluded.
+- `as_of` before a later status/resolution: closed facts and closed edges are excluded.
+- Question names an issue key: do not add other incidents by token overlap.
 
 ## Out of scope
 

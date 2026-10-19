@@ -125,6 +125,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | CG-4 | **Graph metrics in chat** | P1 | ✅ `done` | | Expose `context_graph_*` on SSE `done` + `agent_trace`; non-citation UI badge |
 | CG-5 | **Delete / reconcile** | P1 | ✅ `done` | | Close temporal graph facts on `delete_chunks_by_source`; fail-soft if Neo4j is down |
 | CG-OPS | **Live Neo4j solidity** | P1 | ✅ `done` | | Live A/B `--live-neo4j`; `/health/ready`; restore fail-closed; rebuild hydrates `source_code` citations. Code default stays off. |
+| CG-6 | **Recall: path in synthesis, body links, text seeds** | P1 | ✅ `done` | | Approved `RESOLVED_BY` paths rank first and reach the prompt as `prior_resolution` (not a citation). Body-linked slack/email/Teams/Confluence/docs project on issue keys in the text without replacing the ticket identity. Questions with no key seed from `search_text`. Neo4j hop depth and closed edges match the in-memory store. |
 
 ---
 
@@ -349,6 +350,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-26 | CG-OPS: live Neo4j eval + ready/restore/rebuild contracts | Isolated `--live-neo4j` A/B recalled prior resolution. `/health/ready` probes Bolt when the flag is on. Daily enable is an env flip after eval. |
 | 2026-08-26 | EVAL-MSP-1: tenant=customer, project=system | Additive Apex MSP fixture (Harbour Bank + Metro Health). ShopMax stays the single-retailer demo. Isolation via `forbid_keywords`. |
 | 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
+| 2026-10-02 | CG-6: graph recall uses the path | Synthesis sees approved resolution paths. Body text can link slack/email/docs to an issue. Token overlap seeds incidents when the question has no key. Daily flag stays off until a fresh `--live-neo4j` A/B. |
 
 ---
 

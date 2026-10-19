@@ -11,9 +11,68 @@ ISSUE_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 GITHUB_REF_RE = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b")
 HASH_ISSUE_RE = re.compile(r"(?<![A-Za-z0-9/])#(\d+)\b")
 
-SUPPORTED_SOURCE_TYPES = frozenset(
-    {"jira_issue", "resolved_incident", "github_issue", "github_pr", "document"}
+BODY_LINKED_SOURCE_TYPES = frozenset(
+    {
+        "document",
+        "slack_message",
+        "email",
+        "teams_thread",
+        "confluence_page",
+    }
 )
+
+SUPPORTED_SOURCE_TYPES = frozenset(
+    {
+        "jira_issue",
+        "resolved_incident",
+        "github_issue",
+        "github_pr",
+        *BODY_LINKED_SOURCE_TYPES,
+    }
+)
+
+_QUERY_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "again",
+        "being",
+        "could",
+        "during",
+        "error",
+        "errors",
+        "fixed",
+        "fixes",
+        "from",
+        "have",
+        "having",
+        "incident",
+        "incidents",
+        "issue",
+        "issues",
+        "last",
+        "need",
+        "please",
+        "same",
+        "similar",
+        "that",
+        "their",
+        "there",
+        "these",
+        "this",
+        "those",
+        "time",
+        "what",
+        "when",
+        "where",
+        "which",
+        "with",
+        "would",
+        "your",
+    }
+)
+
+_MAX_LINKED_ISSUE_KEYS = 5
 
 ALLOWED_REL_TYPES = frozenset(
     {
@@ -75,6 +134,81 @@ def extract_github_refs(text: str, *, repo: str | None = None) -> list[str]:
     return seen
 
 
+def query_match_tokens(text: str, *, limit: int = 8) -> list[str]:
+    """Distinctive lowercase tokens used to seed incidents when no issue key is present."""
+    if not text:
+        return []
+    seen: list[str] = []
+    for token in re.findall(r"[a-z0-9][a-z0-9_-]{4,}", text.lower()):
+        if token in _QUERY_STOPWORDS or token.isdigit() or token in seen:
+            continue
+        seen.append(token)
+        if len(seen) >= limit:
+            break
+    return seen
+
+
+def chunk_search_blobs(chunks: list[dict[str, Any]] | None) -> list[str]:
+    blobs: list[str] = []
+    for chunk in chunks or []:
+        payload = chunk.get("payload") or {}
+        meta = payload.get("metadata") or chunk.get("metadata") or {}
+        parts = [
+            chunk.get("text"),
+            chunk.get("chunk_text"),
+            chunk.get("content"),
+            chunk.get("source_name"),
+            payload.get("chunk_text"),
+            payload.get("text"),
+            payload.get("content"),
+            payload.get("source_name"),
+            payload.get("issue_key"),
+            meta.get("issue_key"),
+            meta.get("source_name"),
+        ]
+        blobs.append(" ".join(str(part) for part in parts if part))
+    return blobs
+
+
+def linked_issue_keys(
+    source_name: str,
+    chunks: list[dict[str, Any]] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> list[str]:
+    """Issue keys and GitHub refs named by a source name, metadata, or body."""
+    seen: list[str] = []
+
+    def add(key: Any) -> None:
+        text = str(key or "").strip()
+        if text and text not in seen:
+            seen.append(text)
+
+    extra = extra or {}
+    add(extra.get("issue_key"))
+    blobs = [source_name, *chunk_search_blobs(chunks)]
+    for blob in blobs:
+        for key in extract_issue_keys(blob):
+            add(key)
+        for key in extract_github_refs(blob):
+            add(key)
+    for chunk in chunks or []:
+        payload = chunk.get("payload") or {}
+        meta = payload.get("metadata") or chunk.get("metadata") or {}
+        add(meta.get("issue_key") or payload.get("issue_key") or chunk.get("issue_key"))
+        repo = meta.get("repo") or payload.get("repo") or extra.get("repo")
+        number = (
+            meta.get("issue_number")
+            or meta.get("pr_number")
+            or payload.get("issue_number")
+            or payload.get("pr_number")
+            or extra.get("issue_number")
+            or extra.get("pr_number")
+        )
+        if repo and number:
+            add(f"{repo}#{number}")
+    return seen[:_MAX_LINKED_ISSUE_KEYS]
+
+
 def seed_issue_keys_from_chunks(chunks: list[dict[str, Any]] | None) -> list[str]:
     seen: list[str] = []
     for chunk in chunks or []:
@@ -106,15 +240,9 @@ def should_project_source(
 ) -> bool:
     if source_type in {"jira_issue", "resolved_incident", "github_issue", "github_pr"}:
         return True
-    if source_type != "document":
+    if source_type not in BODY_LINKED_SOURCE_TYPES:
         return False
-    if extract_issue_keys(source_name) or extract_github_refs(source_name):
-        return True
-    for chunk in chunks or []:
-        meta = chunk.get("metadata") or (chunk.get("payload") or {}).get("metadata") or {}
-        if meta.get("issue_key") or extract_issue_keys(str(meta.get("source_name") or "")):
-            return True
-    return False
+    return bool(linked_issue_keys(source_name, chunks))
 
 
 def project_node_id(tenant_id: int, project_id: int) -> str:
