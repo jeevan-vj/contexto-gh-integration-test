@@ -47,6 +47,7 @@ Policy alignment: same stance as ADR-0002 (reference informs direction; do not c
 | Distil Q/A / resolution from threads | Resolved chat ingest (`chat_ingest`); Teams thread memory | 🟡 Partial | Extend Slack distillation + keep raw transcript for lexical hit |
 | “Bursting” (same-author message runs) | Not implemented | ❌ Gap | Optional after Slack thread correctness |
 | Recency decay (source-type aware) | `apply_recency_decay` after incident boost | ✅ Implemented (opt-in) | `rag_recency_decay_enabled`; half-lives in `ranking.py` |
+| Same-incident conflict (Unblocked pattern) | `annotate_source_conflicts` before synthesis | ✅ Implemented (2026-10-02) | Rank decay is separate. Labels require a shared issue key or GitHub ref and a timestamp gap of at least one hour. Reference: [`SOURCE_CONFLICTS.md`](./SOURCE_CONFLICTS.md). |
 | Max chunks / diversity per source | `apply_diversity_caps` at end of rerank node | ✅ Implemented (opt-in) | `rag_diversity_caps_enabled`; defaults 2/name, 4/type |
 | Neighbor / context expansion post-rerank | Parent-child at ingest only | 🟡 Partial | Expand neighbors after rerank if eval justifies |
 | Projects as reusable source bundles | Project = storage/query scope | ❌ Different model | Defer; large architecture change |

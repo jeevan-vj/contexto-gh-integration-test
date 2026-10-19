@@ -119,6 +119,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | R6 | **Production feature-flag profile** | P1 | ✅ `done` | | `RAG_PROFILE=production` in `app/rag/profile.py` |
 | R7 | **Source diversity caps** | P1 | ✅ `done` | | `apply_diversity_caps` in [`ranking.py`](../backend/app/agents/ranking.py); end of `rerank_node`; staging/production on |
 | R8 | **Source-type recency decay** | P1 | ✅ `done` | | `apply_recency_decay` after incident boost in `retrieval_node`; half-lives JSON override |
+| UG-1 | **Same-incident conflict labels** | P1 | ✅ `done` | | Shared issue key or GitHub ref plus a timestamp gap of at least one hour sets `freshness` `current`/`older` on the synthesis evidence payload only. Prompt forbids merging those facts. Undated siblings stay unlabeled. No Glean item ACL. Reference: [`SOURCE_CONFLICTS.md`](./SOURCE_CONFLICTS.md). |
 | CG-1 | **Neo4j incident context graph** | P1 | ✅ `done` | | Rebuildable Neo4j projection of `jira_issue` + approved `resolved_incident`; tenant-safe temporal traversal; vector+graph RRF; citations stay Qdrant-only. Spec: [`INCIDENT_CONTEXT_GRAPH_SPEC.md`](./INCIDENT_CONTEXT_GRAPH_SPEC.md), ADR-0004 |
 | CG-2 | **GitHub + issue-keyed documents** | P1 | ✅ `done` | | Project `github_issue` / `github_pr` and documents whose `issue_key` or `source_name` matches an issue key |
 | CG-3 | **Code/config evidence** | P1 | ✅ `done` | | Attach `source_code` citation/evidence chunks onto resolution and PR nodes without LLM extraction |
@@ -351,6 +352,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-26 | EVAL-MSP-1: tenant=customer, project=system | Additive Apex MSP fixture (Harbour Bank + Metro Health). ShopMax stays the single-retailer demo. Isolation via `forbid_keywords`. |
 | 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
 | 2026-10-02 | CG-6: graph recall uses the path | Synthesis sees approved resolution paths. Body text can link slack/email/docs to an issue. Token overlap seeds incidents when the question has no key. Daily flag stays off until a fresh `--live-neo4j` A/B. |
+| 2026-10-02 | UG-1: Unblocked-style conflict labels, not Glean ACL | Recency decay reorders chunks. It does not stop synthesis from blending a stale note with a newer ticket for the same issue. Label that pair in the prompt. Leave per-item source permissions for a later slice. |
 
 ---
 

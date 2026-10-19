@@ -40,6 +40,8 @@ From [`backend/app/config.py`](../backend/app/config.py) defaults — tune using
 
 Recency half-life defaults (days): Slack/Teams/resolved chat+incident = 30; GitHub/Jira tickets = 90; documents/code/wiki/SharePoint/etc. = 0 (no decay). See [`CEREBRAS_KB_ALIGNMENT.md`](./CEREBRAS_KB_ALIGNMENT.md) and [`backend/app/agents/ranking.py`](../backend/app/agents/ranking.py).
 
+Decay reorders chunks. It does not stop synthesis from blending two facts about the same incident. That label is separate and always on. See [`SOURCE_CONFLICTS.md`](./SOURCE_CONFLICTS.md).
+
 ## Golden eval (R4)
 
 ```bash

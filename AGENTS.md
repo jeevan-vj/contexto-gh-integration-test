@@ -93,6 +93,7 @@ The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB ar
 > **Improvement roadmap** (Jan, embeddings, agentic RAG, retrieval): track progress in [`docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`](docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md) 
 > **Embedding ops**: [`docs/EMBEDDING_OPS.md`](docs/EMBEDDING_OPS.md) · **RAG tuning / profiles**: [`docs/RAG_TUNING.md`](docs/RAG_TUNING.md)
 > **Cerebras KB patterns** (hybrid/RRF/threads/recency — not product parity): [`docs/CEREBRAS_KB_ALIGNMENT.md`](docs/CEREBRAS_KB_ALIGNMENT.md) · article: [How we built our knowledge base](https://www.cerebras.ai/blog/how-we-built-our-knowledge-base)
+> **Same-incident conflicts** (current vs older evidence): [`docs/SOURCE_CONFLICTS.md`](docs/SOURCE_CONFLICTS.md)
 
 ## Architecture
 

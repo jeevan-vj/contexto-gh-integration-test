@@ -4,6 +4,7 @@ import re
 from langgraph.config import get_config
 from pydantic import BaseModel, Field, ValidationError
 
+from app.agents.evidence_conflicts import annotate_source_conflicts
 from app.agents.state import AgentState
 from app.rag.persona import build_persona_section
 from app.agents.stream_events import get_stream_queue
@@ -407,9 +408,17 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             elif source_type == "resolved_incident":
                 evidence_item["issue_key"] = meta.get("issue_key")
 
+        updated_raw = payload.get("source_updated_at")
+        if updated_raw is not None:
+            try:
+                evidence_item["source_updated_at"] = int(updated_raw)
+            except (TypeError, ValueError):
+                pass
+
         evidence.append(evidence_item)
         chunk_lookup[chunk_id] = evidence_item
 
+    annotate_source_conflicts(evidence)
     return evidence, chunk_lookup
 
 
@@ -658,6 +667,13 @@ ANSWER FORMATTING:
 - Prefix KB-sourced content with [KB]
 - Prefix past resolved-ticket memory with [Previous Resolution]
 - When an evidence item has prior_resolution true, prefer that approved fix over similar unapproved chunks and prefix the claim with [Previous Resolution]
+
+SOURCE CONFLICTS:
+- Evidence items that name the same incident may include freshness "current" or "older"
+- State the current item's fact and cite its id
+- State that the older item is stale and cite its id
+- Do not merge current and older facts into one claim
+- If freshness is absent, do not guess which source is newer
 
 SOURCE CODE REFERENCES:
 - When evidence includes source_code items, reference the exact file_path and line range

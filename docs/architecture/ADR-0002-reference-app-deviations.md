@@ -33,10 +33,13 @@ Accepted direction from current analysis:
 - Keep tenant/project isolation as non-negotiable invariant across all integrations.
 - Keep connector design focused on reliable ingestion and reconciliation rather than broad UI automation first.
 - From Cerebras: adopt hybrid dense+sparse + RRF/IDF, rerank, thread-canonical conversational memory, and source-aware ranking controls when they improve incident recall — documented in `docs/CEREBRAS_KB_ALIGNMENT.md`.
+- From Unblocked (2026-10-02): when two evidence items share an issue key or GitHub ref and their `source_updated_at` values differ by at least one hour, label them `freshness=current|older` for synthesis and forbid merging the facts. Labels stay off citation cards. Reference: [`docs/SOURCE_CONFLICTS.md`](../SOURCE_CONFLICTS.md). Code: `backend/app/agents/evidence_conflicts.py`.
 
 Rejected parity goals for now:
 
-- Chasing full connector count parity with Onyx.
+- Chasing full connector count parity with Onyx or Glean.
+- Glean per-item source ACL (trim chunks to what that user could open in Jira, Slack, or GitHub). Tenant and project walls remain the isolation boundary until a dedicated slice.
+- Unblocked as a general "why does this code work" product. Conflict labels apply to incident evidence that shares a key, not to arbitrary code explanation.
 - Expanding into full chat/workflow/ticket product surfaces.
 - Introducing broad speculative architecture shifts without backlog priority and tests.
 - Copying Cerebras employee-directory / open-plugin / Postgres-only vector choices; those conflict with multi-tenant Qdrant + bounded LangGraph.
@@ -70,6 +73,7 @@ Disadvantages
 
 - `docs/CONTEXTO_VS_ONYX_GAP_ANALYSIS.md`
 - `docs/CEREBRAS_KB_ALIGNMENT.md`
+- `docs/SOURCE_CONFLICTS.md`
 - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
 - `docs/STABILITY_HARDENING_BACKLOG.md`
 - `AGENTS.md`
