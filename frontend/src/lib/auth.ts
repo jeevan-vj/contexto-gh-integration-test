@@ -1,5 +1,16 @@
+import { SESSION_COOKIE } from "@/lib/auth-route";
+
 const TOKEN_KEY = "contexto_access_token";
 const SCOPE_KEYS = ["contexto.tenantId", "contexto.projectId", "contexto.scopeMode"] as const;
+
+function writeSessionCookie(active: boolean) {
+  if (typeof document === "undefined") {
+    return;
+  }
+  document.cookie = active
+    ? `${SESSION_COOKIE}=1; Path=/; SameSite=Lax`
+    : `${SESSION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
 
 function clearPersistedScope() {
   if (typeof window === "undefined") {
@@ -13,6 +24,7 @@ function clearPersistedScope() {
 export function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
   clearPersistedScope();
+  writeSessionCookie(true);
 }
 
 export function getToken() {
@@ -21,6 +33,7 @@ export function getToken() {
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  writeSessionCookie(false);
 }
 
 export function signOut() {

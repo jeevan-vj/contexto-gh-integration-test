@@ -1,70 +1,65 @@
 # Project Status
 
-Current branch: `main`
+Current branch: `main` (STAB-010 uncommitted; factory notes still dirty and out of this slice)
 
-Current milestone: CG-6 context-graph recall (committed)
+Current milestone: STAB-010 frontend route protection
 
-Completion percentage: unit-tested; daily graph flag still off
+Completion percentage: unit-tested
 
 ---
 
 ## Completed (this slice)
 
-- Approved `RESOLVED_BY` paths rank ahead of shorter connector chunks and reach synthesis as `prior_resolution` / `graph_path`. Citations stay Qdrant fields.
-- Slack, email, Teams, Confluence, and documents project when the body names an issue key (max 5). `source_code` stays citation-attached.
-- Questions with no issue key seed up to 3 incidents from `search_text` (min 2 distinctive tokens). An explicit key does not fuzzy-add others.
-- Neo4j Cypher clamps hops to 1..5 and drops closed relationships and intermediate nodes. Re-projection keeps the earlier edge `valid_from`.
-- Spec: `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`. Problem note: `docs/engineering/issues.md` (2026-10-02).
-- STAB-007 and EVAL-MSP-1 are committed on `main` ahead of this slice.
+- Anonymous `/dashboard` visits redirect to `/login?next=` when the `contexto_session` cookie is missing.
+- `apiFetch` throws `ApiError`. HTTP 401 clears local auth. HTTP 403 does not.
+- Sign-out clears the JWT, workspace scope, and the session cookie.
+- Login shows FastAPI `detail` as text.
+- Spec status: `docs/STABILITY_HARDENING_BACKLOG.md` (STAB-010). Roadmap row: `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`.
 
 ---
 
-## Verification (2026-10-02)
+## Verification (2026-10-20)
 
 **Passed**
 
-- `pytest tests/test_context_graph_recall.py tests/test_context_graph_store.py tests/test_context_graph_github.py tests/test_context_graph_retrieval.py tests/test_context_graph_delete.py tests/test_context_graph_e2e.py tests/test_context_graph_rebuild.py tests/test_context_graph_enqueue.py tests/test_context_graph_ab_eval.py tests/test_source_code_synthesis.py tests/test_agents.py` → **93 passed**
+- `cd frontend && npm run test` → **80 passed** (29 files), including the STAB-010 auth tests
+- `cd frontend && npx tsc --noEmit --pretty false --incremental false` → exit 0
+- `curl -sI http://127.0.0.1:3100/dashboard` → `307` `location: /login?next=%2Fdashboard`
+- Same request with `Cookie: contexto_session=1` → `200`
 
 **Not run**
 
-- Live `python backend/scripts/ab_eval_context_graph.py --live-neo4j`
-- Full backend suite
-- Browser chat against a graph-enabled API
+- Playwright click-through of a failed login
+- Daily instance on `:3000` (that process is not this checkout)
 
 ---
 
 ## Outstanding tasks
 
-1. Next P1: STAB-010 frontend route protection.
-2. Re-run live Neo4j A/B before flipping `RAG_CONTEXT_GRAPH_ENABLED` on the daily instance.
-3. EVAL-MSP-1 browser click-through is still pending.
-4. MEM-3 SoR write-back remains P2 backlog.
-
----
-
-## End-user login (daily)
-
-- URL: http://127.0.0.1:3000
-- Demo account and tenant ids: `docs/eval/ENTERPRISE_MSP_DEMO.md`
+1. Commit STAB-010 when asked.
+2. Next P1: STAB-011 chat streaming and session failure visibility. Do not change SSE inside STAB-010.
+3. Existing browsers must sign in once so the session cookie is written.
+4. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays off until a fresh `--live-neo4j` A/B.
+5. MEM-3 SoR write-back remains P2 backlog.
 
 ---
 
 ## Important decisions
 
-- Chat LLM is reported on `/health/ready` but does not 503 (optional). Infra + insecure production config + Neo4j-when-enabled do 503.
-- Do not use `get_context_graph_store()` as a ready probe; it fail-softs to null.
-- Credential URLs in exception details are redacted; placeholder JWT value is never echoed.
-- Daily `RAG_CONTEXT_GRAPH_ENABLED` stays off until a fresh `--live-neo4j` A/B.
+- The session cookie is a presence flag (`contexto_session=1`), not a copy of the JWT. The API still requires the bearer token.
+- 401 clears local auth. 403 is a permission error and keeps the session.
+- `next` after login is limited to paths that start with `/dashboard`.
 
 ---
 
 ## Important files
 
-- `backend/app/context_graph/search.py`
-- `backend/app/context_graph/schema.py`
-- `backend/app/context_graph/projection.py`
-- `backend/app/agents/synthesis.py`
-- `backend/app/health/ready.py`
+- `frontend/src/lib/api-client.ts`
+- `frontend/src/lib/api-error.ts`
+- `frontend/src/lib/auth.ts`
+- `frontend/middleware.ts`
+- `frontend/src/app/dashboard/layout.tsx`
+- `frontend/src/app/login/page.tsx`
 
 ---
 
@@ -76,4 +71,4 @@ Completion percentage: unit-tested; daily graph flag still off
 
 ## Next recommended prompt
 
-Implement STAB-010 frontend route protection and auth error handling. Do not enable `RAG_CONTEXT_GRAPH_ENABLED` on the daily instance from the CG-6 commit alone.
+Implement STAB-011 only: make unknown SSE events, JSON-wrapped thread answers, and upload/session failures visible. Do not change route protection, CI, connectors, or `RAG_CONTEXT_GRAPH_ENABLED`.

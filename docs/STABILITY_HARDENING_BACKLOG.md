@@ -1,6 +1,6 @@
 # Stability Hardening Backlog
 
-Last updated: 2026-08-13
+Last updated: 2026-10-20
 
 This backlog tracks the robustness and stability work for Contexto. Future agents should pick one item at a time, implement it with tests first, update the item status, and append a progress note before ending the session.
 
@@ -237,7 +237,7 @@ flowchart LR
 ### STAB-010: Add Frontend Route Protection And Auth Error Handling
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done`
 - Area: Frontend auth, API client
 - Target files:
   - `frontend/src/lib/auth.ts`
@@ -347,6 +347,35 @@ flowchart LR
   - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
 
 ## Progress Log
+
+### 2026-10-20: STAB-010
+
+- Status: `done`
+- Summary:
+  - Anonymous `/dashboard` requests redirect to `/login?next=...` when the `contexto_session` cookie is missing. Middleware and the dashboard layout share that check.
+  - `setToken` writes the cookie. `signOut` removes the JWT, workspace scope keys, and the cookie.
+  - `apiFetch` and `apiFetchNoContent` throw `ApiError` with a parsed `detail`. HTTP 401 calls `signOut` and the unauthorized handler (default: navigate to `/login`). HTTP 403 throws `ApiError` and leaves the session in place.
+  - Login renders FastAPI `detail` as text. HTML documents and non-JSON bodies become a status fallback. `next` is accepted only when it starts with `/dashboard`.
+  - A localStorage token from before this change has no cookie, so the next dashboard visit asks for sign-in again.
+- Tests added:
+  - `frontend/src/lib/api-client.auth.test.ts`
+  - `frontend/src/lib/auth-route.test.ts`
+  - `frontend/src/lib/auth.test.ts` (session cookie)
+  - `frontend/src/app/login/login-error.test.ts`
+  - `frontend/src/components/layout/sign-in-required.test.ts`
+- Verification commands:
+  - `cd frontend && npm run test -- src/lib/api-client.auth.test.ts src/lib/auth-route.test.ts src/lib/auth.test.ts src/app/login/login-error.test.ts src/components/layout/sign-in-required.test.ts src/lib/api-client.briefings.test.ts src/lib/api-client.connectors.test.ts src/hooks/use-tenant-context.test.ts`
+  - `cd frontend && npx tsc --noEmit --pretty false --incremental false`
+  - `cd frontend && npm run test` → 80 passed
+- Docs updated:
+  - `docs/STABILITY_HARDENING_BACKLOG.md`
+  - `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`
+  - `docs/engineering/issues.md`
+  - `HANDOFF.md`
+- Follow-up risks:
+  - Existing browsers must sign in once so the session cookie is written.
+  - 403 does not sign the user out. Callers still need to show `ApiError.detail`.
+  - Next hardening candidate: STAB-011 (chat streaming failures). This slice does not change SSE.
 
 ### 2026-09-02: STAB-007
 

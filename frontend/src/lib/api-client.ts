@@ -1,4 +1,5 @@
-import { getToken } from "@/lib/auth";
+import { ApiError, safeErrorDetail } from "@/lib/api-error";
+import { getToken, signOut } from "@/lib/auth";
 import type { IndexMetadata, LlmStatusResponse, LocalHealthResponse } from "@/lib/llm-health";
 import type {
   Automation,
@@ -30,7 +31,29 @@ import type {
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export { ApiError, safeErrorDetail };
+
+type UnauthorizedHandler = (error: ApiError) => void;
+
+function defaultUnauthorizedHandler(error: ApiError) {
+  void error;
+  if (typeof window === "undefined" || window.location?.pathname === "/login") {
+    return;
+  }
+  window.location.assign("/login");
+}
+
+let unauthorizedHandler: UnauthorizedHandler = defaultUnauthorizedHandler;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
+  unauthorizedHandler = handler;
+}
+
+export function resetUnauthorizedHandler() {
+  unauthorizedHandler = defaultUnauthorizedHandler;
+}
+
+async function authorizedFetch(path: string, init?: RequestInit): Promise<Response> {
   const token = typeof window === "undefined" ? "" : getToken();
   const headers: HeadersInit = {
     ...(init?.headers || {}),
@@ -46,31 +69,24 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed: ${response.status}`);
+    const detail = safeErrorDetail(response.status, await response.text());
+    const error = new ApiError(response.status, detail);
+    if (response.status === 401) {
+      signOut();
+      unauthorizedHandler(error);
+    }
+    throw error;
   }
+  return response;
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await authorizedFetch(path, init);
   return response.json() as Promise<T>;
 }
 
 export async function apiFetchNoContent(path: string, init?: RequestInit): Promise<void> {
-  const token = typeof window === "undefined" ? "" : getToken();
-  const headers: HeadersInit = {
-    ...(init?.headers || {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-  if (!(init?.body instanceof FormData)) {
-    (headers as Record<string, string>)["Content-Type"] = "application/json";
-  }
-
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers,
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed: ${response.status}`);
-  }
+  await authorizedFetch(path, init);
 }
 
 export function getApiBaseUrl() {

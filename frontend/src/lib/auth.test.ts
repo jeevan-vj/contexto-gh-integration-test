@@ -64,4 +64,27 @@ describe("auth session", () => {
     expect(window.sessionStorage.getItem("contexto.tenantId")).toBeNull();
     expect(window.sessionStorage.getItem("contexto.projectId")).toBeNull();
   });
+
+  it("signOut clears the session cookie that middleware uses", async () => {
+    const writes: string[] = [];
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        set cookie(value: string) {
+          writes.push(value);
+        },
+        get cookie() {
+          return writes.join("; ");
+        },
+      },
+    });
+    const { setToken, signOut } = await import("@/lib/auth");
+    setToken("jwt-jordan");
+    signOut();
+
+    expect(writes.some((value) => value.startsWith("contexto_session=1"))).toBe(true);
+    expect(writes.some((value) => value.includes("contexto_session=") && value.includes("Max-Age=0"))).toBe(
+      true
+    );
+  });
 });

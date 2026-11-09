@@ -51,6 +51,7 @@ Use command docs to activate the workflow quickly instead of rewriting prompts e
 - `/.cursor/commands/commit-slice.md` - stage/commit only the current slice when user asks.
 - `/.cursor/commands/adr-new.md` - scaffold ADR records in `docs/architecture/`.
 - `/.cursor/commands/stab-pick.md` - claim next `STAB-*` item and prepare implementation prompt.
+- `/.cursor/commands/factory-run.md` - supervise a multi-role slice; `scripts/factory/check_gate.py` owns phase order.
 
 Recommended fast path:
 
@@ -60,6 +61,8 @@ Recommended fast path:
 4. `/verify-slice`
 5. `/session-handoff`
 6. `/commit-slice` (only when requested)
+
+Multi-role factory (v1 landed): [`docs/SOFTWARE_FACTORY.md`](SOFTWARE_FACTORY.md). `/factory-run` supervises specialized Cursor Tasks around this same loop. It does not replace the commands above and is not a product graph.
 
 ## Prompt templates
 
@@ -145,3 +148,31 @@ Do not push unless explicitly requested.
 - Keep product boundary and spec-first TDD guardrails as always-on behavior.
 - Keep architectural decisions and hard bug learnings in repository docs, not chat-only memory.
 - Prefer scriptable verification before browser-only checks unless the task is explicitly visual.
+
+### 2026-09-02: Software factory as Cursor supervisor, not product agents
+
+**Impacted components:** `docs/SOFTWARE_FACTORY.md` (spec). v1 files landed 2026-10-20.
+
+**Decision:** Adopt OpenClaw’s three-layer factory (supervisor / one-job skills / durable artifacts + gate scripts) using existing Cursor Task types. Coder stays on the parent agent (dirty-tree aware). Validator is a fresh Task that cannot edit production code. Phase order is owned by `check_gate.py`, not the model. Do not put factory orchestration in LangGraph.
+
+**Why:** One agent wearing planner+coder+reviewer+validator lets plans die in chat and lets “looks good” substitute for PASS/FAIL. OpenClaw’s plugin itself does not enforce order. That split is the useful part.
+
+**Constraints to preserve:**
+- Factory builds Contexto; it is not a chat/product feature or overnight PR bot.
+- Human confirm after plan; commit only when asked.
+- Max two fix-loops, then stop.
+- No custom `subagent_type`; map onto `explore` / `generalPurpose` / `bugbot` / `security-review`.
+
+### 2026-10-20: Factory v1 skills and gate scripts
+
+**Impacted components:** `.cursor/commands/factory-run.md`, `.cursor/skills/factory-*`, `.cursor/factory-runs/`, `scripts/factory/init_run.py`, `scripts/factory/check_gate.py`, `backend/tests/test_factory_gate.py`, `.gitignore`, `AGENTS.md`.
+
+**Decision:** Land role skills as playbooks. `check_gate.py` exits 2 when a phase is missing artifacts, `HUMAN_CONFIRM`, unanswered must-fix items, or `Verdict: PASS`. Planner and coder repeat the five product anti-drift checks before writing artifacts or code.
+
+**Why:** Always-on goal rules did not stop one chat from planning, coding, reviewing, and declaring success.
+
+**Constraints to preserve:**
+- Skills do not choose the next phase.
+- Planner and validator do not edit production code.
+- Validator is a fresh Task and ignores `implementation-log.md` as evidence.
+- No factory nodes in the product LangGraph.

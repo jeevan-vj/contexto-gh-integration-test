@@ -1113,3 +1113,39 @@ CG-1..5 shipped a typed projection and a chunk-id expander. Ranking, the prompt,
 ### Date
 
 2026-10-02
+
+## Issue
+
+Dashboard routes rendered without a session
+
+### Symptoms
+
+Opening `/dashboard` with an empty browser showed the chat shell. Expired API calls threw the raw response body, and the login form always said "Invalid credentials".
+
+### Root Cause
+
+The JWT lived only in `localStorage`, which Next middleware cannot read. `apiFetch` threw a generic `Error` with the response text. The login page ignored FastAPI `detail`.
+
+### Solution
+
+- `setToken` writes a `contexto_session` cookie. Middleware and the dashboard layout redirect to `/login?next=` when it is missing.
+- `signOut` clears the JWT, workspace scope keys, and that cookie.
+- `apiFetch` throws `ApiError`. HTTP 401 signs out and navigates to `/login`. HTTP 403 keeps the session and exposes `detail`.
+- Login renders `detail` as text. HTML bodies become a status fallback. `next` must start with `/dashboard`.
+
+### Prevention
+
+Keep the vitest coverage for `apiFetch` 401/403, the session cookie, login error markup, and the dashboard redirect.
+
+### Related Files
+
+- `frontend/src/lib/api-client.ts`
+- `frontend/src/lib/api-error.ts`
+- `frontend/src/lib/auth.ts`
+- `frontend/middleware.ts`
+- `frontend/src/app/dashboard/layout.tsx`
+- `frontend/src/app/login/page.tsx`
+
+### Date
+
+2026-10-20

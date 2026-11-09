@@ -3,7 +3,10 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { AuthErrorNotice } from "@/app/login/auth-error-notice";
 import { setToken } from "@/lib/auth";
+import { safeErrorDetail } from "@/lib/api-error";
+import { safeInternalPath } from "@/lib/auth-route";
 import { clearBootstrapCache } from "@/lib/bootstrap-cache";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 
@@ -41,11 +44,12 @@ function LoginForm() {
       })
         .then(async (response) => {
           if (!response.ok) {
-            throw new Error("SSO sign-in failed");
+            setError(safeErrorDetail(response.status, await response.text()));
+            return;
           }
           const data = (await response.json()) as { access_token: string };
           beginAuthenticatedSession(data.access_token);
-          router.replace("/dashboard");
+          router.replace(safeInternalPath(searchParams.get("next")));
         })
         .catch(() => {
           setError("SSO sign-in failed. Please retry from your identity provider.");
@@ -73,13 +77,13 @@ function LoginForm() {
     });
 
     if (!response.ok) {
-      setError("Invalid credentials");
+      setError(safeErrorDetail(response.status, await response.text()));
       return;
     }
 
     const data = (await response.json()) as { access_token: string };
     beginAuthenticatedSession(data.access_token);
-    router.push("/dashboard");
+    router.push(safeInternalPath(searchParams.get("next")));
   }
 
   return (
@@ -98,7 +102,7 @@ function LoginForm() {
           Sign in with SSO
         </a>
       ) : null}
-      {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+      <AuthErrorNotice message={error} />
     </main>
   );
 }

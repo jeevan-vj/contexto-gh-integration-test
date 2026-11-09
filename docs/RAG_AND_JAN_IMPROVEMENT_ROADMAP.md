@@ -177,6 +177,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | P5 | **OIDC / SSO** | P3 | ✅ `done` | | [`docs/OIDC_SSO.md`](./OIDC_SSO.md); `/api/auth/oidc/*` + login SSO button |
 | P6 | **RBAC** (curator/admin) | P3 | ✅ `done` | | `user_tenants.role`; ingest=curator+; admin APIs; `PATCH .../members/{id}/role` |
 | P7 | **Prompt-injection hygiene (synthesis)** | P1 | ✅ `done` | | SystemMessage vs HumanMessage split; all evidence/attachments/history marked untrusted; tests in `test_prompt_injection_guards.py`; notes in [`docs/engineering/issues.md`](./engineering/issues.md) |
+| STAB-010 | **Frontend route protection and auth errors** | P1 | ✅ `done` | | Anonymous `/dashboard` redirects to `/login`. `apiFetch` throws `ApiError` and clears the local session on 401. Sign-out clears the token and session cookie. Login shows backend `detail` as text. |
 
 ---
 
@@ -353,6 +354,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
 | 2026-10-02 | CG-6: graph recall uses the path | Synthesis sees approved resolution paths. Body text can link slack/email/docs to an issue. Token overlap seeds incidents when the question has no key. Daily flag stays off until a fresh `--live-neo4j` A/B. |
 | 2026-10-02 | UG-1: Unblocked-style conflict labels, not Glean ACL | Recency decay reorders chunks. It does not stop synthesis from blending a stale note with a newer ticket for the same issue. Label that pair in the prompt. Leave per-item source permissions for a later slice. |
+| 2026-10-20 | STAB-010: dashboard route protection and typed API errors | Missing `contexto_session` cookie redirects `/dashboard` to login. `apiFetch` throws `ApiError`. 401 clears local auth. 403 stays signed in. Login renders backend `detail` as text. |
 
 ---
 

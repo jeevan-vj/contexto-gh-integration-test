@@ -81,6 +81,12 @@ logs/
 # Media files
 *.mp4
 
+# Factory run artifacts (keep templates + README)
+.cursor/factory-runs/*
+!.cursor/factory-runs/_templates/
+!.cursor/factory-runs/_templates/**
+!.cursor/factory-runs/README.md
+
 # Misc
 *.bak
 *.tmp
