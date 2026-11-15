@@ -1,13 +1,21 @@
-import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.db import Tenant, User
+from app.models.db import Tenant, User, user_tenants
 from app.security.auth import hash_password
+from app.security.rbac import ROLE_ADMIN
+
+
+def _registration_row_counts(db_session: Session) -> tuple[int, int, int]:
+    tenant_count = db_session.scalar(select(func.count()).select_from(Tenant))
+    user_count = db_session.scalar(select(func.count()).select_from(User))
+    membership_count = db_session.scalar(select(func.count()).select_from(user_tenants))
+    return int(tenant_count or 0), int(user_count or 0), int(membership_count or 0)
 
 
 class TestRegister:
-    def test_register_new_user_and_tenant(self, client: TestClient):
+    def test_register_new_user_and_tenant(self, client: TestClient, db_session: Session):
         response = client.post(
             "/api/auth/register",
             json={"email": "newuser@test.com", "password": "securepass123", "tenant_name": "New Tenant"},
@@ -16,35 +24,93 @@ class TestRegister:
         data = response.json()
         assert "access_token" in data
         assert data["token_type"] == "bearer"
+        assert _registration_row_counts(db_session) == (1, 1, 1)
 
-    def test_register_existing_tenant(self, client: TestClient, test_tenant: Tenant):
+        registered_user = db_session.scalar(select(User).where(User.email == "newuser@test.com"))
+        assert registered_user is not None
+        role = db_session.scalar(
+            select(user_tenants.c.role).where(
+                user_tenants.c.user_id == registered_user.id,
+                user_tenants.c.tenant_id == registered_user.tenants[0].id,
+            )
+        )
+        assert role == ROLE_ADMIN
+
+    def test_register_existing_tenant_returns_stable_conflict(
+        self,
+        client: TestClient,
+        test_tenant: Tenant,
+    ):
         response = client.post(
             "/api/auth/register",
             json={"email": "another@test.com", "password": "securepass123", "tenant_name": test_tenant.name},
         )
-        assert response.status_code == 200
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Tenant name already exists"}
+        assert "access_token" not in response.json()
 
-    def test_register_duplicate_email(self, client: TestClient, test_user: User):
+    def test_register_existing_tenant_creates_no_user_or_membership(
+        self,
+        client: TestClient,
+        db_session: Session,
+        test_tenant: Tenant,
+    ):
+        counts_before = _registration_row_counts(db_session)
+        tenant_memberships_before = db_session.scalar(
+            select(func.count())
+            .select_from(user_tenants)
+            .where(user_tenants.c.tenant_id == test_tenant.id)
+        )
+
         response = client.post(
             "/api/auth/register",
-            json={"email": test_user.email, "password": "differentpass", "tenant_name": "Another Tenant"},
+            json={"email": "blocked@test.com", "password": "securepass123", "tenant_name": test_tenant.name},
+        )
+
+        db_session.expire_all()
+        assert db_session.scalar(select(User).where(User.email == "blocked@test.com")) is None
+        assert _registration_row_counts(db_session) == counts_before
+        tenant_memberships_after = db_session.scalar(
+            select(func.count())
+            .select_from(user_tenants)
+            .where(user_tenants.c.tenant_id == test_tenant.id)
+        )
+        assert tenant_memberships_after == tenant_memberships_before
+        assert response.status_code == 409
+
+    def test_register_duplicate_email(
+        self,
+        client: TestClient,
+        db_session: Session,
+        test_user: User,
+        test_tenant: Tenant,
+    ):
+        counts_before = _registration_row_counts(db_session)
+        response = client.post(
+            "/api/auth/register",
+            json={"email": test_user.email, "password": "differentpass", "tenant_name": test_tenant.name},
         )
         assert response.status_code == 409
-        assert "already in use" in response.json()["detail"]
+        assert response.json() == {"detail": "Email already in use"}
+        assert _registration_row_counts(db_session) == counts_before
 
-    def test_register_invalid_email(self, client: TestClient):
+    def test_register_invalid_email(self, client: TestClient, db_session: Session):
+        counts_before = _registration_row_counts(db_session)
         response = client.post(
             "/api/auth/register",
             json={"email": "not-an-email", "password": "securepass123", "tenant_name": "Tenant"},
         )
         assert response.status_code == 422
+        assert _registration_row_counts(db_session) == counts_before
 
-    def test_register_short_password(self, client: TestClient):
+    def test_register_short_password(self, client: TestClient, db_session: Session):
+        counts_before = _registration_row_counts(db_session)
         response = client.post(
             "/api/auth/register",
             json={"email": "user@test.com", "password": "short", "tenant_name": "Tenant"},
         )
         assert response.status_code == 422
+        assert _registration_row_counts(db_session) == counts_before
 
 
 class TestLogin:

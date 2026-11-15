@@ -44,12 +44,14 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
         logger.warning("register_conflict", email=payload.email)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
 
-    tenant = db.scalar(select(Tenant).where(Tenant.name == payload.tenant_name))
-    is_new_tenant = tenant is None
-    if is_new_tenant:
-        tenant = Tenant(name=payload.tenant_name)
-        db.add(tenant)
-        db.flush()
+    existing_tenant = db.scalar(select(Tenant).where(Tenant.name == payload.tenant_name))
+    if existing_tenant is not None:
+        logger.warning("register_tenant_conflict", tenant_name=payload.tenant_name)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tenant name already exists")
+
+    tenant = Tenant(name=payload.tenant_name)
+    db.add(tenant)
+    db.flush()
 
     user = User(email=payload.email, hashed_password=hash_password(payload.password))
     user.tenants.append(tenant)
@@ -58,7 +60,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
     db.execute(
         update(user_tenants)
         .where(user_tenants.c.user_id == user.id, user_tenants.c.tenant_id == tenant.id)
-        .values(role=membership_role_for_new_tenant(is_new_tenant=is_new_tenant))
+        .values(role=membership_role_for_new_tenant(is_new_tenant=True))
     )
     db.commit()
     db.refresh(user)

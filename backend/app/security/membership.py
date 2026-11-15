@@ -25,4 +25,6 @@ def set_user_tenant_role(db: Session, *, user_id: int, tenant_id: int, role: str
 
 
 def membership_role_for_new_tenant(*, is_new_tenant: bool) -> str:
-    return ROLE_ADMIN if is_new_tenant else ROLE_MEMBER
+    if not is_new_tenant:
+        raise ValueError("Self-registration cannot assign membership in an existing tenant")
+    return ROLE_ADMIN

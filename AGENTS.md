@@ -233,7 +233,7 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 ## API Endpoints
 
 ### Authentication
-- `POST /api/auth/register` - Register user with tenant
+- `POST /api/auth/register` - Register user with a new tenant (409 if the tenant name exists; no joining existing tenants)
 - `POST /api/auth/login` - Login, returns JWT
 - `GET /api/auth/me` - Get current user
 

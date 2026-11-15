@@ -22,6 +22,14 @@ FRONTEND_BASE_URL=http://localhost:3000
 4. Backend verifies signed `state` + nonce, validates the ID token signature and claims (`iss`, `aud`, `exp`, `nonce`) using IdP JWKS, then redirects to `{FRONTEND_BASE_URL}/login?code=...` with a short-lived exchange code.
 5. Login page posts the exchange code to `POST /api/auth/oidc/exchange`, receives app JWT, stores it, and navigates to dashboard.
 
+## Password self-registration
+
+`POST /api/auth/register` creates a new tenant and makes the registering user its `admin`. It cannot join an existing tenant.
+
+- A `tenant_name` that already exists returns `409` with `{"detail": "Tenant name already exists"}`. No user or membership is created.
+- A duplicate email returns `409` with `{"detail": "Email already in use"}`.
+- To add a person to an existing tenant, use SSO with `OIDC_DEFAULT_TENANT_ID` or an admin-managed membership. Invitations are not implemented.
+
 ## Notes
 
 - New SSO users get a random password hash (password login disabled unless reset).

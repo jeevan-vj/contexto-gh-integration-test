@@ -1149,3 +1149,48 @@ Keep the vitest coverage for `apiFetch` 401/403, the session cookie, login error
 ### Date
 
 2026-10-20
+
+## Issue
+
+Self-registration joined existing tenants by name (EKR-001)
+
+### Symptoms
+
+- `POST /api/auth/register` with the `tenant_name` of an existing tenant returned `200` and a JWT.
+- The new user received a `member` role in that tenant without an invitation.
+
+### Root Cause
+
+`register` looked up `Tenant.name == payload.tenant_name` and appended the user to the tenant when it existed. Tenant names are guessable, so knowing a name was enough to read that tenant's memory.
+
+### Investigation
+
+- Read `backend/app/api/auth.py` and `membership_role_for_new_tenant` in `backend/app/security/membership.py`.
+- The old test `test_register_existing_tenant` asserted `200`, so the behavior was intended at the time and had no negative test.
+
+### Solution
+
+- `register` returns `409` with `{"detail": "Tenant name already exists"}` when the name exists, before creating a user or membership.
+- `membership_role_for_new_tenant(is_new_tenant=False)` raises `ValueError`, so no code path can assign self-registered membership in an existing tenant.
+- New tenant registration still creates one tenant, one user, and an `admin` membership.
+
+### Verification
+
+- `pytest tests/test_api_auth.py -q`: 14 passed (2026-11-16).
+- Tests assert row counts for tenants, users, and memberships stay unchanged on the conflict, duplicate email, and invalid payload paths.
+
+### Prevention
+
+- Joining an existing tenant requires SSO (`OIDC_DEFAULT_TENANT_ID`) or an admin-managed membership. Do not add name-based joining back.
+- E2E and demo scripts fall back to login on `409`. On a database where the tenant exists but the script user does not, that login fails. Create the user through an admin path instead of changing `register`.
+
+### Related Files
+
+- `backend/app/api/auth.py`
+- `backend/app/security/membership.py`
+- `backend/tests/test_api_auth.py`
+- `docs/OIDC_SSO.md`
+
+### Date
+
+2026-11-16
