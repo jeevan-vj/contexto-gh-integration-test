@@ -19,6 +19,7 @@ from app.automations.runner import event_filter_matches
 from app.background.tasks.automation import run_automation, run_automation_background
 from app.config import get_settings
 from app.connectors.crypto import encrypt_auth_data
+from app.connectors.framework.attempts import request_cancel as request_sync_cancel
 from app.connectors.framework.fetch import run_connector_sync
 from app.connectors.registry import get_connector_def, list_connectors
 from app.connectors.sync_lock import get_active_sync_log
@@ -496,6 +497,29 @@ def trigger_sync(
     else:
         background_tasks.add_task(_run_sync_background, instance_id)
     return {"status": "sync_started", "instance_id": instance_id}
+
+
+@router.post("/instances/{instance_id}/sync/cancel")
+def cancel_sync(
+    instance_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Stop the running attempt at its next batch. It resumes from its checkpoint on the next sync.
+
+    ``status`` is ``cancel_requested``, or ``canceled`` when a repeated request found the worker
+    unresponsive and canceled the attempt directly.
+    """
+    inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+    if not inst:
+        raise HTTPException(status_code=404, detail="Connector instance not found")
+    _require_connector_write(inst.tenant_id, current_user)
+
+    request = request_sync_cancel(db, instance_id)
+    if request is None:
+        raise HTTPException(status_code=409, detail={"message": "No sync is running"})
+    logger.info("sync_cancel_requested", instance_id=instance_id, sync_log_id=request.sync_log_id, status=request.status)
+    return {"status": request.status, "sync_log_id": request.sync_log_id}
 
 
 # ---------------------------------------------------------------------------

@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     connector_batch_poll_seconds: float = 2.0
     # Fetch fails (resumable) after this long with no index progress, freeing its worker slot.
     connector_batch_stall_seconds: float = 600.0
+    # Scheduler (check_for_connector_runs, every 60s).
+    connector_max_dispatch_per_tick: int = 25
+    connector_fence_ttl_seconds: int = 3600
 
     # Feature flags
     app_env: Literal["local", "staging", "production"] = "local"

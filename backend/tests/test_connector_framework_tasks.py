@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from app.background.tasks import connector_index, connector_sync
 from app.celery_app import app as celery_app
 
@@ -16,7 +18,94 @@ class TestQueues:
 
     def test_default_workers_consume_every_connector_queue(self):
         names = {queue.name for queue in celery_app.conf.task_queues}
-        assert {"celery", "connector_index"} <= names
+        assert {"celery", "connector_fetch", "connector_index", "connector_webhook", "connector_prune"} <= names
+
+    def test_sync_and_webhook_tasks_route_to_their_queues(self):
+        routes = celery_app.conf.task_routes
+        assert routes["app.background.tasks.connector_sync.sync_connector_instance"] == {"queue": "connector_fetch"}
+        assert routes["app.background.tasks.connector_sync.sync_connector_incremental"] == {"queue": "connector_webhook"}
+
+    def test_beat_checks_for_connector_runs_every_minute(self):
+        entry = celery_app.conf.beat_schedule["check_for_connector_runs"]
+        assert entry["task"] == "app.background.tasks.connector_sync.check_for_connector_runs"
+        assert entry["schedule"] == 60.0
+        assert "sync_connectors_periodic" not in celery_app.conf.beat_schedule
+
+
+class TestSchedulerTask:
+    def test_skips_when_another_beat_holds_the_lock(self):
+        coordinator = MagicMock()
+        coordinator.acquire_lock.return_value = False
+        settings = SimpleNamespace(sync_scheduled_enabled=True)
+        with (
+            patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator", return_value=coordinator),
+            patch.object(connector_sync, "dispatch_due_instances") as dispatch,
+        ):
+            result = connector_sync.check_for_connector_runs.run()
+
+        assert result == {"status": "locked"}
+        dispatch.assert_not_called()
+
+    def test_dispatches_under_the_lock_and_releases_it(self):
+        coordinator = MagicMock()
+        coordinator.acquire_lock.return_value = True
+        settings = SimpleNamespace(
+            sync_scheduled_enabled=True,
+            sync_interval_hours=6,
+            connector_max_dispatch_per_tick=25,
+            connector_fence_ttl_seconds=3600,
+        )
+        with (
+            patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator", return_value=coordinator),
+            patch.object(connector_sync, "SessionLocal"),
+            patch.object(connector_sync, "dispatch_due_instances", return_value=[3, 4]) as dispatch,
+        ):
+            result = connector_sync.check_for_connector_runs.run()
+
+        assert result == {"status": "dispatched", "count": 2}
+        kwargs = dispatch.call_args.kwargs
+        assert kwargs["limit"] == 25
+        assert kwargs["default_refresh_seconds"] == 6 * 3600
+        assert kwargs["fence_ttl_seconds"] == 3600
+        assert kwargs["enqueue"] == connector_sync.enqueue_sync
+        coordinator.release_lock.assert_called_once()
+
+    def test_disabled_schedule_does_nothing(self):
+        settings = SimpleNamespace(sync_scheduled_enabled=False)
+        with patch.object(connector_sync, "get_settings", return_value=settings):
+            assert connector_sync.check_for_connector_runs.run() == {"status": "disabled"}
+
+    def test_legacy_periodic_task_delegates(self):
+        with patch.object(connector_sync, "check_for_connector_runs") as task:
+            task.run.return_value = {"status": "locked"}
+            assert connector_sync.check_and_sync_connectors.run() == {"status": "locked"}
+
+    def test_finished_sync_clears_the_fence(self):
+        coordinator = MagicMock()
+        settings = SimpleNamespace(use_celery=False)
+        with (
+            patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator", return_value=coordinator),
+            patch.object(connector_sync, "run_connector_sync", return_value={"status": "canceled"}),
+        ):
+            connector_sync.sync_connector_instance.run(7)
+
+        coordinator.clear_fence.assert_called_once_with(7)
+
+    def test_retrying_sync_keeps_the_fence(self):
+        coordinator = MagicMock()
+        settings = SimpleNamespace(use_celery=False)
+        with (
+            patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator", return_value=coordinator),
+            patch.object(connector_sync, "run_connector_sync", side_effect=ConnectionError("provider down")),
+            pytest.raises(ConnectionError),
+        ):
+            connector_sync.sync_connector_instance.run(7)
+
+        coordinator.clear_fence.assert_not_called()
 
 
 class TestSyncTaskEnqueuesBatches:
@@ -24,6 +113,7 @@ class TestSyncTaskEnqueuesBatches:
         settings = SimpleNamespace(use_celery=True)
         with (
             patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator"),
             patch.object(connector_sync, "run_connector_sync", return_value={"status": "running"}) as run,
         ):
             connector_sync.sync_connector_instance.run(7)
@@ -35,6 +125,7 @@ class TestSyncTaskEnqueuesBatches:
         settings = SimpleNamespace(use_celery=False)
         with (
             patch.object(connector_sync, "get_settings", return_value=settings),
+            patch.object(connector_sync, "get_coordinator"),
             patch.object(connector_sync, "run_connector_sync", return_value={"status": "completed"}) as run,
         ):
             connector_sync.sync_connector_instance.run(7)

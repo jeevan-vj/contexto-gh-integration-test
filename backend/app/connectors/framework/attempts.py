@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +31,7 @@ POLL_OVERLAP = timedelta(minutes=10)
 MAX_STALLED_RESUMES = 3
 FAILURE_MIN_COUNT = 3
 FAILURE_MAX_RATIO = 0.1
+CANCEL_FORCE_AFTER = timedelta(minutes=5)
 
 RESUMABLE_STATUSES = ("failed", "canceled")
 SUCCESS_STATUSES = ("completed", "completed_with_errors")
@@ -294,6 +296,73 @@ def fail_attempt(
         error_message=error,
         permanent=permanent,
     )
+
+
+@dataclass(frozen=True)
+class CancelRequest:
+    sync_log_id: int
+    status: str  # "cancel_requested" or "canceled"
+
+
+def request_cancel(db: Session, instance_id: int, *, now: datetime | None = None) -> CancelRequest | None:
+    """Set the stop signal on the running attempt. Webhook runs are not attempts and cannot be canceled.
+
+    A worker that died leaves its attempt ``running`` with nobody to read the signal. A repeated
+    request ``CANCEL_FORCE_AFTER`` after the first one cancels the attempt directly.
+    """
+    now = now or utc_now_naive()
+    attempt = db.scalar(
+        select(SyncLog)
+        .where(
+            SyncLog.connector_instance_id == instance_id,
+            SyncLog.status == "running",
+            SyncLog.sync_type != WEBHOOK_SYNC_TYPE,
+        )
+        .order_by(SyncLog.started_at.desc(), SyncLog.id.desc())
+    )
+    if attempt is None:
+        return None
+    if attempt.cancel_requested_at is None:
+        _increment(db, attempt.id, cancel_requested_at=now)
+        return CancelRequest(sync_log_id=attempt.id, status="cancel_requested")
+    if now - attempt.cancel_requested_at >= CANCEL_FORCE_AFTER:
+        cancel_attempt(db, attempt.id, reason="canceled by user (worker did not respond)")
+        return CancelRequest(sync_log_id=attempt.id, status="canceled")
+    return CancelRequest(sync_log_id=attempt.id, status="cancel_requested")
+
+
+def stop_reason(db: Session, attempt_id: int) -> str | None:
+    """Why the fetch loop must stop, or None. Reads fresh column values, not cached ORM state.
+
+    Raises when another worker already failed the attempt (abandoned batch, stale lock).
+    """
+    row = db.execute(
+        select(SyncLog.status, SyncLog.cancel_requested_at, ConnectorInstance.status.label("instance_status"))
+        .join(ConnectorInstance, ConnectorInstance.id == SyncLog.connector_instance_id)
+        .where(SyncLog.id == attempt_id)
+    ).one_or_none()
+    if row is None:
+        return "instance deleted"
+    if row.status == "canceled":
+        return "canceled by user"
+    if row.status != "running":
+        raise RuntimeError(f"Sync attempt {attempt_id} is no longer running ({row.status})")
+    if row.cancel_requested_at is not None:
+        return "canceled by user"
+    if row.instance_status not in SYNCABLE_INSTANCE_STATUSES:
+        return f"instance is {row.instance_status}"
+    return None
+
+
+def cancel_attempt(db: Session, attempt_id: int, *, reason: str) -> bool:
+    """Move a running attempt to ``canceled``. Keeps the checkpoint; never applies the staged cursor."""
+    result = db.execute(
+        update(SyncLog)
+        .where(SyncLog.id == attempt_id, SyncLog.status == "running")
+        .values(status="canceled", completed_at=utc_now_naive(), status_message=f"Canceled: {reason}"[:512])
+    )
+    db.commit()
+    return result.rowcount == 1
 
 
 def entity_backfill(db: Session, instance_id: int) -> dict[str, datetime | None]:

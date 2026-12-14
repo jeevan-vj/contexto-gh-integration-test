@@ -34,8 +34,16 @@ app.conf.update(
     # Embedding runs on its own queue so a slow index stage never starves fetch or other jobs.
     # A worker started without -Q consumes every queue listed here.
     task_default_queue="celery",
-    task_queues=(Queue("celery"), Queue("connector_index")),
+    task_queues=(
+        Queue("celery"),
+        Queue("connector_fetch"),
+        Queue("connector_index"),
+        Queue("connector_webhook"),
+        Queue("connector_prune"),
+    ),
     task_routes={
+        "app.background.tasks.connector_sync.sync_connector_instance": {"queue": "connector_fetch"},
+        "app.background.tasks.connector_sync.sync_connector_incremental": {"queue": "connector_webhook"},
         "app.background.tasks.connector_index.index_connector_batch": {"queue": "connector_index"},
     },
 )

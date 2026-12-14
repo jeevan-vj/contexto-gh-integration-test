@@ -1,10 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cancelConnectorSync,
   fetchOneNoteSections,
   fetchTeamsChannels,
   updateConnectorInstance,
 } from "@/lib/api-client";
+
+describe("connector sync cancel", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("posts to the cancel endpoint and returns the request status", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ status: "cancel_requested", sync_log_id: 5 }), { status: 200 })
+      );
+
+    const response = await cancelConnectorSync(12);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8000/api/connectors/instances/12/sync/cancel",
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(response).toEqual({ status: "cancel_requested", sync_log_id: 5 });
+  });
+});
 
 describe("connector api-client M365 methods", () => {
   afterEach(() => {

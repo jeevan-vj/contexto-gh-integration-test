@@ -356,6 +356,34 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - Only the fetch loop calls `mark_batch_queued`; its return value is the batch number.
 - Do not run a worker with `-Q celery` alone while connector syncs run on Celery; batches would never index and fetch would stall.
 
+## Connector framework scheduler and stop signal (CF-3, 2026-12-15)
+
+### What changed
+
+- Beat runs `check_for_connector_runs` every 60 seconds instead of syncing every active instance each `SYNC_INTERVAL_HOURS`. The task takes a Redis lock (55s TTL, token-checked release), then `scheduler.dispatch_due_instances` enqueues up to `CONNECTOR_MAX_DISPATCH_PER_TICK` due instances, least recently synced first. `check_and_sync_connectors` remains as an alias for queued messages.
+- `should_sync` rules: only `active` instances; never while any run (attempt or webhook) is in progress; never synced means due; after N consecutive failed attempts, due `min(300 * 2^(N-1), refresh)` after the last; otherwise due `refresh + jitter` after the later of `last_sync_at` and a trailing cancel. `refresh` is `refresh_freq_seconds` or `SYNC_INTERVAL_HOURS`. Jitter is up to 10% of refresh, derived from the instance id.
+- Fences: dispatch sets `contexto:connector_fence:{id}` (NX, `CONNECTOR_FENCE_TTL_SECONDS`). `sync_connector_instance` clears it when it returns, or after its last retry fails. A failed enqueue clears it at once.
+- Stop signal: `POST /api/connectors/instances/{id}/sync/cancel` (curator or admin) sets `sync_logs.cancel_requested_at`. The fetch loop checks it, plus the instance status, before every slice and every batch. A stop marks the attempt `canceled`, keeps the checkpoint, and never applies the staged cursor. The next attempt resumes from the checkpoint. Pausing or deleting the instance stops the attempt the same way.
+- Queues: `celery`, `connector_fetch` (sync tasks), `connector_index`, `connector_webhook` (webhook tasks), `connector_prune` (CF-4). Workers without `-Q` consume all five.
+- Frontend: stop button on a syncing instance row (`instance-row.tsx`); the sync log drawer shows `canceled` and `completed_with_errors` through `lib/sync-log-status.ts` (exhaustive switch over `SyncLogStatus`).
+
+### Decisions
+
+- The stop signal lives in Postgres, not Redis, so it works for the BackgroundTasks path with Celery off.
+- A dead worker leaves its attempt `running` with nobody reading the signal. A second cancel request at least 5 minutes (`attempts.CANCEL_FORCE_AFTER`) after the first cancels the attempt directly and returns `{"status": "canceled"}`.
+- Webhook runs are single-event syncs without checkpoints, so cancel returns 409 when only a webhook run is active.
+- `error` instances are not scheduled. They hold a permanent failure (expired credentials) that a person must fix; retrying them hits the provider with bad credentials.
+- With Celery off, coordination is in memory (one process).
+
+### Problems and fixes
+
+- **Legacy slice close hung with a full queue.** When the fetch loop stopped mid-slice, `LegacySyncerConnector` canceled the syncer task, whose `finally` then awaited `queue.put(_DONE)` on a full queue that nobody read. The task skips that put when it is being canceled. Guard: `test_closing_a_legacy_slice_with_a_full_queue_does_not_hang`.
+
+### Known risks
+
+- `SYNC_STALE_AFTER` (6 hours, `sync_lock.py`) fails any attempt that started more than 6 hours ago, even when it is still making progress. The next attempt resumes from the checkpoint, but the first worker keeps running until its next stop check raises. A heartbeat column would fix this.
+- The manual sync endpoint does not set a fence. If Beat dispatches the same instance at the same time, the second task skips at `start_attempt` ("sync already running").
+
 ---
 
 ## Practical extension template (recommended)

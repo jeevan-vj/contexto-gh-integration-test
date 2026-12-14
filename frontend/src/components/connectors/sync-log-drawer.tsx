@@ -1,26 +1,51 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Loader2, CheckCircle, XCircle, Clock } from "lucide-react";
+import { X, Loader2, CheckCircle, XCircle, Clock, AlertTriangle, Ban } from "lucide-react";
 import type { SyncLog } from "@/types";
 import { fetchSyncLogs } from "@/lib/api-client";
+import { describeSyncLogStatus, parseSyncLogStatus, type SyncLogTone } from "@/lib/sync-log-status";
 
 interface SyncLogDrawerProps {
   instanceId: number;
   onClose: () => void;
 }
 
+const TONE_TEXT: Record<SyncLogTone, string> = {
+  active: "text-accent",
+  success: "text-green-400",
+  warning: "text-yellow-400",
+  error: "text-red-400",
+  muted: "text-sidebar-text-muted",
+};
+
 function SyncStatusIcon({ status }: { status: string }) {
-  switch (status) {
-    case "completed":
-      return <CheckCircle size={14} className="text-green-400" />;
-    case "failed":
-      return <XCircle size={14} className="text-red-400" />;
+  const parsed = parseSyncLogStatus(status);
+  if (parsed === null) return <Clock size={14} className="text-sidebar-text-muted" />;
+  const className = TONE_TEXT[describeSyncLogStatus(parsed).tone];
+  switch (parsed) {
     case "running":
-      return <Loader2 size={14} className="animate-spin text-accent" />;
-    default:
-      return <Clock size={14} className="text-sidebar-text-muted" />;
+      return <Loader2 size={14} className={`animate-spin ${className}`} />;
+    case "completed":
+      return <CheckCircle size={14} className={className} />;
+    case "completed_with_errors":
+      return <AlertTriangle size={14} className={className} />;
+    case "failed":
+      return <XCircle size={14} className={className} />;
+    case "canceled":
+      return <Ban size={14} className={className} />;
+    default: {
+      const unhandled: never = parsed;
+      throw new Error(`Unhandled sync log status: ${String(unhandled)}`);
+    }
   }
+}
+
+function SyncStatusLabel({ status }: { status: string }) {
+  const parsed = parseSyncLogStatus(status);
+  if (parsed === null) return <span className="text-xs text-sidebar-text-muted">{status}</span>;
+  const { label, tone } = describeSyncLogStatus(parsed);
+  return <span className={`text-xs ${TONE_TEXT[tone]}`}>{label}</span>;
 }
 
 function formatDate(dateStr: string): string {
@@ -78,17 +103,7 @@ export function SyncLogDrawer({ instanceId, onClose }: SyncLogDrawerProps) {
                     <div className="flex items-center gap-2">
                       <SyncStatusIcon status={log.status} />
                       <span className="text-xs font-medium capitalize">{log.sync_type}</span>
-                      <span
-                        className={`text-xs ${
-                          log.status === "completed"
-                            ? "text-green-400"
-                            : log.status === "failed"
-                              ? "text-red-400"
-                              : "text-sidebar-text-muted"
-                        }`}
-                      >
-                        {log.status}
-                      </span>
+                      <SyncStatusLabel status={log.status} />
                     </div>
                     <span className="text-[11px] text-sidebar-text-muted">{formatDate(log.started_at)}</span>
                   </div>

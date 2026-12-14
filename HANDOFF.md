@@ -2,11 +2,16 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-2 (2026-12-15, uncommitted)
+## Connector framework CF-3 (2026-12-15, uncommitted)
+
+- Beat `check_for_connector_runs` every 60s with per-instance `should_sync` (refresh, jitter, failure backoff), a Redis lock and fences. Stop signal on `sync_logs.cancel_requested_at` with `POST /api/connectors/instances/{id}/sync/cancel`; canceled attempts keep their checkpoint. Five connector queues. Frontend stop button and `canceled` status. Fixed a hang when a legacy slice closed with a full queue. Alembic `0008_sync_cancel_requested`. Details and risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework scheduler and stop signal".
+- Verification: backend suite 1213 passed, 12 skipped; ruff and import contracts pass; Alembic 0008 up, down, up on scratch SQLite; frontend vitest 99 passed, `tsc --noEmit` clean. Not run: live Celery Beat and worker with Redis, browser check of the stop button.
+- Next: CF-4 (prune task on `connector_prune` with its own Beat check).
+
+## Connector framework CF-2 (2026-12-15, commit `0cb1f58`)
 
 - Fetch and index are separate stages. With Celery on, batches go to `connector_doc_batches` and `index_connector_batch` on the `connector_index` queue; the last index task finalizes the attempt. Inline indexing remains for `USE_CELERY=false`. Backpressure, tenant re-check per batch, retry exhaustion that drops the checkpoint, and a stall guard against worker-slot deadlock. Alembic `0007_connector_doc_batches`. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework index queue".
 - Verification: batch and task suites 20 passed (3 runs); backend suite 1172 passed, 12 skipped; ruff and import contracts pass; Alembic 0007 up, down, up on scratch SQLite. Not run: live Celery worker with Redis.
-- Next: CF-3 (scheduler `should_sync`, fences, stop signal and cancel endpoint, remaining queues).
 
 ## Connector framework CF-1 (2026-12-15, commit `360dec7`)
 

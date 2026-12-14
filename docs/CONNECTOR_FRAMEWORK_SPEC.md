@@ -94,6 +94,7 @@ Alembic: `0006_connector_framework`, `0007_connector_doc_batches`. `init_db()` b
 - `check_for_connector_runs` runs every 60 seconds under a Redis lock, dispatches at most `CONNECTOR_MAX_DISPATCH_PER_TICK` instances ordered by oldest `last_sync_at`, and sets a fence per instance so a queued instance is not queued twice.
 - The fetch loop checks the stop signal and the instance status before every batch. A stop marks the attempt `canceled` and keeps its checkpoint.
 - Queues `connector_fetch`, `connector_index`, `connector_webhook` and `connector_prune` exist; webhooks route to `connector_webhook`; workers without `-Q` consume all queues.
+- Status: `done` (2026-12-15). The stop signal is `sync_logs.cancel_requested_at` (Alembic 0008), so it works without Redis. A repeated cancel 5 minutes after the first cancels directly. Webhook runs are not cancelable (see `CONNECTOR_EXTENSION.md` CF-3 section).
 
 ### CF-4: pruning task
 

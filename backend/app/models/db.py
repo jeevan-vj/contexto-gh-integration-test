@@ -164,6 +164,8 @@ class SyncLog(Base):
     batches_queued: Mapped[int] = mapped_column(Integer, default=0)
     batches_done: Mapped[int] = mapped_column(Integer, default=0)
     fetch_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Stop signal: the fetch loop checks it before every slice and batch.
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
@@ -767,6 +769,7 @@ def _ensure_connector_framework_columns() -> None:
             "batches_queued": "INTEGER NOT NULL DEFAULT 0",
             "batches_done": "INTEGER NOT NULL DEFAULT 0",
             "fetch_completed_at": datetime_type,
+            "cancel_requested_at": datetime_type,
         },
         "connector_instances": {
             "refresh_freq_seconds": "INTEGER",

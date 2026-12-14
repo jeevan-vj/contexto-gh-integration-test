@@ -7,10 +7,11 @@ settings = get_settings()
 beat_schedule: dict = {}
 
 if settings.sync_scheduled_enabled:
-    beat_schedule["sync_connectors_periodic"] = {
-        "task": "app.background.tasks.connector_sync.check_and_sync_connectors",
-        "schedule": settings.sync_interval_hours * 3600.0,
-        "options": {"expires": 3600},
+    # Per-instance timing (refresh, jitter, failure backoff) lives in scheduler.should_sync.
+    beat_schedule["check_for_connector_runs"] = {
+        "task": "app.background.tasks.connector_sync.check_for_connector_runs",
+        "schedule": 60.0,
+        "options": {"expires": 55},
     }
 
 # Personal briefings: check due definitions every 60s.

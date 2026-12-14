@@ -9,7 +9,9 @@ from sqlalchemy import select
 
 from app.background.tasks.connector_index import enqueue_index_batch
 from app.config import get_settings
+from app.connectors.framework.coordination import get_coordinator
 from app.connectors.framework.fetch import run_connector_sync
+from app.connectors.framework.scheduler import dispatch_due_instances
 from app.connectors.sync_lock import (
     PermanentSyncError,
     SyncConflictError,
@@ -21,27 +23,58 @@ from app.connectors.sync_lock import (
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
+from app.timeutil import utc_now_naive
 
 logger = get_logger(__name__)
 
 
-@shared_task(expires=3600)
-def check_and_sync_connectors() -> dict:
-    """Periodic task: enqueue sync for all active connector instances."""
+SCHEDULER_LOCK = "check_for_connector_runs"
+SCHEDULER_LOCK_TTL_SECONDS = 55
+
+
+def enqueue_sync(instance_id: int) -> None:
+    sync_connector_instance.delay(instance_id)
+
+
+def _clear_fence(instance_id: int) -> None:
+    """Best effort: the fence TTL frees the instance if Redis is unreachable."""
+    try:
+        get_coordinator().clear_fence(instance_id)
+    except Exception:
+        logger.warning("connector_fence_clear_failed", instance_id=instance_id, exc_info=True)
+
+
+@shared_task(expires=55)
+def check_for_connector_runs() -> dict:
+    """Beat, every 60s: enqueue due instances (``scheduler.should_sync``) under a cross-process lock."""
     settings = get_settings()
     if not settings.sync_scheduled_enabled:
         return {"status": "disabled"}
 
+    coordinator = get_coordinator()
+    if not coordinator.acquire_lock(SCHEDULER_LOCK, ttl_seconds=SCHEDULER_LOCK_TTL_SECONDS):
+        return {"status": "locked"}
     db = SessionLocal()
     try:
-        instances = db.scalars(
-            select(ConnectorInstance).where(ConnectorInstance.status == "active")
-        ).all()
-        for inst in instances:
-            sync_connector_instance.delay(inst.id)
-        return {"status": "dispatched", "count": len(instances)}
+        dispatched = dispatch_due_instances(
+            db,
+            coordinator=coordinator,
+            enqueue=enqueue_sync,
+            now=utc_now_naive(),
+            limit=settings.connector_max_dispatch_per_tick,
+            default_refresh_seconds=settings.sync_interval_hours * 3600,
+            fence_ttl_seconds=settings.connector_fence_ttl_seconds,
+        )
+        return {"status": "dispatched", "count": len(dispatched)}
     finally:
         db.close()
+        coordinator.release_lock(SCHEDULER_LOCK)
+
+
+@shared_task(expires=3600)
+def check_and_sync_connectors() -> dict:
+    """Pre-CF-3 Beat entry. Kept so already-queued messages run the fenced scheduler."""
+    return check_for_connector_runs.run()
 
 
 @shared_task(
@@ -62,7 +95,15 @@ def sync_connector_instance(self, instance_id: int, repo: str | None = None) -> 
     if repo is not None:
         logger.info("sync_repo_argument_ignored", instance_id=instance_id, repo=repo)
     enqueue_batch = enqueue_index_batch if get_settings().use_celery else None
-    return run_connector_sync(instance_id, enqueue_batch=enqueue_batch)
+    try:
+        result = run_connector_sync(instance_id, enqueue_batch=enqueue_batch)
+    except Exception:
+        # A pending retry still owns the fence; the last failure releases it.
+        if self.request.retries >= self.max_retries:
+            _clear_fence(instance_id)
+        raise
+    _clear_fence(instance_id)
+    return result
 
 
 @shared_task(

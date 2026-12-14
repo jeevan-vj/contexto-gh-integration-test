@@ -57,11 +57,18 @@ async def run_attempt(
         connector.progress = lambda message: attempts.update_status_message(db, attempt_id, message)
         runner = ConnectorRunner(connector, batch_size=batch_size)
         docs_fetched = 0
+        stop: str | None = None
 
-        while True:
+        while stop is None:
+            stop = attempts.stop_reason(db, attempt_id)
+            if stop is not None:
+                break
             async with aclosing(runner.run(window_start, window_end, checkpoint)) as items:
                 async for item in items:
                     if isinstance(item, DocumentBatch):
+                        stop = attempts.stop_reason(db, attempt_id)
+                        if stop is not None:
+                            break
                         docs_fetched += len(item.documents)
                         attempts.add_docs_fetched(db, attempt_id, len(item.documents))
                         await dispatcher.dispatch(db, attempt_id, instance, item.documents)
@@ -77,10 +84,11 @@ async def run_attempt(
                             exceeded, failures, total = attempts.failure_threshold_exceeded(db, attempt_id)
                             if exceeded:
                                 raise RuntimeError(f"Connector attempt has too many failures ({failures} of {total})")
-            if not checkpoint.has_more:
+            if stop is None and not checkpoint.has_more:
                 break
 
-        attempts.mark_fetch_complete(db, attempt_id)
+        if stop is None:
+            attempts.mark_fetch_complete(db, attempt_id)
     except Exception as exc:
         permanent = classify_sync_exception(exc) is PermanentSyncError
         logger.exception(
@@ -91,6 +99,11 @@ async def run_attempt(
         )
         attempts.fail_attempt(db, attempt_id, error=str(exc) or type(exc).__name__, permanent=permanent)
         raise
+
+    if stop is not None:
+        attempts.cancel_attempt(db, attempt_id, reason=stop)
+        logger.info("connector_attempt_canceled", connector_instance_id=instance.id, sync_log_id=attempt_id, reason=stop)
+        return "canceled"
 
     status = await finalize_attempt(db, attempt_id, lambda: connector)
     logger.info("connector_attempt_finished", connector_instance_id=instance.id, sync_log_id=attempt_id, status=status)

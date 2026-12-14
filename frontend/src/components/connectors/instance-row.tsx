@@ -9,10 +9,16 @@ import {
   CheckCircle,
   Pause,
   Loader2,
+  Square,
   Zap,
 } from "lucide-react";
 import type { ConnectorInstance, SyncStatus } from "@/types";
-import { triggerConnectorSync, deleteConnectorInstance, fetchSyncStatus } from "@/lib/api-client";
+import {
+  cancelConnectorSync,
+  triggerConnectorSync,
+  deleteConnectorInstance,
+  fetchSyncStatus,
+} from "@/lib/api-client";
 import { ConnectorIcon } from "./connector-icons";
 
 interface InstanceRowProps {
@@ -61,6 +67,7 @@ function formatElapsed(seconds: number): string {
 export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: InstanceRowProps) {
   const [syncing, setSyncing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const configSummary = (() => {
@@ -123,6 +130,7 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
       pollRef.current = null;
     }
     setSyncing(false);
+    setStopping(false);
     setSyncStatus(null);
   }
 
@@ -145,6 +153,15 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
       startPolling();
     } catch {
       setSyncing(false);
+    }
+  }
+
+  async function handleStop() {
+    setStopping(true);
+    try {
+      await cancelConnectorSync(instance.id);
+    } catch {
+      setStopping(false);
     }
   }
 
@@ -199,6 +216,16 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
           >
             {isSyncing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
           </button>
+          {isSyncing && (
+            <button
+              onClick={handleStop}
+              disabled={stopping}
+              className="rounded-lg p-2 text-sidebar-text-muted transition-colors hover:bg-red-600/20 hover:text-red-400 disabled:opacity-40"
+              title={stopping ? "Stopping sync" : "Stop sync"}
+            >
+              <Square size={16} />
+            </button>
+          )}
           <button
             onClick={() => onConfigure(instance)}
             className="rounded-lg p-2 text-sidebar-text-muted transition-colors hover:bg-sidebar-hover hover:text-main-text"
@@ -230,7 +257,7 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
           <div className="flex items-center justify-between text-xs">
             <span className="flex items-center gap-1.5 text-accent">
               <Loader2 size={12} className="animate-spin" />
-              {syncStatus.status_message || "Syncing..."}
+              {stopping ? "Stopping after the current batch..." : syncStatus.status_message || "Syncing..."}
             </span>
             <span className="text-sidebar-text-muted">
               {syncStatus.items_synced > 0 && `${syncStatus.items_synced} items`}

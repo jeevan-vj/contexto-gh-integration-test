@@ -1,5 +1,14 @@
 # Migrations
 
+## 2026-12-15: Sync stop signal (CF-3)
+
+**Alembic:** [`backend/alembic/versions/0008_sync_cancel_requested.py`](../backend/alembic/versions/0008_sync_cancel_requested.py)
+
+- `sync_logs.cancel_requested_at` (nullable). Set by `POST /api/connectors/instances/{id}/sync/cancel`; the fetch loop reads it before every slice and batch.
+- `SyncLog.status` gains the value `canceled` (no constraint change; the column is a string).
+- Runtime backfill: `_ensure_connector_framework_columns()`.
+- Verified on scratch SQLite (`init_db()` with the column dropped, stamped at 0007): `upgrade` adds the column, `downgrade 0007_connector_doc_batches` drops it through batch mode, `upgrade` adds it again.
+
 ## 2026-12-15: Connector staged batches (CF-2)
 
 **Alembic:** [`backend/alembic/versions/0007_connector_doc_batches.py`](../backend/alembic/versions/0007_connector_doc_batches.py)

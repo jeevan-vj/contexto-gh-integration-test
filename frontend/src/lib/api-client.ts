@@ -357,6 +357,15 @@ export async function triggerConnectorSync(
   );
 }
 
+export async function cancelConnectorSync(
+  instanceId: number
+): Promise<{ status: "cancel_requested" | "canceled"; sync_log_id: number }> {
+  return apiFetch<{ status: "cancel_requested" | "canceled"; sync_log_id: number }>(
+    `/api/connectors/instances/${instanceId}/sync/cancel`,
+    { method: "POST" }
+  );
+}
+
 export async function fetchSyncLogs(instanceId: number): Promise<SyncLog[]> {
   return apiFetch<SyncLog[]>(
     `/api/connectors/instances/${instanceId}/logs`

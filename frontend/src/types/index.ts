@@ -232,10 +232,13 @@ export interface ConnectorInstance {
   error_message: string | null;
 }
 
+export type SyncLogStatus = "running" | "completed" | "completed_with_errors" | "failed" | "canceled";
+
 export interface SyncLog {
   id: number;
   connector_instance_id: number;
   sync_type: string;
+  // Older rows or future backend values may not match the union; parse with parseSyncLogStatus.
   status: string;
   items_synced: number;
   status_message: string | null;

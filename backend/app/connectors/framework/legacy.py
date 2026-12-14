@@ -76,7 +76,9 @@ class LegacySyncerConnector(CheckpointedConnector[LegacyCheckpoint]):
             try:
                 return await work
             finally:
-                await queue.put(_DONE)
+                # When the consumer closed the slice the queue may be full and nobody reads it.
+                if not asyncio.current_task().cancelling():
+                    await queue.put(_DONE)
 
         task = asyncio.create_task(run())
         try:
