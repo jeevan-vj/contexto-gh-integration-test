@@ -117,6 +117,15 @@ def serve_chat_attachment(
     return FileResponse(path=file_path, filename=filename)
 
 
+def _retrieved_chunk_ids(chunks: list[dict] | None) -> list[str]:
+    ids: list[str] = []
+    for chunk in chunks or []:
+        chunk_id = chunk.get("id")
+        if chunk_id is not None and str(chunk_id) not in ids:
+            ids.append(str(chunk_id))
+    return ids
+
+
 def _save_messages_to_session(
     db: Session,
     session_id: int,
@@ -437,6 +446,8 @@ async def _stream_chat_response(
                         "context_graph_result_count": result.get("context_graph_result_count", 0),
                         "context_graph_latency_ms": result.get("context_graph_latency_ms", 0),
                         "context_graph_degraded": result.get("context_graph_degraded", False),
+                        "cited_chunk_ids": [str(c["id"]) for c in citations if c.get("id")],
+                        "retrieved_chunk_ids": _retrieved_chunk_ids(result.get("retrieved_chunks")),
                     }
                 ),
                 skip_user_message_save=payload.skip_user_message_save,
@@ -682,6 +693,20 @@ async def chat(
             if session.tenant_id is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
             enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+            if payload.tenant_id != session.tenant_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Chat tenant_id does not match the selected session",
+                )
+            if (
+                session.project_id is not None
+                and payload.project_id is not None
+                and payload.project_id != session.project_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Chat project_id does not match the selected session",
+                )
 
         if not chat_history:
             if payload.parent_message_id:

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api-client";
+import { projectToSelect } from "@/lib/project-selection";
 import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 import { useTenantContext } from "@/hooks/use-tenant-context";
 import type { Project, Tenant } from "@/types";
@@ -25,9 +26,10 @@ export function ContextSelector({ isCollapsed = false }: { isCollapsed?: boolean
   }, [hydrated, isGeneric, setTenant, tenantId, tenants]);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (projects.length > 0 && !projectId && !isGeneric) setProject(projects[0].id);
-  }, [hydrated, isGeneric, projectId, projects, setProject]);
+    if (!hydrated || isGeneric) return;
+    const nextProjectId = projectToSelect(projects, tenantId, projectId);
+    if (nextProjectId !== null) setProject(nextProjectId);
+  }, [hydrated, isGeneric, projectId, projects, setProject, tenantId]);
 
   const handleCreateWorkspace = async () => {
     if (!newWorkspaceName.trim()) return;

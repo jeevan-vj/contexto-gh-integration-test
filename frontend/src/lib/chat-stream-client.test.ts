@@ -54,6 +54,16 @@ describe("chat-stream-client", () => {
     });
   });
 
+  it("keeps the chunk id on citation events", () => {
+    const onCitation = vi.fn();
+    processSseBuffer(
+      'data: {"type":"citation","payload":{"id":"11111111-1111-5111-8111-111111111111","source_name":"jira/APX-101","source_type":"jira_issue","snippet":"pool"}}\n\n',
+      { onCitation }
+    );
+    expect(onCitation).toHaveBeenCalledOnce();
+    expect(onCitation.mock.calls[0][0].id).toBe("11111111-1111-5111-8111-111111111111");
+  });
+
   it("processes buffered SSE chunks", () => {
     const tokens: string[] = [];
     const remainder = processSseBuffer(

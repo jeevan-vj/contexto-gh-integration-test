@@ -101,6 +101,107 @@ def _parse_json(raw: str | None) -> Any:
         return None
 
 
+def _trace_list(trace: dict[str, Any], key: str) -> list[Any]:
+    value = trace.get(key)
+    return value if isinstance(value, list) else []
+
+
+def _ordered_ids(*groups: list[Any]) -> list[str]:
+    ids: list[str] = []
+    for group in groups:
+        for item in group:
+            if item and str(item) not in ids:
+                ids.append(str(item))
+    return ids
+
+
+def _message_citations(message: ChatMessageDB | None, tenant_id: int | None) -> tuple[list[dict[str, Any]], set[str]]:
+    """Citations in the session tenant, plus IDs of citations stamped with another tenant."""
+    citations = _parse_json(message.citations_json if message else None)
+    if not isinstance(citations, list):
+        return [], set()
+    in_scope: list[dict[str, Any]] = []
+    foreign_ids: set[str] = set()
+    for item in citations:
+        if not isinstance(item, dict):
+            continue
+        if item.get("tenant_id") is not None and str(item["tenant_id"]) != str(tenant_id):
+            if item.get("id"):
+                foreign_ids.add(str(item["id"]))
+            continue
+        in_scope.append(item)
+    return in_scope, foreign_ids
+
+
+def _session_evidence(
+    messages: list[ChatMessageDB], tenant_id: int | None
+) -> tuple[set[str], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Chunk IDs and citations the session's assistant messages actually retrieved or cited."""
+    allowed_ids: set[str] = set()
+    foreign_ids: set[str] = set()
+    citations_by_id: dict[str, dict[str, Any]] = {}
+    persisted_citations: list[dict[str, Any]] = []
+    for message in messages:
+        if message.role != "assistant":
+            continue
+        citations, message_foreign_ids = _message_citations(message, tenant_id)
+        foreign_ids |= message_foreign_ids
+        for citation in citations:
+            persisted_citations.append(citation)
+            if citation.get("id"):
+                citations_by_id.setdefault(str(citation["id"]), citation)
+        trace = _parse_json(message.agent_trace_json)
+        if not isinstance(trace, dict):
+            trace = {}
+        allowed_ids.update(
+            _ordered_ids(
+                list(citations_by_id),
+                _trace_list(trace, "cited_chunk_ids"),
+                _trace_list(trace, "retrieved_chunk_ids"),
+                _trace_list(trace, "evidence_chunk_ids"),
+            )
+        )
+    return allowed_ids - foreign_ids, citations_by_id, persisted_citations
+
+
+def _validate_approval_evidence(
+    session: ChatSession, payload: ApproveSessionResolutionRequest | None, messages: list[ChatMessageDB]
+) -> ApproveSessionResolutionRequest | None:
+    """Reject evidence the session never retrieved; replace client citations with persisted ones."""
+    if payload is None:
+        return None
+    allowed_ids, citations_by_id, persisted_citations = _session_evidence(messages, session.tenant_id)
+    updates: dict[str, Any] = {}
+
+    if payload.evidence_chunk_ids is not None:
+        unknown = [item for item in payload.evidence_chunk_ids if item not in allowed_ids]
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail=f"evidence_chunk_ids not retrieved in this session: {unknown}",
+            )
+        updates["evidence_chunk_ids"] = _ordered_ids(payload.evidence_chunk_ids)
+
+    if payload.citations is not None:
+        trusted: list[dict[str, Any]] = []
+        for citation in payload.citations:
+            citation_id = citation.get("id")
+            if citation_id and str(citation_id) in citations_by_id:
+                persisted = citations_by_id[str(citation_id)]
+            elif not citation_id and citation in persisted_citations:
+                persisted = citation
+            else:
+                raise HTTPException(
+                    status_code=422,
+                    detail="citations must reference evidence persisted in this session",
+                )
+            if persisted not in trusted:
+                trusted.append(persisted)
+        updates["citations"] = trusted
+
+    return payload.model_copy(update=updates) if updates else payload
+
+
 def _build_session_draft(session: ChatSession, messages: list[ChatMessageDB]) -> dict[str, Any]:
     last_assistant = next(
         (msg for msg in reversed(messages) if msg.role == "assistant" and msg.parent_message_id is None),
@@ -110,10 +211,7 @@ def _build_session_draft(session: ChatSession, messages: list[ChatMessageDB]) ->
         (msg for msg in reversed(messages) if msg.role == "user" and msg.parent_message_id is None),
         None,
     )
-    citations = _parse_json(last_assistant.citations_json if last_assistant else None) or []
-    if not isinstance(citations, list):
-        citations = []
-    citations = [item for item in citations if isinstance(item, dict)]
+    citations, foreign_ids = _message_citations(last_assistant, session.tenant_id)
     trace = _parse_json(last_assistant.agent_trace_json if last_assistant else None) or {}
     if not isinstance(trace, dict):
         trace = {}
@@ -128,10 +226,15 @@ def _build_session_draft(session: ChatSession, messages: list[ChatMessageDB]) ->
         if part
     )
     issue_keys = list(dict.fromkeys([*extract_issue_keys(blob), *extract_github_refs(blob)]))
-    evidence_ids = [str(item["id"]) for item in citations if item.get("id")]
-    for item in trace.get("evidence_chunk_ids") or []:
-        if item and str(item) not in evidence_ids:
-            evidence_ids.append(str(item))
+    evidence_ids = [
+        item
+        for item in _ordered_ids(
+            [item.get("id") for item in citations],
+            _trace_list(trace, "cited_chunk_ids"),
+            _trace_list(trace, "evidence_chunk_ids"),
+        )
+        if item not in foreign_ids
+    ]
     return {
         "session_id": session.id,
         "tenant_id": session.tenant_id,
@@ -358,6 +461,7 @@ def approve_session_resolution(
             .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
         ).all()
     )
+    payload = _validate_approval_evidence(session, payload, messages)
     summary = _merge_draft(_build_session_draft(session, messages), payload)
     issue_key = str(summary.get("issue_key") or "UNKNOWN")
 

@@ -89,7 +89,7 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] EKR-003: Bind chat attachments to owner and scope
 - [ ] EKR-004: Separate connector delta sync from snapshot reconciliation
 - [x] EKR-005: Add repository-qualified source identity
-- [ ] EKR-006: Persist citation chunk identity end to end
+- [x] EKR-006: Persist citation chunk identity end to end
 - [ ] EKR-007: Remove unsupported citation fallbacks
 - [ ] EKR-008: Add a durable incident-memory projection outbox
 - [ ] EKR-009: Add a tenant-safe evidence search API
@@ -328,8 +328,8 @@ pytest tests/test_source_code_ingestion.py tests/test_indexing_versioned.py -q
 ### EKR-006: Persist citation chunk identity end to end
 
 - Priority: `P1`
-- Status: `todo`
-- Claim: unclaimed
+- Status: `done` (2026-12-14, see progress log)
+- Claim: `20261214-ekr-006`
 - Dependencies: EKR-005
 - Primary targets:
   - `backend/app/agents/synthesis.py`
@@ -1311,6 +1311,32 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-14: EKR-006
+
+- Status: `done`
+- Factory run: `20261214-ekr-006`
+- Implementer: parent agent. Reviewer: fresh Task. Validator: fresh Task.
+- Changed files: `backend/app/agents/synthesis.py`, `backend/app/api/chat.py`, `backend/app/api/incident_memory.py`, `backend/app/api/sessions.py`, `backend/tests/test_citation_identity.py` (new, 18 tests), `frontend/src/lib/session-scope.ts` (new), `frontend/src/lib/project-selection.ts` (new), `frontend/src/components/chat/chat-interface.tsx`, `frontend/src/components/layout/context-selector.tsx`, three frontend test files
+- Red evidence: `proof/red/pytest-red.txt` (11 failed: no citation `id`, empty draft evidence, forged evidence approved). Review fix: `proof/red/pytest-red-review-fix.txt`. Frontend: `proof/red/session-scope-red.txt`, `proof/red/project-selection-red.txt`.
+- Acceptance evidence per ID:
+  - AC1: SSE and persisted citations carry `id`; trace stores `cited_chunk_ids` and `retrieved_chunk_ids`; session history exposes `id`. 2 passed.
+  - AC2: draft from a real synthesis run lists the cited IDs only; approval stores them; legacy messages without IDs still approve. 3 passed.
+  - AC3: forged model IDs never persist; approval returns 422 for unknown evidence IDs and unpersisted citations, replaces edited citations with the persisted copy, deduplicates. 7 passed.
+  - AC4: scoped and generic citations keep tenant metadata and `id`; chat and session creation reject a tenant or project that does not match; approval ignores persisted citations stamped with another tenant. 6 passed.
+- Independent rerun: `validation-report.md` `Verdict: PASS`, 8 rows exit 0, handoff gate exit 0. Rows re-run after the browser fixes: AC 18 passed, regression 88 passed, frontend 18 passed plus `tsc`, full backend 1028 passed / 12 skipped, full frontend 94 passed.
+- Browser E2E on the isolated stack (`:3100` / `:8100`, synthetic data, local Ollama `qwen3.5`): `proof/e2e/`. A real chat cited point `8357b56b-…` (tenant 1, project 4); the draft modal showed 1 evidence chunk; approval stored the ID in `incident_resolutions.summary_json`, the `resolved_incident` Qdrant payload, and Neo4j `SUPPORTED_BY` edges from `Incident` and `IncidentResolution`. Switching workspace cleared the open session, and the Globex answer landed in its own session with tenant 4 citations only.
+- Problems found and fixed:
+  - Review must-fix: `/api/chat` did not compare the request tenant with the session tenant, so another tenant's evidence could enter a session and pass approval. Chat now returns 422; approval drops citations stamped with another tenant.
+  - Browser E2E: the chat UI kept the open session after a workspace switch (would now 422). `sessionMatchesScope` clears it.
+  - Browser E2E (pre-existing): the context selector auto-picked the previous tenant's first project after a switch because the bootstrap project list was stale, so every post-switch send failed with `project_id does not belong to tenant_id`. `projectToSelect` filters by `tenant_id` and corrects a stale selection.
+  - Browser E2E (pre-existing): `POST /api/sessions` accepted a project from another tenant. It now returns 422.
+- Docs updated: `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`, `AGENTS.md` incident-memory section, `docs/engineering/issues.md`.
+- Follow-up risks:
+  - Retrieved-but-uncited IDs are approvable evidence; the graph does not distinguish cited from retrieved-only.
+  - Legacy citations without `id` match only on exact equality; clients that drop null fields get 422 on old sessions.
+  - Automation-run evidence still stores retrieved IDs as `evidence_chunk_ids` without validation.
+  - The isolated dev stack runs `AUTH_DISABLED=true`, so the browser run exercised a single dev user; per-user authorization was covered by tests only.
 
 ### 2026-12-14: EKR-005
 

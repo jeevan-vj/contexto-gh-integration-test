@@ -18,6 +18,7 @@ from app.models.schemas import (
     ThreadOut,
     UpdateChatSessionRequest,
 )
+from app.security.query_scope import _validate_project_belongs_to_tenant
 from app.security.tenant import enforce_tenant_access
 
 
@@ -110,6 +111,7 @@ def create_session(
     else:
         assert payload.tenant_id is not None
         enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
+        _validate_project_belongs_to_tenant(db, payload.tenant_id, payload.project_id)
         session = ChatSession(
             user_id=current_user["id"],
             scope_mode="scoped",

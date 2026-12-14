@@ -19,7 +19,13 @@ Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlie
 - Validated in factory run `20261214-ekr-005`: 10 contract rows exit 0 including a live contexto-dev Qdrant check, `Verdict: PASS`, handoff gate exit 0, 31 of 31 mutations caught. Decision 7 in `docs/CONNECTOR_EXTENSION.md`; reindex steps in `docs/EMBEDDING_OPS.md`.
 - Before promoting to the daily instance: run `backend/scripts/cleanup_legacy_source_code_points.py --dry-run`, then resync repositories. Follow-ups are in the EKR-005 progress log entry.
 
-Next harness prompt: “/factory-run Implement EKR-006 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-005 is done. Consider carrying the path-keyed read paths (`search_chunks_by_source`, synthesis relevant-file dedup) from the EKR-005 follow-ups. Stop for plan confirmation.”
+### EKR-006 citation chunk identity (2026-12-14, done)
+
+- Citations carry `id` (Qdrant point ID). Assistant traces store `cited_chunk_ids` and `retrieved_chunk_ids`. Session drafts list cited IDs only. Approval returns 422 for evidence the session never retrieved and replaces client citations with the persisted copy.
+- Scope hardening: `/api/chat` and `POST /api/sessions` reject a tenant or project that does not match. The chat UI clears the open session on workspace switch, and the context selector no longer keeps the previous tenant's project.
+- Validated in factory run `20261214-ekr-006` (fresh reviewer and validators, handoff gate exit 0). The browser E2E on `:3100` / `:8100` showed one cited chunk carried through chat, draft, Postgres, `resolved_incident` and Neo4j `SUPPORTED_BY` (`proof/e2e/`). Details are in the EKR-006 progress log entry and `docs/engineering/issues.md`.
+
+Next harness prompt: “/factory-run Implement EKR-007 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-006 is done. Citation IDs are now persisted end to end; build on `cited_chunk_ids`. Stop for plan confirmation.”
 
 Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 

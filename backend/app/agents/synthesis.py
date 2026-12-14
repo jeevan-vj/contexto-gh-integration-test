@@ -459,6 +459,7 @@ def _build_citations_from_ids(
         seen_ids.add(cid)
         chunk = chunk_lookup[cid]
         citation: dict[str, object] = {
+            "id": cid,
             "source_name": chunk["source_name"],
             "source_type": chunk["source_type"],
             "snippet": chunk["snippet"],

@@ -1414,3 +1414,46 @@ Repository-scoped ingest must pass `repo` and `repo_provider` to `upsert_chunks`
 ### Date
 
 2026-12-14
+
+## Issue
+
+Chat sessions could mix tenants and projects after a workspace switch (EKR-006)
+
+### Symptoms
+
+- After switching workspace in the sidebar, the next send failed with `{"detail":"project_id does not belong to tenant_id"}`.
+- `POST /api/sessions` stored a session for tenant 4 with a project owned by tenant 1.
+- With a session open, `/api/chat` accepted a different `tenant_id` and saved that tenant's citations into the open session. Session approval then copied them into the original tenant's incident memory.
+
+### Root Cause
+
+- `context-selector.tsx` auto-selected `projects[0]` whenever `projectId` was empty. `setTenant` clears the project before the bootstrap provider reloads projects, so the effect picked the previous tenant's first project and never corrected it.
+- `chat-interface.tsx` kept `currentSession` across workspace switches.
+- `/api/chat` checked access to the session tenant but never compared it with the request tenant. `POST /api/sessions` never checked project ownership.
+
+### Investigation
+
+Browser E2E on the isolated stack (`:3100` / `:8100`). Compared `sessionStorage` (`contexto.projectId=1`) with the rendered project dropdown (Portal, id 5), then queried `chat_sessions` in dev Postgres.
+
+### Solution
+
+- `frontend/src/lib/project-selection.ts` `projectToSelect` filters projects by `tenant_id` and replaces a selection from another tenant.
+- `frontend/src/lib/session-scope.ts` `sessionMatchesScope` mirrors the backend rule; `chat-interface.tsx` clears the open session when it no longer matches.
+- `/api/chat` returns 422 when a scoped session's tenant differs from the request, or both project IDs are set and differ. `POST /api/sessions` reuses `_validate_project_belongs_to_tenant`.
+- Session approval drops persisted citations stamped with another tenant.
+
+### Verification
+
+`backend/tests/test_citation_identity.py::TestScopeModes`, `frontend/src/lib/project-selection.test.ts`, `frontend/src/lib/session-scope.test.ts`. Browser: Harbour Bank to Globex switch kept tenant 4 / project 5 and produced a tenant 4 session with tenant 4 citations only. Live API: mismatched session create and mismatched chat both 422.
+
+### Prevention
+
+Treat the session row as the scope anchor: any write into a session must match its tenant and project. The project bootstrap list can lag a tenant switch, so filter it by `tenant_id` before use.
+
+### Related files
+
+`backend/app/api/chat.py`, `backend/app/api/sessions.py`, `backend/app/api/incident_memory.py`, `frontend/src/components/layout/context-selector.tsx`, `frontend/src/components/chat/chat-interface.tsx`
+
+### Date
+
+2026-12-14

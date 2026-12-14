@@ -291,6 +291,7 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 - `POST /api/incident-memory/automation-runs/{run_id}/approve` - Persist an approved automation resolution (`resolved_incident`) and enqueue graph projection
 - `POST /api/incident-memory/sessions/{id}/draft` - Scoped sessions only; returns editable problem/symptoms/environment/root_causes/fix_steps/verification/issue_key/citations. Does not write Qdrant. 422 for generic chat.
 - `POST /api/incident-memory/sessions/{id}/approve` - Persist one `IncidentResolution`, upsert `resolved_incident`, enqueue projection. Idempotent on `session_id`. Sets **In Memory**.
+- Citation identity (EKR-006): SSE and persisted citations carry `id` (Qdrant point ID). `agent_trace_json` stores `cited_chunk_ids` and `retrieved_chunk_ids`. Draft `evidence_chunk_ids` holds cited IDs only. Approve returns 422 for evidence IDs the session never retrieved and for citations that match no persisted citation. Citations with a known `id` are replaced by the persisted copy. `POST /api/chat` returns 422 when a scoped session's `tenant_id` (or a set `project_id`) differs from the request, and `POST /api/sessions` returns 422 for a project outside the tenant.
 - `PATCH /api/sessions/{id}` `{is_resolved:true}` only marks the session resolved. It no longer auto-indexes `resolved_chat`.
 
 ### MCP (stdio; Cursor / external tools)

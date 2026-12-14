@@ -23,6 +23,7 @@ import {
   uploadChatAttachment,
   type SessionResolutionDraft,
 } from "@/lib/api-client";
+import { sessionMatchesScope } from "@/lib/session-scope";
 import { useDashboardBootstrapContext } from "@/providers/dashboard-bootstrap-provider";
 import type { ChatAttachment, ChatMessageWithThread } from "@/types";
 
@@ -66,6 +67,7 @@ export function ChatInterface() {
   const {
     currentSession,
     createSession,
+    clearCurrentSession,
     refreshCurrentSession,
     hasMore,
     loadOlderMessages,
@@ -108,6 +110,12 @@ export function ChatInterface() {
   useEffect(() => {
     closeThread();
   }, [currentSession?.id]);
+
+  useEffect(() => {
+    if (currentSession && !sessionMatchesScope(currentSession, { scopeMode, tenantId, projectId })) {
+      clearCurrentSession();
+    }
+  }, [currentSession, scopeMode, tenantId, projectId, clearCurrentSession]);
 
   useEffect(() => {
     setStreaming(loading);
