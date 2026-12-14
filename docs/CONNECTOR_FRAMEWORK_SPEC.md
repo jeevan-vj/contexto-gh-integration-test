@@ -110,6 +110,7 @@ Alembic: `0006_connector_framework`, `0007_connector_doc_batches`. `init_db()` b
 - Graph requests acquire before each call and report `Retry-After`; the budget key is the Graph app (`tenant_id:client_id`).
 - Native Jira acquires before each call on key `jira:{base_url}`.
 - Delegated Graph tokens: OAuth callback stores `expires_at`; an expired or unknown-age token refreshes under a per-instance lock; a second caller inside the lock reuses the refreshed token; the rotated refresh token is persisted encrypted.
+- Status: `done` (2026-12-15). Budgets: `CONNECTOR_GRAPH_REQUESTS_PER_SECOND` (8), `CONNECTOR_JIRA_REQUESTS_PER_SECOND` (10), 0 = unlimited. The token provider runs before every Graph request, so app tokens also renew during long syncs (see `CONNECTOR_EXTENSION.md` CF-5 section).
 
 ### CF-6: port remaining connectors
 

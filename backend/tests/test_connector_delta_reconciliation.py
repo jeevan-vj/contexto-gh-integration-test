@@ -6,7 +6,7 @@ import json
 from collections.abc import Generator
 from datetime import datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -364,8 +364,7 @@ class TestOneNoteSkippedSection:
         with (
             patch("app.connectors.syncers.onenote.SessionLocal", testing_session),
             patch("app.connectors.syncers.onenote.get_settings", return_value=settings),
-            patch("app.connectors.syncers.onenote.acquire_graph_token_for_instance", AsyncMock(return_value="t")),
-            patch("app.connectors.syncers.onenote.GraphClient"),
+            patch("app.connectors.syncers.onenote.graph_client_for_instance"),
         ):
             await syncer.sync()
 

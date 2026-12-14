@@ -1491,3 +1491,37 @@ Do not fan one instance out into tasks that each take the instance lock. Split w
 ### Date
 
 2026-12-15
+
+## Issue
+
+Delegated Microsoft Graph tokens never refreshed
+
+### Symptoms
+
+Teams and OneNote syncs (delegated OAuth) failed with Graph 401 about an hour after the user connected. Reconnecting fixed it for another hour.
+
+### Root cause
+
+`acquire_graph_token` returned the stored `access_token` whenever one existed and only used the refresh token when no access token was stored. The OAuth callback did not store `expires_at`, so nothing knew the token had expired. App (client credentials) clients had a smaller version of the same problem: one `GraphClient` kept one token for the whole sync.
+
+### Investigation
+
+Read `backend/app/connectors/graph/auth.py` and the callback in `backend/app/api/connectors.py` while building the CF-5 credentials provider (`docs/CONNECTOR_FRAMEWORK_SPEC.md`).
+
+### Solution
+
+- The callback stores `expires_at` from `expires_in` (`app/connectors/credentials.py`).
+- `GraphTokenProvider` (`app/connectors/graph/session.py`) runs before every Graph request, caches the token, and refreshes 5 minutes before expiry. Delegated refreshes take the lock `graph_token_refresh:{instance_id}`, re-read the stored token inside the lock, and persist the rotated refresh token encrypted. Tokens with no recorded expiry refresh when a refresh token exists.
+- `invalid_grant` (400) raises `GraphAuthError`.
+
+### Verification
+
+`backend/tests/test_graph_token_provider.py` (fresh, expired, unknown-age, lock wait, lock holder reuse, timeout, rotation persisted encrypted). Backend suite 1270 passed, 12 skipped. Not run: live Microsoft tenant.
+
+### Impacted files
+
+`backend/app/connectors/graph/auth.py`, `backend/app/connectors/graph/session.py`, `backend/app/connectors/graph/client.py`, `backend/app/connectors/credentials.py`, `backend/app/api/connectors.py`, `backend/app/connectors/syncers/{sharepoint,teams,onenote}.py`
+
+### Date
+
+2026-12-15

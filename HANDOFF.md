@@ -2,11 +2,16 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-4 (2026-12-15, uncommitted)
+## Connector framework CF-5 (2026-12-15, uncommitted)
+
+- Shared per-credential API budget (`app/connectors/rate_limit.py`, Redis with Celery on) used by every Graph request and native Jira call; a 429 `Retry-After` pauses all workers on that credential. `GraphTokenProvider` renews tokens before expiry, refreshes delegated tokens under a per-instance lock and persists the rotated refresh token encrypted. Fixed delegated Graph tokens never refreshing (`docs/engineering/issues.md`). New settings `CONNECTOR_GRAPH_REQUESTS_PER_SECOND`, `CONNECTOR_JIRA_REQUESTS_PER_SECOND`. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework API budget and Graph tokens".
+- Verification: backend suite 1270 passed, 12 skipped (Redis Lua test ran against dev Redis :6380); ruff and import contracts pass. Not run: live Microsoft tenant, live Jira.
+- Next: CF-6 (native Confluence with slim listing; Jira search moves to `/rest/api/3/search/jql`).
+
+## Connector framework CF-4 (2026-12-15, commit `6f23ab4`)
 
 - Beat `check_for_pruning` every 300s enqueues `prune_connector_instance` on `connector_prune`. Prunes hold the instance lock as `prune` sync logs, record why they skipped, and retry after 1 hour. Index workers no longer prune; the Celery-off inline path still does. Prune and webhook rows no longer affect resume, backoff or cancel. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework prune task".
 - Verification: backend suite 1237 passed, 12 skipped; ruff and import contracts pass. Not run: live Beat and worker with Redis.
-- Next: CF-5 (Redis `SourceApiLimiter`, delegated Graph token refresh under a lock).
 
 ## Connector framework CF-3 (2026-12-15, commit `2720994`)
 

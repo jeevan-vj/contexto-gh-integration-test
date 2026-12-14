@@ -131,6 +131,10 @@ class Settings(BaseSettings):
     # Scheduler (check_for_connector_runs, every 60s).
     connector_max_dispatch_per_tick: int = 25
     connector_fence_ttl_seconds: int = 3600
+    # Shared request budget per credential across all workers (CF-5); 0 = unlimited.
+    # Graph: per app per Entra tenant. Jira: per site base URL.
+    connector_graph_requests_per_second: int = 8
+    connector_jira_requests_per_second: int = 10
 
     # Feature flags
     app_env: Literal["local", "staging", "production"] = "local"

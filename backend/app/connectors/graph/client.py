@@ -1,21 +1,38 @@
-"""Microsoft Graph HTTP client with pagination and retry-after handling."""
+"""Microsoft Graph HTTP client with pagination, a shared request budget and Retry-After handling."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from app.connectors.graph.errors import GraphAuthError, GraphNotFoundError, GraphRateLimitError
+from app.connectors.rate_limit import SourceApiLimiter, parse_retry_after
 
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
+LOCAL_RETRY_AFTER_CAP_SECONDS = 30
 
 
 class GraphClient:
-    def __init__(self, *, token: str, timeout: float = 60.0) -> None:
-        self._token = token
+    def __init__(
+        self,
+        *,
+        token: str | None = None,
+        token_provider: Callable[[], Awaitable[str]] | None = None,
+        limiter: SourceApiLimiter | None = None,
+        budget_key: str = "",
+        per_second: int = 0,
+        timeout: float = 60.0,
+    ) -> None:
+        if token is None and token_provider is None:
+            raise ValueError("GraphClient needs a token or a token_provider")
+        self._token = token or ""
+        self._token_provider = token_provider
+        self._limiter = limiter
+        self._budget_key = budget_key
+        self._per_second = per_second
         self._timeout = timeout
 
     @property
@@ -37,10 +54,17 @@ class GraphClient:
         attempt = 0
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             while True:
+                if self._token_provider is not None:
+                    self._token = await self._token_provider()
+                if self._limiter is not None:
+                    await self._limiter.acquire(self._budget_key, per_second=self._per_second)
                 resp = await client.request(method, url, headers=self.headers, params=params)
                 if resp.status_code == 429 and attempt < max_retries:
-                    retry_after = int(resp.headers.get("Retry-After", "1"))
-                    await asyncio.sleep(min(retry_after, 30))
+                    retry_after = parse_retry_after(resp.headers.get("Retry-After"))
+                    if self._limiter is not None:
+                        await self._limiter.report_retry_after(self._budget_key, retry_after)
+                    else:
+                        await asyncio.sleep(min(retry_after, LOCAL_RETRY_AFTER_CAP_SECONDS))
                     attempt += 1
                     continue
                 if resp.status_code in (401, 403):

@@ -404,6 +404,33 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - Webhook events that arrive during a prune are skipped (`sync already running`), as they already were during a full sync. Delta cursors catch the change on the next attempt.
 - While a prune runs, the instance row shows as syncing and the stop button returns 409.
 
+## Connector framework API budget and Graph tokens (CF-5, 2026-12-15)
+
+### What changed
+
+- `app/connectors/rate_limit.py`: `SourceApiLimiter.acquire(key, per_second=)` waits until the key's per-second budget has room and no pause is active. `report_retry_after(key, seconds)` pauses every caller on the key (never shortens a longer pause; capped at 300s). Redis backs it when `USE_CELERY=true` (Lua scripts on the server clock, keys `contexto:api_budget:{key}:{second}` and `contexto:api_pause:{key}`); an in-memory backend serves `USE_CELERY=false`. `parse_retry_after` reads delta-seconds and HTTP dates.
+- Graph: `graph/session.py` `graph_client_for_instance(instance)` builds a `GraphClient` that asks a `GraphTokenProvider` for a token and draws from budget key `graph:{entra_tenant_id}:{client_id}` (`CONNECTOR_GRAPH_REQUESTS_PER_SECOND`, default 8) before every request. A 429 reports `Retry-After` to the shared key instead of sleeping in one worker. SharePoint, Teams, OneNote syncers and the four Graph picker endpoints use it.
+- Native Jira: `JiraConnector._send` draws from `jira:{base_url}` (`CONNECTOR_JIRA_REQUESTS_PER_SECOND`, default 10) and retries a 429 up to `MAX_RATE_LIMIT_RETRIES` (3) after reporting `Retry-After`.
+- Tokens: the OAuth callback stores `expires_at` (`credentials.build_oauth_auth_payload`). `GraphTokenProvider` caches the token in memory and refreshes 5 minutes before expiry. App (client credentials) tokens request a new token without a lock or persistence. Delegated tokens refresh under the coordinator lock `graph_token_refresh:{instance_id}` (60s TTL); a caller that waits on the lock, or gets it after another worker refreshed, re-reads the stored token and reuses it. The rotated refresh token and new `expires_at` are written back encrypted.
+- `request_graph_token` maps 400 (`invalid_grant`) to `GraphAuthError` alongside 401/403.
+
+### Problems and fixes
+
+- **Delegated Graph tokens never refreshed.** `acquire_graph_token` returned the stored `access_token` whenever one existed, and the callback stored no expiry, so Teams and OneNote syncs failed with 401 about an hour after consent. Now expiry-based, with unknown-age tokens refreshed when a refresh token exists. Guards: `tests/test_graph_token_provider.py`. Logged in `docs/engineering/issues.md`.
+- **App tokens expired during long syncs.** A `GraphClient` held one token string for the whole sync. The provider now runs before every request.
+- **Tests and the daily Redis.** `USE_CELERY` defaults to true, so `get_api_limiter()` would connect to `localhost:6379` from tests. `tests/conftest.py` patches it with an in-memory limiter and sets both budgets to 0 (unlimited). The Redis Lua scripts have an `integration` test against `CONTEXTO_TEST_REDIS_URL` (default dev Redis `127.0.0.1:6380/15`), skipped when unreachable.
+
+### Constraints
+
+- New provider HTTP code takes a limiter key per credential, not per instance. Two instances on one Graph app share Graph's throttle, so they share the budget.
+- Never write tokens to logs. `graph_delegated_token_refreshed` logs only the instance id.
+
+### Known risks
+
+- Defaults (8 Graph, 10 Jira per second) are conservative guesses, not published limits. Raise them per deployment when 429s stay rare.
+- Legacy syncers other than the Graph ones (GitHub, Slack, Confluence, Azure DevOps) do not use the limiter yet.
+- A refresh token revoked upstream fails the attempt with `GraphAuthError`; the user must reconnect.
+
 ---
 
 ## Practical extension template (recommended)

@@ -16,9 +16,9 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.connectors.delta import get_item_hash, purge_item, record_item, touch_item
-from app.connectors.graph.auth import acquire_graph_token_for_instance
 from app.connectors.graph.client import GraphClient
 from app.connectors.graph.errors import GraphAuthError, GraphNotFoundError
+from app.connectors.graph.session import graph_client_for_instance
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_record
 from app.ingestion.documents import extract_document_text, supported_document_suffixes
@@ -80,8 +80,7 @@ class SharePointSyncer(BaseSyncer):
         result = SyncResult()
         drive_success: dict[str, bool] = {}
 
-        token = await acquire_graph_token_for_instance(self.instance)
-        graph = GraphClient(token=token)
+        graph = graph_client_for_instance(self.instance)
 
         for site_ref in configured_sites:
             try:

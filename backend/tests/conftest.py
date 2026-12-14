@@ -22,10 +22,24 @@ os.environ["RAG_HYBRID_SEARCH_ENABLED"] = "false"
 os.environ["MCP_REQUIRE_API_KEY"] = "false"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["EMBEDDING_CACHE_ENABLED"] = "false"
+os.environ["CONNECTOR_GRAPH_REQUESTS_PER_SECOND"] = "0"
+os.environ["CONNECTOR_JIRA_REQUESTS_PER_SECOND"] = "0"
 
 from app.api.deps import get_db
+from app.connectors.rate_limit import InMemoryBudgetBackend, SourceApiLimiter
 from app.models.db import Base, Project, Tenant, User
 from app.security.auth import create_access_token, hash_password
+
+
+@pytest.fixture(autouse=True)
+def in_memory_api_limiter() -> Generator[SourceApiLimiter, None, None]:
+    """Connector code never reaches a real Redis budget from tests."""
+    limiter = SourceApiLimiter(InMemoryBudgetBackend())
+    with (
+        patch("app.connectors.native.jira.get_api_limiter", return_value=limiter),
+        patch("app.connectors.graph.session.get_api_limiter", return_value=limiter),
+    ):
+        yield limiter
 
 
 @pytest.fixture(scope="function")

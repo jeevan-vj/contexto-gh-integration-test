@@ -13,8 +13,8 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.connectors.delta import get_item_hash, record_item, touch_item
-from app.connectors.graph.auth import acquire_graph_token_for_instance
 from app.connectors.graph.client import GraphClient
+from app.connectors.graph.session import graph_client_for_instance
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_record
 from app.logging import get_logger
@@ -58,8 +58,7 @@ class OneNoteSyncer(BaseSyncer):
             self._report_progress("No OneNote sections configured", 0)
             return SyncResult()
 
-        token = await acquire_graph_token_for_instance(self.instance)
-        graph = GraphClient(token=token)
+        graph = graph_client_for_instance(self.instance)
         checkpoints = dict(self._checkpoint_state().get("section_checkpoints") or {})
         run_started_at = utc_now_naive()
         result = SyncResult()

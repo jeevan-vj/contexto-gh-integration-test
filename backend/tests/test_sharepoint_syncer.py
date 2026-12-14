@@ -57,10 +57,7 @@ def test_normalize_page_text_extracts_headings():
 async def test_sharepoint_sync_skips_unchanged_hash(sharepoint_instance):
     syncer = SharePointSyncer(sharepoint_instance)
 
-    async def fake_token(*args, **kwargs):
-        return "token"
-
-    with patch("app.connectors.syncers.sharepoint.acquire_graph_token_for_instance", new=fake_token):
+    with patch("app.connectors.syncers.sharepoint.graph_client_for_instance"):
         with patch.object(syncer, "_save_cursor_state"):
             with patch.object(syncer, "_resolve_site_id", new=AsyncMock(return_value="site-id")):
                 with patch.object(

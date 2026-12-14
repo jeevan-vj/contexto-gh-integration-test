@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 from pydantic import Field
 
+from app.config import get_settings
 from app.connectors.crypto import decrypt_auth_data
 from app.connectors.delta import build_scoped_sync_payload, get_scoped_sync_state
 from app.connectors.framework.interfaces import CheckpointedConnector, ConnectorItem, SlimConnector
@@ -32,6 +33,7 @@ from app.connectors.framework.models import (
     ConnectorFailure,
     SlimDocument,
 )
+from app.connectors.rate_limit import SourceApiLimiter, get_api_limiter, parse_retry_after
 from app.connectors.sync_lock import PermanentSyncError
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
@@ -44,6 +46,7 @@ DEFAULT_PAGE_SIZE = 50
 SLIM_PAGE_SIZE = 100
 JQL_TIME_FORMAT = "%Y/%m/%d %H:%M"
 REQUEST_TIMEOUT_SECONDS = 60
+MAX_RATE_LIMIT_RETRIES = 3
 
 
 class JiraCommentError(Exception):
@@ -127,11 +130,13 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         page_size: int = DEFAULT_PAGE_SIZE,
+        limiter: SourceApiLimiter | None = None,
     ) -> None:
         super().__init__()
         self.instance = instance
         self.transport = transport
         self.page_size = page_size
+        self.limiter = limiter or get_api_limiter()
 
     def _projects(self) -> list[str]:
         projects: list[str] = []
@@ -157,6 +162,18 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=self.transport)
+
+    async def _send(self, client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One Jira call drawn from the site's shared budget; a 429 pauses every worker on the site."""
+        key = f"jira:{self._base_url()}"
+        per_second = get_settings().connector_jira_requests_per_second
+        for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+            await self.limiter.acquire(key, per_second=per_second)
+            resp = await client.request(method, url, headers=self._headers(), **kwargs)
+            if resp.status_code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
+                return resp
+            await self.limiter.report_retry_after(key, parse_retry_after(resp.headers.get("Retry-After")))
+        return resp
 
     def _initial_checkpoint(self) -> JiraCheckpoint:
         state = get_scoped_sync_state(self.instance)
@@ -220,9 +237,10 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         since = checkpoint.since.get(project)
         self.report_progress(f"Syncing Jira project {project} (from issue {checkpoint.start_at})...")
         async with self._client() as client:
-            resp = await client.post(
+            resp = await self._send(
+                client,
+                "POST",
                 f"{base_url}/rest/api/3/search",
-                headers=self._headers(),
                 json={
                     "jql": build_jql(project, since, end, order_by="updated ASC, key ASC"),
                     "startAt": checkpoint.start_at,
@@ -281,9 +299,10 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
             for project in self._projects():
                 start_at = 0
                 while True:
-                    resp = await client.post(
+                    resp = await self._send(
+                        client,
+                        "POST",
                         f"{base_url}/rest/api/3/search",
-                        headers=self._headers(),
                         json={
                             "jql": build_jql(project, None, None, order_by="key ASC"),
                             "startAt": start_at,
@@ -321,9 +340,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         base_url = self._base_url()
         async with self._client() as client:
             for source_name, key in to_check:
-                resp = await client.get(
-                    f"{base_url}/rest/api/3/issue/{key}", headers=self._headers(), params={"fields": "key"}
-                )
+                resp = await self._send(client, "GET", f"{base_url}/rest/api/3/issue/{key}", params={"fields": "key"})
                 if resp.status_code == 404:
                     missing.add(source_name)
                 elif resp.status_code != 200:
@@ -331,7 +348,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         return missing
 
     async def _fetch_comments(self, client: httpx.AsyncClient, base_url: str, issue_key: str) -> str:
-        resp = await client.get(f"{base_url}/rest/api/3/issue/{issue_key}/comment", headers=self._headers())
+        resp = await self._send(client, "GET", f"{base_url}/rest/api/3/issue/{issue_key}/comment")
         if resp.status_code != 200:
             raise JiraCommentError(f"Jira comment fetch for {issue_key} returned {resp.status_code}")
         parts: list[str] = []

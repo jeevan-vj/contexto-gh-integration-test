@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -18,9 +19,11 @@ from app.api.deps import get_current_user, get_db
 from app.automations.runner import event_filter_matches
 from app.background.tasks.automation import run_automation, run_automation_background
 from app.config import get_settings
+from app.connectors.credentials import build_oauth_auth_payload
 from app.connectors.crypto import encrypt_auth_data
 from app.connectors.framework.attempts import request_cancel as request_sync_cancel
 from app.connectors.framework.fetch import run_connector_sync
+from app.connectors.graph.session import graph_client_for_instance
 from app.connectors.registry import get_connector_def, list_connectors
 from app.connectors.sync_lock import get_active_sync_log
 from app.connectors.syncers import get_syncer
@@ -226,10 +229,7 @@ async def oauth_callback(code: str, state: str, db: Session = Depends(get_db)):
         connector_id, access_token, token_data
     )
 
-    auth_payload = {"access_token": access_token, "token_type": token_data.get("token_type", "bearer")}
-    if "refresh_token" in token_data:
-        auth_payload["refresh_token"] = token_data["refresh_token"]
-    encrypted = encrypt_auth_data(auth_payload)
+    encrypted = encrypt_auth_data(build_oauth_auth_payload(token_data, now=time.time()))
 
     instance = ConnectorInstance(
         tenant_id=tenant_id,
@@ -757,11 +757,7 @@ async def list_sharepoint_sites(
         raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
-    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
-
-    token = await acquire_graph_token_for_instance(inst)
-    graph = GraphClient(token=token)
+    graph = graph_client_for_instance(inst)
     params = {"search": search} if search else None
     data = await graph.get_json("/sites", params=params)
     return [
@@ -786,11 +782,7 @@ async def list_sharepoint_libraries(
         raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
-    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
-
-    token = await acquire_graph_token_for_instance(inst)
-    graph = GraphClient(token=token)
+    graph = graph_client_for_instance(inst)
     data = await graph.get_json(f"/sites/{site_id}/drives")
     return [{"id": d.get("id"), "name": d.get("name"), "web_url": d.get("webUrl")} for d in data.get("value", [])]
 
@@ -806,11 +798,7 @@ async def list_teams_channels(
         raise HTTPException(status_code=404, detail="Teams connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
-    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
-
-    token = await acquire_graph_token_for_instance(inst)
-    graph = GraphClient(token=token)
+    graph = graph_client_for_instance(inst)
     results: list[dict] = []
     async for team in graph.paginate("/me/joinedTeams"):
         team_id = str(team.get("id") or "")
@@ -842,11 +830,7 @@ async def list_onenote_sections(
         raise HTTPException(status_code=404, detail="OneNote connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
-    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
-
-    token = await acquire_graph_token_for_instance(inst)
-    graph = GraphClient(token=token)
+    graph = graph_client_for_instance(inst)
     results: list[dict] = []
     notebooks = await graph.get_json("/me/onenote/notebooks")
     for notebook in notebooks.get("value", []):
