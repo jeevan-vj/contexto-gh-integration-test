@@ -8,7 +8,12 @@ Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlie
 - Validated in factory run `20261214-ekr-022` by a fresh validator: all 8 contract rows exit 0, `Verdict: PASS`, handoff gate exit 0. The tests caught all 7 evaluator mutations. Details and follow-up risks are in the EKR-022 progress log entry in `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`.
 - Offline only. It scores supplied responses and does not run retrieval or a model. The Apex HTTP runner and the eight Apex checks are unchanged.
 
-Next harness prompt: “/factory-run Implement EKR-021 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. Use isolated :8100 only.”
+### EKR-021 ingest completion gate (2026-12-14, done)
+
+- `backend/scripts/e2e_enterprise_msp.py` starts chat queries only after every manifest entry reports `completed`. Failed, denied, unreadable, unknown and timed-out jobs set `queries_blocked`, record a reason and exit 1. `coverage` compares the report to the manifest.
+- Validated in factory run `20261214-ekr-021`: 8 contract rows exit 0 including a live `:8100` ingest-only run (18 of 18, 16 observed `queued` first), `Verdict: PASS`, handoff gate exit 0. The live check needs `ASYNC_INGEST_ENABLED=true` and a Celery worker. See the EKR-021 progress log entry in the backlog.
+
+Next harness prompt: “/factory-run Implement EKR-005 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. It unblocks EKR-006, which every remaining incident-recall item (EKR-023 to EKR-032) waits on. Stop for plan confirmation.”
 
 Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 

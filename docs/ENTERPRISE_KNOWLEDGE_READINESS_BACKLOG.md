@@ -104,7 +104,7 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] EKR-018: Make deployment verification consume readiness
 - [ ] EKR-019: Make Alembic the production schema owner
 - [ ] EKR-020: Add off-host backup and restore validation
-- [ ] [EKR-021: Wait for Apex ingestion to finish](#ekr-021-wait-for-apex-ingestion-to-finish)
+- [x] [EKR-021: Wait for Apex ingestion to finish](#ekr-021-wait-for-apex-ingestion-to-finish)
 - [x] [EKR-022: Measure recurrence and misleading matches](#ekr-022-measure-recurrence-and-misleading-matches)
 - [ ] [EKR-023: Prove approved memory survives a new session](#ekr-023-prove-approved-memory-survives-a-new-session)
 - [ ] [EKR-024: Preserve incident matching signals at approval](#ekr-024-preserve-incident-matching-signals-at-approval)
@@ -930,8 +930,8 @@ Use [the factory phase order](../.cursor/commands/factory-run.md) and the [compl
 ### EKR-021: Wait for Apex ingestion to finish
 
 - Priority: `P1`
-- Status: `todo`
-- Claim: unclaimed
+- Status: `done` (validated 2026-12-14, see progress log)
+- Claim: `20261214-ekr-021`
 - Dependencies: none
 - Problem: The runner sleeps for two seconds and counts a nonfailed HTTP 200 as success. A queued upload can leave the next query searching an incomplete index.
 - Primary targets: `scripts/e2e_enterprise_msp.py`, `tests/test_enterprise_msp_scenario.py`, new `tests/test_apex_ingest_completion.py`.
@@ -940,10 +940,10 @@ Use [the factory phase order](../.cursor/commands/factory-run.md) and the [compl
   2. Reuse the authenticated `GET /api/ingest/status/{job_id}` contract. Bound polling with a deadline and record the last known status per fixture.
   3. Start chat only after all requested jobs complete. Keep explicit query-only and ingest-only modes. Preserve the existing final-answer and source checks.
 - Acceptance criteria:
-  - [ ] AC1: Immediate completion and queued, running, completed sequences count once per manifest entry. No query starts early.
-  - [ ] AC2: A failed job, missing job ID on a pending response, denied status read, unknown state or timeout returns nonzero, records the reason and sends no chat requests.
-  - [ ] AC3: Query-only skips ingestion. Ingest-only waits for completion. Skipping both phases cannot pass.
-  - [ ] AC4: The isolated ingest report contains one completed result per manifest entry, with no omitted or duplicate entries.
+  - [x] AC1: Immediate completion and queued, running, completed sequences count once per manifest entry. No query starts early.
+  - [x] AC2: A failed job, missing job ID on a pending response, denied status read, unknown state or timeout returns nonzero, records the reason and sends no chat requests.
+  - [x] AC3: Query-only skips ingestion. Ingest-only waits for completion. Skipping both phases cannot pass.
+  - [x] AC4: The isolated ingest report contains one completed result per manifest entry, with no omitted or duplicate entries.
 - Required verification:
 
 ```bash
@@ -1311,6 +1311,39 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-14: EKR-021
+
+- Status: `done`
+- Factory run: `20261214-ekr-021`
+- Implementer: parent agent. Reviewer: fresh Task. Validator: fresh Task.
+- Changed files: `backend/scripts/e2e_enterprise_msp.py`, `backend/tests/test_apex_ingest_completion.py` (new, 27 tests), `docs/eval/ENTERPRISE_MSP_DEMO.md`
+- Red evidence: `proof/red/pytest-red.txt` (20 failed). `proof/red/baseline-current-main.txt`: the previous runner sent 8 chat requests after a failed job, a pending upload without `job_id` and a stalled job. Fix loop 1: `proof/red/fix-loop-1-red.txt` (5 failed).
+- Revision, working-tree fingerprint and environment: validated on HEAD `196ddb5` plus the uncommitted slice, committed afterwards. Isolated `:8100` backend with a Celery worker, `ASYNC_INGEST_ENABLED=true`, Ollama `nomic-embed-text`. Hashes in `proof/validator/environment.txt`.
+- Acceptance evidence per ID:
+  - AC1: immediate completion and `queued -> running -> completed` count once per entry; first chat request follows the last status read. `TestCompletion`, 3 passed.
+  - AC2: failed job, missing or invalid `job_id`, upload HTTP error or transport error, denied status read, unreadable status body, unknown state and timeout each exit 1 with a reason and 0 chat requests. `TestFailures`, 14 passed.
+  - AC3: `--skip-ingest` sends no ingest requests, `--skip-queries` waits and fails on a failed job, both flags exit 1. `TestModes`, 4 passed.
+  - AC4: coverage flags missing, duplicate, wrong-scope and incomplete entries (`TestCoverage`, 6 passed). Live `:8100` ingest-only run: 18 of 18 completed, coverage ok, 16 entries observed `queued` before `completed`, report order and keys match the manifest (`proof/validator/ingest.json`, `spot-checks.txt`).
+- Independent rerun: `validation-report.md` `Verdict: PASS`. Handoff gate exit 0. Live negative `--job-timeout 0`: exit 1, 16 timeouts with reasons, 0 `/api/chat` requests in the `:8100` log.
+- Skipped or blocked checks and reason: a full live query run. Query grading is out of scope and unchanged.
+- Required commands:
+  - `pytest -q tests/test_apex_ingest_completion.py` (four `-k` selections) -> exit 0, 27 passed in total
+  - `pytest -q tests/test_enterprise_msp_scenario.py tests/test_api_ingest_status_auth.py tests/test_apex_ingest_completion.py` -> exit 0, 56 passed
+  - `python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 --skip-queries --out "$PROOF_DIR/ingest.json"` -> exit 0, `18 18 True queued_then_completed 16`
+- Additional commands:
+  - `uvx ruff check` on the runner and the new tests -> clean
+  - Mutation checks: `proof/green/mutations.txt`, 16 of 16 caught (`mutate.py`, 60-second limit per mutation)
+- Problems found and fixed:
+  - Mutation "deadline ignored" hung the suite. The fake clock now fails after 3600 fake seconds.
+  - One mutation anchor matched the identical status check in `auth()`. The harness now requires unique anchors.
+  - Review found that `wait_job` crashed on a status read transport error or a non-object body, writing no report and leaving the previous one on disk. Those outcomes now record reasons.
+  - The default dev config ingests documents synchronously, so the first live run never polled. The live row now requires `ASYNC_INGEST_ENABLED=true` and at least one `queued` entry.
+  - Ruff on the touched runner flagged older code (`except Exception`, `timezone.utc`, `re.I`, a shebang on a non-executable file). Fixed in the same change.
+- Docs updated: `docs/eval/ENTERPRISE_MSP_DEMO.md` section "Ingest completion gate (EKR-021, 2026-12-14)".
+- Follow-up risks:
+  - Email and source-code uploads still run synchronously, so live polling covers documents only.
+  - Coverage compares runner results to the manifest. It does not read back server-side scope; EKR-002 and EKR-014 own that.
 
 ### 2026-12-14: EKR-022
 

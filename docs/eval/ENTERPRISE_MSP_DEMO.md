@@ -205,7 +205,23 @@ python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 --fast
 
 Re-query only: add `--skip-ingest`.
 
-Fixtures: [`data/apex-msp-scenario/`](../../data/apex-msp-scenario/). Contract tests: `pytest tests/test_enterprise_msp_scenario.py`.
+Fixtures: [`data/apex-msp-scenario/`](../../data/apex-msp-scenario/). Contract tests: `pytest tests/test_enterprise_msp_scenario.py tests/test_apex_ingest_completion.py`.
+
+### Ingest completion gate (EKR-021, 2026-12-14)
+
+Chat queries start only after every manifest entry reports `completed`. The runner polls `GET /api/ingest/status/{job_id}` once a second until each job finishes or `--job-timeout` (default 180 seconds per job) passes. It no longer sleeps for a fixed two seconds.
+
+Each `ingest[].body` in the report records `status`, `events` (every status observed, in order) and `reason`. These outcomes stop the run before any chat request, set `queries_blocked` and exit 1:
+
+| `status` | `reason` |
+| --- | --- |
+| `failed` | `job failed` |
+| `error` | `upload HTTP <code>`, `upload failed: <exception>`, `pending response without job_id`, `invalid job_id '<value>'` or `status read failed: <exception>` |
+| `denied` | `status read HTTP <code>` (for example 403 or 404) |
+| `unknown` | `unknown job status '<value>'`, `unreadable upload body` or `unreadable status body` |
+| `timeout` | `timed out after <n>s; last status <value>` |
+
+`coverage` compares the report to the manifest by path, tenant and project. It lists `missing`, `duplicates`, `unexpected` and `incomplete` entries, and `ok` is true only when all 18 entries completed once. `--skip-queries` still waits for completion. `--skip-ingest` sends no upload or status requests. Using both flags exits 1.
 
 ## Decisions (2026-08-26)
 
