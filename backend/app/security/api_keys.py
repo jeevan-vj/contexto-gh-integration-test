@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.models.db import ApiKey
 
-
 API_KEY_PREFIX = "ctxo_"
 
 

@@ -10,7 +10,6 @@ from app.llm.health import probe_chat_health, probe_embedding_health
 from app.models.db import Tenant
 from app.security.tenant import enforce_tenant_access
 
-
 router = APIRouter(prefix="/api/llm", tags=["llm"])
 
 
@@ -54,7 +53,7 @@ def tenant_index_metadata(
 
 
 def _current_embedding_model(settings) -> str:
-    from app.llm.health import _embedding_model_name
+    from app.llm.health import _embedding_model_name  # noqa: PLC0415
 
     return _embedding_model_name(settings)
 

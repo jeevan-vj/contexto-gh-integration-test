@@ -2,7 +2,7 @@
 
 from sqlalchemy import update
 
-from app.models.db import User, user_tenants
+from app.models.db import user_tenants
 from app.security.rbac import ROLE_MEMBER
 
 

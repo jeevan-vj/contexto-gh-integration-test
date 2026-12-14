@@ -1,6 +1,5 @@
 """TDD: project persona API (J1)."""
 
-from app.models.db import Project
 
 
 class TestProjectPersonaApi:

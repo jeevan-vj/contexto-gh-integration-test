@@ -5,7 +5,6 @@ from qdrant_client.http import models as qm
 from app.config import get_settings
 from app.logging import get_logger
 
-
 logger = get_logger(__name__)
 
 _FASTEMBED_AVAILABLE = True

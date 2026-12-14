@@ -5,10 +5,10 @@ import pytest
 
 from app.config import Settings
 from app.llm.factory import (
+    _CHAT_MODEL_FIELD,
     SUPPORTED_EMBEDDING_PROVIDERS,
     SUPPORTED_LLM_PROVIDERS,
     VISION_CAPABLE_PROVIDERS,
-    _CHAT_MODEL_FIELD,
     get_available_chat_models,
     get_chat_llm,
     get_chat_llm_for_request,

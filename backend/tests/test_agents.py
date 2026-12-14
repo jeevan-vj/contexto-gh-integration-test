@@ -5,15 +5,15 @@ import pytest
 from app.agents.gatekeeper import gatekeeper_node
 from app.agents.graph import _clarify_node, _route_after_gatekeeper, _route_after_rerank, compile_graph
 from app.agents.rerank import rerank_node
-from app.agents.retrieval import retrieval_node, _merge_and_dedupe_chunks
+from app.agents.retrieval import _merge_and_dedupe_chunks, retrieval_node
 from app.agents.state import AgentState
-from app.agents.verify import route_after_verify
 from app.agents.synthesis import (
-    synthesis_node,
-    _build_evidence_with_ids,
-    _build_citations_from_ids,
     INSUFFICIENT_EVIDENCE_RESPONSE,
+    _build_citations_from_ids,
+    _build_evidence_with_ids,
+    synthesis_node,
 )
+from app.agents.verify import route_after_verify
 
 
 class TestGatekeeperNode:
@@ -581,7 +581,7 @@ class TestEmbeddingDimensionValidation:
     @patch("app.vectordb.collections.get_qdrant_client")
     @patch("app.vectordb.collections.get_embeddings")
     def test_dimension_mismatch_raises_error(self, mock_get_embeddings, mock_get_client):
-        from app.vectordb.collections import ensure_collection, EmbeddingDimensionMismatchError
+        from app.vectordb.collections import EmbeddingDimensionMismatchError, ensure_collection
 
         mock_embeddings = MagicMock()
         mock_embeddings.embed_query.return_value = [0.1] * 768

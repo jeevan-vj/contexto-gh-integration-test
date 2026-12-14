@@ -464,7 +464,7 @@ class InMemoryContextGraphStore:
 
 class Neo4jContextGraphStore:
     def __init__(self, driver: Any | None = None, database: str | None = None) -> None:
-        from app.context_graph.client import get_neo4j_driver
+        from app.context_graph.client import get_neo4j_driver  # noqa: PLC0415
 
         settings = get_settings()
         self._driver = driver or get_neo4j_driver()

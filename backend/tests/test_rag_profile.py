@@ -1,7 +1,7 @@
 """TDD: RAG_PROFILE presets for staging/production."""
 
-from app.rag.profile import RAG_PROFILES, apply_rag_profile
 from app.config import Settings
+from app.rag.profile import RAG_PROFILES, apply_rag_profile
 
 
 class TestRagProfile:

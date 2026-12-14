@@ -1,7 +1,5 @@
 """Teams and OneNote syncer smoke tests."""
 
-import json
-from unittest.mock import AsyncMock, patch
 
 import pytest
 

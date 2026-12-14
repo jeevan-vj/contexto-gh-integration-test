@@ -1,6 +1,5 @@
 """TDD: tenant re-index job (E3)."""
 
-from unittest.mock import MagicMock, patch
 
 from app.ingestion.reindex import list_reindex_document_sources
 

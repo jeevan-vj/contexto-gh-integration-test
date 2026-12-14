@@ -10,10 +10,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 import structlog
+from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-
-from mcp.server.fastmcp import FastMCP
 
 from app.agents.graph import get_graph
 from app.config import get_settings

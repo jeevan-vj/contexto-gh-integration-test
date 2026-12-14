@@ -2,9 +2,10 @@
 
 import time
 
-from app.security.rate_limit import InMemoryRateLimiter, check_tenant_rate_limit
-from app.errors import ContextoError
 import pytest
+
+from app.errors import ContextoError
+from app.security.rate_limit import InMemoryRateLimiter, check_tenant_rate_limit
 
 
 class TestInMemoryRateLimiter:

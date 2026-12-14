@@ -124,7 +124,7 @@ async def acquire_graph_token_for_instance(
     *,
     client: httpx.AsyncClient | None = None,
 ) -> str:
-    from app.connectors.crypto import decrypt_auth_data
+    from app.connectors.crypto import decrypt_auth_data  # noqa: PLC0415
 
     auth_data = decrypt_auth_data(instance.auth_data_encrypted)
     credentials = resolve_graph_credentials(instance, auth_data=auth_data)

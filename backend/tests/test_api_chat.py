@@ -3,9 +3,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from app.models.db import Project, Tenant, User
+from app.models.db import Project, Tenant
 
 
 class TestChatEndpoint:

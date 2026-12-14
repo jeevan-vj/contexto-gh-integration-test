@@ -44,7 +44,7 @@ def _read_text_file(path: Path) -> str:
 def _read_pdf(path: Path) -> str:
     """Extract text from a PDF file."""
     try:
-        import fitz
+        import fitz  # noqa: PLC0415
         doc = fitz.open(path)
         pages = []
         for page in doc:
@@ -62,7 +62,7 @@ def _read_pdf(path: Path) -> str:
 def _read_xlsx(path: Path) -> str:
     """Read an xlsx file as a text preview."""
     try:
-        import openpyxl
+        import openpyxl  # noqa: PLC0415
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         lines = []
         for sheet_name in wb.sheetnames[:3]:

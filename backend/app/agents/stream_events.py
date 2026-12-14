@@ -80,6 +80,6 @@ def is_agent_step_event(item: Any) -> bool:
 
 
 def format_sse(event_type: str, payload: dict) -> bytes:
-    import json
+    import json  # noqa: PLC0415
 
     return f"data: {json.dumps({'type': event_type, 'payload': payload})}\n\n".encode("utf-8")

@@ -11,7 +11,6 @@ from app.security.api_keys import generate_api_key
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
 
-
 router = APIRouter(prefix="/api/tenants", tags=["api-keys"])
 
 

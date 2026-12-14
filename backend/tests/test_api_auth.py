@@ -3,7 +3,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.db import Tenant, User, user_tenants
-from app.security.auth import hash_password
 from app.security.rbac import ROLE_ADMIN
 
 

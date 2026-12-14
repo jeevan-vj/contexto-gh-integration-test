@@ -2,8 +2,8 @@
 
 from unittest.mock import patch
 
-from app.ingestion.common import chunk_text
 from app.config import Settings
+from app.ingestion.common import chunk_text
 
 
 class TestChunkConfig:

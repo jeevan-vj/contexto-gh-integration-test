@@ -1,7 +1,6 @@
-from app.context_graph.models import extract_github_refs, extract_issue_keys, seed_issue_keys_from_chunks
+from app.context_graph.models import ProjectSource, extract_github_refs, extract_issue_keys, seed_issue_keys_from_chunks
 from app.context_graph.projection import project_source
 from app.context_graph.store import InMemoryContextGraphStore
-from app.context_graph.models import ProjectSource
 
 
 def _github_issue_source():

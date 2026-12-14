@@ -6,6 +6,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.mcp_server import (
+    _format_rag_answer,
+    _format_search_results,
     ask_contexto,
     get_document_content,
     get_project_summary,
@@ -13,8 +15,6 @@ from app.mcp_server import (
     list_documents,
     list_projects,
     search_knowledge,
-    _format_rag_answer,
-    _format_search_results,
 )
 
 EMBED_PATCH = "app.mcp_server.get_embeddings"

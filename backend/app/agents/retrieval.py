@@ -10,7 +10,6 @@ from app.logging import get_logger
 from app.security.query_scope import balance_chunks_by_tenant, filter_chunks_to_authorized
 from app.vectordb.search import search_chunks
 
-
 logger = get_logger(__name__)
 POLICY_SOURCE_KEYWORDS = ("policy", "compliance", "handbook", "sop", "standard")
 
@@ -164,7 +163,7 @@ def _make_sparse_query_vector(query: str, settings):
     """Generate sparse query vector when hybrid search is enabled, or return None."""
     if not settings.rag_hybrid_search_enabled:
         return None
-    from app.vectordb.sparse import embed_sparse_query
+    from app.vectordb.sparse import embed_sparse_query  # noqa: PLC0415
     return embed_sparse_query(query)
 
 
@@ -286,7 +285,7 @@ def retrieval_node(state: AgentState) -> AgentState:
 
     if settings.rag_kg_enabled:
         try:
-            from app.kg.search import search_chunks_via_graph
+            from app.kg.search import search_chunks_via_graph  # noqa: PLC0415
 
             if is_multi:
                 kg_lists: list[list[dict]] = []

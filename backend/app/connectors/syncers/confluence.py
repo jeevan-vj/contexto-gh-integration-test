@@ -21,14 +21,14 @@ def _html_to_text(html: str) -> str:
     if not html or not html.strip():
         return ""
     try:
-        import html2text
+        import html2text  # noqa: PLC0415
         h = html2text.HTML2Text()
         h.ignore_links = False
         h.ignore_images = True
         h.body_width = 0
         return h.handle(html).strip()
     except Exception:
-        import re
+        import re  # noqa: PLC0415
         return re.sub(r"<[^>]+>", " ", html).strip()
 
 

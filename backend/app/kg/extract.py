@@ -7,7 +7,6 @@ from app.config import Settings, get_settings
 from app.llm import get_chat_llm
 from app.logging import get_logger
 
-
 logger = get_logger(__name__)
 
 EXTRACTION_SCHEMA = {

@@ -5,7 +5,6 @@ from app.llm import get_embeddings
 from app.logging import get_logger
 from app.vectordb.client import get_qdrant_client
 
-
 logger = get_logger(__name__)
 
 KNOWN_EMBEDDING_DIMENSIONS: dict[str, int] = {

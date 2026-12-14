@@ -1,10 +1,9 @@
 """Tests for connector OAuth flow."""
 
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs, urlparse
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import parse_qs, urlparse
 
-import pytest
 from fastapi.testclient import TestClient
 from jose import jwt
 

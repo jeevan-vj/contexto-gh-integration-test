@@ -6,12 +6,11 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.evidence_conflicts import annotate_source_conflicts
 from app.agents.state import AgentState
-from app.rag.persona import build_persona_section
 from app.agents.stream_events import get_stream_queue
 from app.config import get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
-
+from app.rag.persona import build_persona_section
 
 logger = get_logger(__name__)
 
@@ -537,8 +536,9 @@ def _build_llm_messages(
     settings,
 ) -> list:
     """Build SystemMessage + HumanMessage; vision images stay on the human turn."""
-    from langchain_core.messages import HumanMessage, SystemMessage
-    from app.llm.factory import VISION_CAPABLE_PROVIDERS
+    from langchain_core.messages import HumanMessage, SystemMessage  # noqa: PLC0415
+
+    from app.llm.factory import VISION_CAPABLE_PROVIDERS  # noqa: PLC0415
 
     image_attachments = [a for a in attachments if a.get("is_image") and a.get("base64_data")]
     if image_attachments and settings.llm_provider.lower() in VISION_CAPABLE_PROVIDERS:

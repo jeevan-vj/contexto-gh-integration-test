@@ -1,7 +1,7 @@
 """TDD: per-tenant / per-project persona resolution (J1)."""
 
-from app.rag.persona import build_persona_section, resolve_persona_prompt
 from app.models.db import Project, Tenant
+from app.rag.persona import build_persona_section, resolve_persona_prompt
 
 
 class TestResolvePersona:

@@ -29,7 +29,6 @@ from app.logging import configure_logging, get_logger
 from app.models.db import init_db
 from app.vectordb.collections import ensure_collection
 
-
 settings = get_settings()
 configure_logging(level=settings.log_level, log_format=settings.log_format)
 logger = get_logger(__name__)
@@ -62,9 +61,11 @@ def startup() -> None:
 
 def _recover_stale_syncs() -> None:
     """Mark any sync logs left 'running' from a previous process as interrupted."""
-    from datetime import datetime, UTC
-    from sqlalchemy import select, update
-    from app.models.db import SessionLocal, SyncLog
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from sqlalchemy import select, update  # noqa: PLC0415
+
+    from app.models.db import SessionLocal, SyncLog  # noqa: PLC0415
 
     db = SessionLocal()
     try:

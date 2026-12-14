@@ -1,7 +1,6 @@
 """TDD: sentence chunker (C5) and parent-child chunks (C3)."""
 
 from app.ingestion.chunking import (
-    chunk_text_recursive,
     chunk_text_sentence,
     expand_parent_child_chunks,
 )

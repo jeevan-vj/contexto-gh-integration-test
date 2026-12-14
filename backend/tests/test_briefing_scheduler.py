@@ -3,8 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
-from app.briefings.schedule import compute_next_run_at, default_evidence_window, validate_timezone
 from app.background.tasks.briefing import dispatch_due_briefings_core
+from app.briefings.schedule import compute_next_run_at, default_evidence_window, validate_timezone
 from app.models.db import BriefingDefinition
 
 

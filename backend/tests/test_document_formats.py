@@ -1,8 +1,6 @@
 """TDD: HTML and DOCX ingest (C4)."""
 
-from pathlib import Path
 
-import pytest
 
 from app.ingestion.documents import ingest_document_file, supported_document_suffixes
 

@@ -11,7 +11,6 @@ from app.security.tenant import enforce_tenant_access
 from app.storage import get_storage_provider
 from app.storage.path_safety import UnsafePathError
 
-
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 logger = get_logger(__name__)
 

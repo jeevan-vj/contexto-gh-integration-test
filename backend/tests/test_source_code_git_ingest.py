@@ -3,12 +3,10 @@
 import subprocess
 from unittest.mock import MagicMock, patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.api.ingest import _build_github_blob_prefix, _derive_repo_name
 from app.models.db import Project, Tenant
-
 
 # ---------------------------------------------------------------------------
 # Helper function tests

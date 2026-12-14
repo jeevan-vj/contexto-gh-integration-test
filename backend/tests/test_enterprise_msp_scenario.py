@@ -25,7 +25,6 @@ from app.config import get_settings
 from app.ingestion.common import chunk_text
 from scripts import e2e_enterprise_msp as msp
 
-
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO = ROOT / "data" / "apex-msp-scenario"
 MANIFEST_PATH = SCENARIO / "manifest.json"

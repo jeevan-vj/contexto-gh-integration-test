@@ -14,7 +14,6 @@ from app.config import get_settings
 from app.logging import get_logger
 from app.rag.knowledge_tools import get_document_chunks, search_knowledge
 
-
 logger = get_logger(__name__)
 
 _SOURCE_NAME_RE = re.compile(r"[\w./-]+\.(?:md|markdown|txt|pdf|py|ts|tsx|js)\b", re.IGNORECASE)

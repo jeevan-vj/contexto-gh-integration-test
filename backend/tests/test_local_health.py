@@ -6,8 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models.db import ApiKey
-from app.models.db import IngestionJob, Project, ReindexJob
+from app.models.db import ApiKey, IngestionJob, Project, ReindexJob
 from app.security.api_keys import generate_api_key
 from app.vectordb.collections import _EMBEDDING_MODEL_FIELD
 

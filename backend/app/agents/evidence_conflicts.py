@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from app.context_graph.models import extract_github_refs, extract_issue_keys
 
-
 CONFLICT_GAP_SECONDS = 3600
 
 

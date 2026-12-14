@@ -6,6 +6,7 @@ These tests require Ollama to be running locally with models pulled:
 """
 
 import os
+
 import pytest
 
 os.environ["LLM_PROVIDER"] = "ollama"

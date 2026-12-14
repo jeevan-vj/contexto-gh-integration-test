@@ -7,7 +7,6 @@ from app.agents.state import AgentState
 from app.config import Settings, get_settings
 from app.logging import get_logger
 
-
 logger = get_logger(__name__)
 
 
@@ -40,7 +39,7 @@ def _apply_diversity(state: AgentState, settings: Settings) -> AgentState:
 
 
 def _rerank_cohere(query: str, chunks: list[dict], top_k: int, settings: Settings) -> list[dict]:
-    import cohere
+    import cohere  # noqa: PLC0415
 
     client = cohere.Client(api_key=settings.cohere_api_key)
     documents = [
@@ -64,7 +63,7 @@ def _rerank_cohere(query: str, chunks: list[dict], top_k: int, settings: Setting
 
 
 def _rerank_flashrank(query: str, chunks: list[dict], top_k: int, _settings: Settings) -> list[dict]:
-    from flashrank import Ranker, RerankRequest
+    from flashrank import Ranker, RerankRequest  # noqa: PLC0415
 
     ranker = Ranker()
     passages = [

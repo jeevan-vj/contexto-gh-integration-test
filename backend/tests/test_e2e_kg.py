@@ -1,6 +1,6 @@
 """End-to-end integration tests for Knowledge Graph pipeline."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select

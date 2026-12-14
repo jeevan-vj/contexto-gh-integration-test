@@ -46,7 +46,7 @@ def index_canonical_record(record: CanonicalSourceRecord) -> int:
     pilot_collection = settings.cocoindex_pilot_collection
     started = time.perf_counter()
     try:
-        import cocoindex as coco  # noqa: F401 — optional dependency probe
+        import cocoindex as coco  # noqa: F401, PLC0415
 
         _ = coco
         ensure_collection(collection_name=pilot_collection)

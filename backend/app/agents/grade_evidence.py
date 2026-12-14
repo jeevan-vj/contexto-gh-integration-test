@@ -14,7 +14,6 @@ from app.config import get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
 
-
 logger = get_logger(__name__)
 
 

@@ -7,11 +7,9 @@ import hashlib
 import hmac
 import json
 from collections.abc import Callable
-from dataclasses import asdict
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 import httpx
-import structlog
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,7 +19,8 @@ from app.automations.runner import event_filter_matches
 from app.background.tasks.automation import run_automation, run_automation_background
 from app.config import get_settings
 from app.connectors.crypto import encrypt_auth_data
-from app.connectors.registry import CONNECTOR_REGISTRY, get_connector_def, list_connectors
+from app.connectors.registry import get_connector_def, list_connectors
+from app.connectors.sync_lock import get_active_sync_log
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
 from app.models.db import Automation, ConnectorInstance, SessionLocal, SyncLog, User
@@ -36,7 +35,6 @@ from app.models.schemas import (
 from app.security.oidc import create_connector_oauth_state, verify_connector_oauth_state
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
-from app.connectors.sync_lock import SyncConflictError, acquire_sync_lock, get_active_sync_log
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 webhook_router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
@@ -246,7 +244,7 @@ async def oauth_callback(code: str, state: str, db: Session = Depends(get_db)):
 
     logger.info("connector_created", connector_id=connector_id, instance_id=instance.id, tenant_id=tenant_id)
 
-    from fastapi.responses import RedirectResponse
+    from fastapi.responses import RedirectResponse  # noqa: PLC0415
 
     return RedirectResponse(
         url=f"{settings.frontend_base_url}/dashboard/connectors?connected={connector_id}&instance_id={instance.id}",
@@ -476,7 +474,7 @@ def _run_sync_background(instance_id: int) -> None:
 
         def on_progress(message: str, items_so_far: int) -> None:
             """Write progress to DB so the frontend can poll it (throttled to every 3s)."""
-            import time
+            import time  # noqa: PLC0415
             now = time.time()
             if now - _last_progress_time[0] < 3.0:
                 return
@@ -560,7 +558,7 @@ def trigger_sync(
     settings = get_settings()
     if settings.use_celery:
         try:
-            from app.background.tasks.connector_sync import sync_connector_instance
+            from app.background.tasks.connector_sync import sync_connector_instance  # noqa: PLC0415
 
             sync_connector_instance.delay(instance_id)
         except Exception as e:
@@ -654,7 +652,7 @@ async def list_github_repos(
         raise HTTPException(status_code=404, detail="GitHub connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.crypto import decrypt_auth_data
+    from app.connectors.crypto import decrypt_auth_data  # noqa: PLC0415
 
     auth = decrypt_auth_data(inst.auth_data_encrypted)
     token = auth.get("access_token", "")
@@ -697,7 +695,7 @@ async def list_slack_channels(
         raise HTTPException(status_code=404, detail="Slack connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.crypto import decrypt_auth_data
+    from app.connectors.crypto import decrypt_auth_data  # noqa: PLC0415
 
     auth = decrypt_auth_data(inst.auth_data_encrypted)
     token = auth.get("access_token", "")
@@ -737,7 +735,7 @@ async def list_confluence_spaces(
         raise HTTPException(status_code=404, detail="Confluence connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.crypto import decrypt_auth_data
+    from app.connectors.crypto import decrypt_auth_data  # noqa: PLC0415
 
     auth = decrypt_auth_data(inst.auth_data_encrypted)
     token = auth.get("access_token", "")
@@ -772,7 +770,7 @@ async def list_jira_projects(
         raise HTTPException(status_code=404, detail="Jira connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.crypto import decrypt_auth_data
+    from app.connectors.crypto import decrypt_auth_data  # noqa: PLC0415
 
     auth = decrypt_auth_data(inst.auth_data_encrypted)
     token = auth.get("access_token", "")
@@ -806,8 +804,8 @@ async def list_sharepoint_sites(
         raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance
-    from app.connectors.graph.client import GraphClient
+    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
+    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
 
     token = await acquire_graph_token_for_instance(inst)
     graph = GraphClient(token=token)
@@ -835,8 +833,8 @@ async def list_sharepoint_libraries(
         raise HTTPException(status_code=404, detail="SharePoint connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance
-    from app.connectors.graph.client import GraphClient
+    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
+    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
 
     token = await acquire_graph_token_for_instance(inst)
     graph = GraphClient(token=token)
@@ -855,8 +853,8 @@ async def list_teams_channels(
         raise HTTPException(status_code=404, detail="Teams connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance
-    from app.connectors.graph.client import GraphClient
+    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
+    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
 
     token = await acquire_graph_token_for_instance(inst)
     graph = GraphClient(token=token)
@@ -891,8 +889,8 @@ async def list_onenote_sections(
         raise HTTPException(status_code=404, detail="OneNote connector instance not found")
     _require_connector_read(inst.tenant_id, current_user)
 
-    from app.connectors.graph.auth import acquire_graph_token_for_instance
-    from app.connectors.graph.client import GraphClient
+    from app.connectors.graph.auth import acquire_graph_token_for_instance  # noqa: PLC0415
+    from app.connectors.graph.client import GraphClient  # noqa: PLC0415
 
     token = await acquire_graph_token_for_instance(inst)
     graph = GraphClient(token=token)
@@ -1025,7 +1023,7 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks, db
     settings = get_settings()
     if settings.use_celery:
         try:
-            from app.background.tasks.connector_sync import sync_connector_incremental
+            from app.background.tasks.connector_sync import sync_connector_incremental  # noqa: PLC0415
 
             for inst in matched:
                 sync_connector_incremental.delay(inst.id, event_type, payload)
@@ -1113,7 +1111,7 @@ async def jira_webhook(request: Request, background_tasks: BackgroundTasks, db: 
 
     if settings.use_celery:
         try:
-            from app.background.tasks.connector_sync import sync_connector_incremental
+            from app.background.tasks.connector_sync import sync_connector_incremental  # noqa: PLC0415
 
             for inst in matched:
                 sync_connector_incremental.delay(inst.id, event_type, payload)
@@ -1173,7 +1171,7 @@ async def microsoft_graph_webhook(
     """Microsoft Graph change notifications (Teams v1)."""
     settings = get_settings()
     if validationToken:
-        from fastapi.responses import PlainTextResponse
+        from fastapi.responses import PlainTextResponse  # noqa: PLC0415
 
         return PlainTextResponse(content=validationToken, status_code=200)
 
@@ -1206,7 +1204,7 @@ async def microsoft_graph_webhook(
         }
         if settings.use_celery:
             try:
-                from app.background.tasks.connector_sync import sync_connector_incremental
+                from app.background.tasks.connector_sync import sync_connector_incremental  # noqa: PLC0415
 
                 sync_connector_incremental.delay(instance_id, "teams_message", event_payload)
             except Exception:

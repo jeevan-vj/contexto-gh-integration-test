@@ -6,7 +6,6 @@ from app.llm import get_chat_llm
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, SessionLocal
 
-
 logger = get_logger(__name__)
 
 

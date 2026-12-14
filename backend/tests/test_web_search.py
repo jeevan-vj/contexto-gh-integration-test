@@ -7,8 +7,8 @@ import pytest
 from app.agents.grade_evidence import route_after_grade
 from app.agents.graph import _route_after_web_search
 from app.agents.state import AgentState
-from app.agents.synthesis import _build_citations_from_ids, _build_evidence_with_ids
 from app.agents.stream_events import STATUS_MESSAGES
+from app.agents.synthesis import _build_citations_from_ids, _build_evidence_with_ids
 from app.agents.web_search import normalize_tavily_results, web_search_node
 from app.models.schemas import Citation
 

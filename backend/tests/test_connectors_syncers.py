@@ -4,6 +4,7 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.models.db import ConnectorInstance
 

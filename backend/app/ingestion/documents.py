@@ -49,7 +49,7 @@ def _extract_html(path: Path) -> str:
 
 
 def _extract_docx(path: Path) -> str:
-    from docx import Document
+    from docx import Document  # noqa: PLC0415
 
     doc = Document(path)
     paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
@@ -57,7 +57,7 @@ def _extract_docx(path: Path) -> str:
 
 
 def _extract_pptx(path: Path) -> str:
-    from pptx import Presentation
+    from pptx import Presentation  # noqa: PLC0415
 
     prs = Presentation(path)
     parts: list[str] = []

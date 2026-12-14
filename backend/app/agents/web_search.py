@@ -17,7 +17,6 @@ from app.config import get_settings
 from app.logging import get_logger
 from app.security.guardrails import redact_pii
 
-
 logger = get_logger(__name__)
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 MAX_QUERY_CHARS = 500

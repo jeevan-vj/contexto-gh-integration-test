@@ -1,6 +1,6 @@
 """TDD: tenant-scoped knowledge tools (A4)."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from app.rag.knowledge_tools import get_document_chunks, search_knowledge
 

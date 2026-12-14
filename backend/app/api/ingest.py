@@ -8,11 +8,11 @@ from urllib.parse import unquote, urlsplit
 
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from app.config import get_settings
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.config import get_settings
 from app.errors import ContextoError
 from app.ingestion.async_ingest import should_queue_async_ingest
 from app.ingestion.documents import ingest_document_file
@@ -92,7 +92,7 @@ def ingest_documents(
         db.commit()
 
         if queue_async and settings.use_celery:
-            from app.background.tasks.ingest import process_document_ingest
+            from app.background.tasks.ingest import process_document_ingest  # noqa: PLC0415
 
             process_document_ingest.delay(job.id)
             logger.info("ingestion_queued", job_id=job.id)
@@ -384,7 +384,7 @@ def trigger_kg_extraction(
         raise HTTPException(status_code=404, detail="Endpoint not enabled")
     enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
 
-    from app.background.tasks.kg import process_kg_extraction_sync
+    from app.background.tasks.kg import process_kg_extraction_sync  # noqa: PLC0415
 
     result = process_kg_extraction_sync(
         tenant_id=payload.tenant_id,
@@ -451,11 +451,11 @@ def trigger_reindex(
 
     settings = get_settings()
     if settings.use_celery:
-        from app.background.tasks.reindex import process_reindex_job
+        from app.background.tasks.reindex import process_reindex_job  # noqa: PLC0415
 
         process_reindex_job.delay(job.id)
     else:
-        from app.ingestion.reindex import run_reindex_sync
+        from app.ingestion.reindex import run_reindex_sync  # noqa: PLC0415
 
         run_reindex_sync(job.id)
         db.refresh(job)

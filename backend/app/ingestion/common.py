@@ -117,7 +117,7 @@ def upsert_chunks_legacy_delete_before(
     )
     embeddings_model = get_embeddings(settings)
 
-    from app.ingestion.contextual import (
+    from app.ingestion.contextual import (  # noqa: PLC0415
         build_context_prefix,
         contextualize_for_embedding,
     )
@@ -143,7 +143,7 @@ def upsert_chunks_legacy_delete_before(
     hybrid = settings.rag_hybrid_search_enabled
     sparse_vectors = None
     if hybrid:
-        from app.vectordb.sparse import embed_sparse
+        from app.vectordb.sparse import embed_sparse  # noqa: PLC0415
 
         sparse_vectors = embed_sparse(embed_texts)
 

@@ -121,7 +121,7 @@ def upsert_chunks_versioned(
     )
     embeddings_model = get_embeddings(settings)
 
-    from app.ingestion.contextual import (
+    from app.ingestion.contextual import (  # noqa: PLC0415
         build_context_prefix,
         contextualize_for_embedding,
     )
@@ -147,7 +147,7 @@ def upsert_chunks_versioned(
     hybrid = settings.rag_hybrid_search_enabled
     sparse_vectors = None
     if hybrid:
-        from app.vectordb.sparse import embed_sparse
+        from app.vectordb.sparse import embed_sparse  # noqa: PLC0415
 
         sparse_vectors = embed_sparse(embed_texts)
 
@@ -221,7 +221,7 @@ def upsert_chunks_versioned(
 
     if settings.rag_kg_enabled and settings.use_celery and target_collection == settings.qdrant_collection:
         try:
-            from app.background.tasks.kg import process_kg_extraction
+            from app.background.tasks.kg import process_kg_extraction  # noqa: PLC0415
 
             process_kg_extraction.delay(
                 tenant_id=tenant_id,

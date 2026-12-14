@@ -16,7 +16,6 @@ from app.security.membership import set_user_tenant_role
 from app.security.rbac import ADMIN_MINIMUM_ROLE, ROLE_MEMBER, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
 
-
 router = APIRouter(prefix="/api/tenants", tags=["tenants"])
 
 

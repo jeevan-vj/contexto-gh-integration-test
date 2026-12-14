@@ -43,7 +43,7 @@ def delete_chunks_by_source(
 
     if source_type is not None:
         try:
-            from app.kg.store import delete_kg_by_source
+            from app.kg.store import delete_kg_by_source  # noqa: PLC0415
 
             delete_kg_by_source(
                 tenant_id=tenant_id,

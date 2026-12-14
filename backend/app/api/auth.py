@@ -31,7 +31,6 @@ from app.security.oidc import (
 )
 from app.security.rbac import ROLE_MEMBER
 
-
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = get_logger(__name__)
 

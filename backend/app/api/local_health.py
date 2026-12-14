@@ -20,7 +20,6 @@ from app.security.tenant import enforce_tenant_access
 from app.vectordb.client import get_qdrant_client
 from app.vectordb.collections import _EMBEDDING_MODEL_FIELD
 
-
 CheckStatus = Literal["ok", "warn", "fail"]
 
 router = APIRouter(prefix="/api/local", tags=["local"])

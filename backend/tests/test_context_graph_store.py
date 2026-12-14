@@ -189,7 +189,6 @@ class TestContextGraphSearchFallback:
         assert metrics["degraded"] is False
 
     def test_graph_exception_degrades(self, monkeypatch):
-        from app.config import Settings
 
         class Boom:
             rag_context_graph_enabled = True

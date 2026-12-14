@@ -12,7 +12,6 @@ from app.logging import get_logger
 from app.models.db import KgEntity, KgEntityChunk, KgRelation, SessionLocal
 from app.vectordb.client import get_qdrant_client
 
-
 logger = get_logger(__name__)
 
 

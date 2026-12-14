@@ -20,7 +20,7 @@ def _to_unix_ts(value: datetime | int | float | None) -> int | None:
     if isinstance(value, (int, float)):
         return int(value)
     if value.tzinfo is None:
-        from datetime import UTC
+        from datetime import UTC  # noqa: PLC0415
 
         value = value.replace(tzinfo=UTC)
     return int(value.timestamp())

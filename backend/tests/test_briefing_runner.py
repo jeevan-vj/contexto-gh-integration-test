@@ -1,7 +1,7 @@
 """Tests for citation-backed briefing generation."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from sqlalchemy.orm import Session
 

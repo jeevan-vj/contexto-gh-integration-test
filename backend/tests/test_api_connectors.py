@@ -1,7 +1,6 @@
 """Tests for connector API endpoints."""
 
 import json
-from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient

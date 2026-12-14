@@ -1,6 +1,6 @@
 """TDD: async document ingest via Celery (E5)."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from app.ingestion.async_ingest import should_queue_async_ingest
 

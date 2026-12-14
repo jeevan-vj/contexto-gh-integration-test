@@ -8,7 +8,6 @@ from typing import Any
 
 from app.logging import get_logger
 
-
 logger = get_logger(__name__)
 
 # Half-life in days; 0 means no decay for that source_type.

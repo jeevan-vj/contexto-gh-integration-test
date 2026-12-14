@@ -1,8 +1,7 @@
 """TDD: ingestion status endpoint must enforce auth and tenant isolation."""
 
-from sqlalchemy.orm import Session
-
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.models.db import IngestionJob
 

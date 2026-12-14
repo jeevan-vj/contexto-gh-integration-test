@@ -5,10 +5,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from qdrant_client.http import models as qm
 
+from app.agents.metrics import PipelineMetrics, extract_metrics
 from app.agents.rerank import rerank_chunks, rerank_node
 from app.agents.state import AgentState
-from app.agents.metrics import extract_metrics, PipelineMetrics
-
 
 # ---------------------------------------------------------------------------
 # Sparse embeddings
@@ -262,7 +261,7 @@ class TestCollectionHybridSetup:
     @patch("app.vectordb.collections.get_settings")
     @patch("app.vectordb.collections.get_qdrant_client")
     def test_validates_existing_hybrid_collection(self, mock_client_fn, mock_settings):
-        from app.vectordb.collections import ensure_collection, EmbeddingDimensionMismatchError
+        from app.vectordb.collections import EmbeddingDimensionMismatchError, ensure_collection
 
         settings = MagicMock()
         settings.rag_hybrid_search_enabled = True

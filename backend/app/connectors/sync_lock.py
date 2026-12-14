@@ -137,7 +137,7 @@ class TransientSyncError(Exception):
 
 
 def classify_sync_exception(exc: Exception) -> type[Exception]:
-    from app.connectors.graph.errors import GraphAuthError, GraphConfigError, GraphRateLimitError
+    from app.connectors.graph.errors import GraphAuthError, GraphConfigError, GraphRateLimitError  # noqa: PLC0415
 
     if isinstance(exc, (GraphAuthError, GraphConfigError, PermanentSyncError)):
         return PermanentSyncError

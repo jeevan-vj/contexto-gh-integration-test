@@ -251,6 +251,6 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    from app.rag.profile import apply_rag_profile
+    from app.rag.profile import apply_rag_profile  # noqa: PLC0415
 
     return apply_rag_profile(Settings())

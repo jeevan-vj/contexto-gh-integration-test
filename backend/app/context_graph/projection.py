@@ -26,7 +26,6 @@ from app.context_graph.models import (
     pull_request_node_id,
     resolution_node_id,
     root_cause_node_id,
-    should_project_source,
     status_fact_node_id,
     verification_node_id,
 )
@@ -547,7 +546,7 @@ def enqueue_context_graph_projection(
     if source_type not in SUPPORTED_SOURCE_TYPES:
         return
     try:
-        from app.background.tasks.context_graph import project_context_graph_source
+        from app.background.tasks.context_graph import project_context_graph_source  # noqa: PLC0415
 
         if settings.use_celery:
             project_context_graph_source.delay(
@@ -612,7 +611,7 @@ def project_context_graph_source_sync(
     source_name: str,
     source_type: str,
 ) -> dict[str, Any]:
-    from app.vectordb.search import search_chunks_by_source
+    from app.vectordb.search import search_chunks_by_source  # noqa: PLC0415
 
     if source_type not in SUPPORTED_SOURCE_TYPES:
         return {"status": "skipped", "reason": "unsupported_source_type"}
@@ -648,9 +647,9 @@ def project_context_graph_source_sync(
 
 
 def _resolution_extra_from_postgres(source_name: str, tenant_id: int) -> dict[str, Any]:
-    from sqlalchemy import select
+    from sqlalchemy import select  # noqa: PLC0415
 
-    from app.models.db import IncidentResolution, SessionLocal
+    from app.models.db import IncidentResolution, SessionLocal  # noqa: PLC0415
 
     if not source_name.startswith("resolved_incident_"):
         return {}

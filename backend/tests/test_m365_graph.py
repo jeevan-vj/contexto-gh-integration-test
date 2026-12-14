@@ -6,7 +6,7 @@ from httpx import Response
 
 from app.connectors.graph.auth import acquire_graph_token, resolve_graph_credentials
 from app.connectors.graph.client import GraphClient
-from app.connectors.graph.errors import GraphAuthError, GraphRateLimitError
+from app.connectors.graph.errors import GraphAuthError
 from app.models.db import ConnectorInstance
 
 

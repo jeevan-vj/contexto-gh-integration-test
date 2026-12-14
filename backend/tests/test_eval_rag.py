@@ -9,12 +9,9 @@ Note: error boundary and node timing tests are in test_agents.py.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from app.agents.graph import compile_graph
-from app.agents.metrics import EvalResult, PipelineMetrics, extract_metrics
+from app.agents.metrics import PipelineMetrics, extract_metrics
 from app.agents.synthesis import INSUFFICIENT_EVIDENCE_RESPONSE
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

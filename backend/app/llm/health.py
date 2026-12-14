@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from app.config import Settings, get_settings
-from app.llm.factory import SUPPORTED_EMBEDDING_PROVIDERS, _CHAT_MODEL_FIELD, _probe_ollama_models, get_embeddings
-from app.vectordb.collections import _EMBEDDING_MODEL_FIELD
-from app.vectordb.collections import get_embedding_dimension
+from app.llm.factory import _CHAT_MODEL_FIELD, SUPPORTED_EMBEDDING_PROVIDERS, _probe_ollama_models, get_embeddings
+from app.vectordb.collections import _EMBEDDING_MODEL_FIELD, get_embedding_dimension
 
 
 def _embedding_model_name(settings: Settings) -> str:

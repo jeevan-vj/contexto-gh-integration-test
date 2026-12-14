@@ -7,7 +7,6 @@ from app.logging import get_logger
 from app.models.db import IngestionJob, SessionLocal
 from app.storage import get_storage_provider
 
-
 logger = get_logger(__name__)
 
 

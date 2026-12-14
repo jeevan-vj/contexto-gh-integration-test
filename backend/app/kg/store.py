@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 from app.logging import get_logger
 from app.models.db import KgEntity, KgEntityChunk, KgRelation, SessionLocal
 
-
 logger = get_logger(__name__)
 
 
