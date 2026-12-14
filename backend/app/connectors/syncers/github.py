@@ -152,8 +152,15 @@ class GitHubSyncer(BaseSyncer):
         self._report_progress("Sync complete", result.items_synced)
         return result
 
+    def checkpoint_units(self) -> list[str]:
+        repos = [str(repo).strip() for repo in self.config.get("repos", [])]
+        return list(dict.fromkeys(repo for repo in repos if repo))
+
+    async def sync_unit(self, unit: str) -> SyncResult:
+        return await self.sync_repo(unit)
+
     async def sync_repo(self, repo: str) -> SyncResult:
-        """Sync a single repo (for per-repo Celery tasks)."""
+        """Sync a single repo; the framework adapter checkpoints after each one."""
         source_types = set(self.config.get("source_types", [
             "repository", "issues", "pull_requests", "wiki", "discussions", "readme", "commits",
         ]))

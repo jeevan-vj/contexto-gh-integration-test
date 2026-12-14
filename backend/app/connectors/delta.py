@@ -74,12 +74,11 @@ def get_scoped_sync_state(instance: ConnectorInstance) -> ScopedSyncState:
     )
 
 
-def save_scoped_sync_state(
-    instance_id: int,
+def build_scoped_sync_payload(
     *,
     scope_cursors: dict[str, datetime],
     last_full_snapshot_at: datetime | None,
-) -> None:
+) -> str:
     payload: dict[str, object] = {
         "scope_cursors": {scope: _format_datetime(value) for scope, value in scope_cursors.items()},
     }
@@ -87,29 +86,40 @@ def save_scoped_sync_state(
         payload["last_synced_at"] = _format_datetime(max(scope_cursors.values()))
     if last_full_snapshot_at is not None:
         payload["last_full_snapshot_at"] = _format_datetime(last_full_snapshot_at)
+    return json.dumps(payload)
 
+
+def build_cursor_payload(cursor_dt: datetime) -> str:
+    normalized = _normalize_datetime(cursor_dt) or utc_now_naive()
+    return json.dumps({"last_synced_at": normalized.replace(tzinfo=UTC).isoformat()})
+
+
+def write_cursor_payload(instance_id: int, payload: str) -> None:
     db = SessionLocal()
     try:
         inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
         if not inst:
             return
-        inst.sync_cursor = json.dumps(payload)
+        inst.sync_cursor = payload
         db.commit()
     finally:
         db.close()
+
+
+def save_scoped_sync_state(
+    instance_id: int,
+    *,
+    scope_cursors: dict[str, datetime],
+    last_full_snapshot_at: datetime | None,
+) -> None:
+    write_cursor_payload(
+        instance_id,
+        build_scoped_sync_payload(scope_cursors=scope_cursors, last_full_snapshot_at=last_full_snapshot_at),
+    )
 
 
 def save_cursor(instance_id: int, cursor_dt: datetime) -> None:
-    db = SessionLocal()
-    try:
-        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-        if not inst:
-            return
-        normalized = _normalize_datetime(cursor_dt) or utc_now_naive()
-        inst.sync_cursor = json.dumps({"last_synced_at": normalized.replace(tzinfo=UTC).isoformat()})
-        db.commit()
-    finally:
-        db.close()
+    write_cursor_payload(instance_id, build_cursor_payload(cursor_dt))
 
 
 def record_item(

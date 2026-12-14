@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.connectors.native.jira import issue_to_document
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.models.db import ConnectorInstance
 
@@ -75,60 +76,28 @@ class TestIngestPassesSourceUpdatedAt:
 
 
 class TestJiraActorMetadata:
-    @pytest.mark.asyncio
-    async def test_jira_issue_metadata_includes_assignee_and_updated(self, mock_connector_instance):
-        mock_connector_instance.connector_id = "jira"
-        mock_connector_instance.config = {"base_url": "https://example.atlassian.net", "projects": ["SHOP"]}
-
-        issue_payload = {
-            "issues": [
-                {
-                    "key": "SHOP-1",
-                    "fields": {
-                        "summary": "Checkout timeout",
-                        "description": "fails under load",
-                        "status": {"name": "In Progress"},
-                        "assignee": {"displayName": "Ada Lovelace", "accountId": "jira-ada"},
-                        "updated": "2026-08-13T09:30:00.000+0000",
-                        "created": "2026-08-01T09:30:00.000+0000",
-                    },
-                }
-            ],
-            "total": 1,
+    def test_jira_issue_metadata_includes_assignee_and_updated(self):
+        issue = {
+            "key": "SHOP-1",
+            "fields": {
+                "summary": "Checkout timeout",
+                "description": "fails under load",
+                "status": {"name": "In Progress"},
+                "assignee": {"displayName": "Ada Lovelace", "accountId": "jira-ada"},
+                "updated": "2026-08-13T09:30:00.000+0000",
+                "created": "2026-08-01T09:30:00.000+0000",
+            },
         }
 
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = issue_payload
-        mock_resp.raise_for_status = MagicMock()
+        document = issue_to_document(
+            issue, project_key="SHOP", base_url="https://example.atlassian.net", comments_text=""
+        )
 
-        comments_resp = MagicMock()
-        comments_resp.status_code = 200
-        comments_resp.json.return_value = {"comments": []}
-
-        client = MagicMock()
-        client.post = AsyncMock(return_value=mock_resp)
-        client.get = AsyncMock(return_value=comments_resp)
-
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.jira import JiraSyncer
-
-            syncer = JiraSyncer(mock_connector_instance)
-            syncer._ingest_if_changed = AsyncMock(return_value=1)  # type: ignore[method-assign]
-            count, _max = await syncer._sync_project(
-                client=client,
-                base_url="https://example.atlassian.net",
-                project_key="SHOP",
-                updated_since=None,
-                seen_at=datetime.utcnow(),
-            )
-
-        assert count == 1
-        kwargs = syncer._ingest_if_changed.await_args.kwargs
-        assert kwargs["extra_metadata"]["assignee_id"] == "jira-ada"
-        assert kwargs["extra_metadata"]["actor_id"] == "jira-ada"
-        assert kwargs["external_updated_at"] is not None
-        assert kwargs["external_updated_at"].year == 2026
+        assert document.source_name == "SHOP/SHOP-1"
+        assert document.source_url == "https://example.atlassian.net/browse/SHOP-1"
+        assert document.metadata["assignee_id"] == "jira-ada"
+        assert document.metadata["actor_id"] == "jira-ada"
+        assert document.updated_at == datetime(2026, 8, 13, 9, 30)
 
 
 class TestGitHubCommitIngest:

@@ -564,3 +564,30 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | 2026-08-14 | BRIEF-* opened: scheduled personal Morning Focus / EOD briefings (in-app), with activity-evidence prerequisites before generation. Spec: `docs/SCHEDULED_BRIEFINGS_SPEC.md`. |
 | 2026-08-14 | BRIEF-0..3 done: activity timestamps/actors + GitHub commits + time/actor retrieval; briefing models/API/identities; Celery Beat + cited Morning/EOD generation; in-app `/dashboard/briefings` UI. BRIEF-4 outbound delivery remains deferred. |
 
+## 19. Connector framework (CF-*)
+
+*Onyx-style connector runtime: connectors yield documents and checkpoints; the framework owns attempts, resume, staged indexing, pruning, scheduling and shared API budgets. Spec: [`docs/CONNECTOR_FRAMEWORK_SPEC.md`](./CONNECTOR_FRAMEWORK_SPEC.md). ADR: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md).*
+
+### Product framing
+
+- Improves ingestion and sync fidelity from systems of record, which is part of the product spine.
+- Does not add new sources, permission mirroring or workflow features.
+
+### Backlog
+
+| ID | Item | Priority | Status | Acceptance criteria |
+|----|------|----------|--------|---------------------|
+| CF-1 | Contract, runner, attempts with checkpoint resume, legacy adapter, native Jira | P1 | `done` | See spec CF-1; notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-runtime-cf-1-2026-12-15) |
+| CF-2 | Fetch and index split: staged batches, `connector_index` queue, atomic finalize, backpressure | P1 | `backlog` | See spec CF-2 |
+| CF-3 | Scheduler `should_sync`, fences, stop signal, cancel endpoint, connector queues | P1 | `backlog` | See spec CF-3 |
+| CF-4 | Pruning task from slim listings with safety guards | P1 | `backlog` | See spec CF-4 |
+| CF-5 | Shared `SourceApiLimiter` per credential; delegated Graph token refresh under lock | P1 | `backlog` | See spec CF-5 |
+| CF-6 | Native Confluence; remaining syncers on the adapter | P2 | `backlog` | See spec CF-6 |
+
+### Changelog
+
+| Date | Note |
+|------|------|
+| 2026-12-15 | CF-* opened after reviewing Onyx `backend/onyx/connectors` and `backend/onyx/background`. ADR-0005 and spec added. |
+| 2026-12-15 | CF-1 done: `app/connectors/framework/` (runner, attempts, index, prune, legacy adapter, registry), native Jira, Alembic 0006. Backend 1152 passed, 12 skipped; framework suites 73 passed. |
+

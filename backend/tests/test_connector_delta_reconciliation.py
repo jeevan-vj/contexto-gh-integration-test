@@ -17,7 +17,6 @@ from app.connectors.delta import get_scoped_sync_state, record_item
 from app.connectors.syncers.azure_devops import AzureDevOpsSyncer
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.connectors.syncers.confluence import ConfluenceSyncer
-from app.connectors.syncers.jira import JiraSyncer
 from app.connectors.syncers.onenote import OneNoteSyncer
 from app.models.db import ConnectorInstance, ConnectorSyncItem
 
@@ -59,14 +58,8 @@ class FakeScopedProvider:
         return fake_sync_scope
 
 
+# Jira runs on the connector framework; tests/test_native_jira_connector.py covers EKR-004 there.
 CONNECTORS = {
-    "jira": {
-        "syncer": JiraSyncer,
-        "source_type": "jira_issue",
-        "scope_kwarg": "project_key",
-        "method": "_sync_project",
-        "config_key": "projects",
-    },
     "confluence": {
         "syncer": ConfluenceSyncer,
         "source_type": "confluence_page",
@@ -138,7 +131,7 @@ def _deleted_names(delete_chunks: MagicMock) -> set[str]:
     return {call.kwargs["source_name"] for call in delete_chunks.call_args_list}
 
 
-@pytest.mark.parametrize("kind", ["jira", "confluence"])
+@pytest.mark.parametrize("kind", list(CONNECTORS))
 class TestScopedDeltaSync:
     async def test_delta_run_keeps_unchanged_items(self, kind, db_session, ledger):
         inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA"]})
@@ -254,7 +247,7 @@ class TestEmptyTextKeepsLedgerRow:
             seen_at=first_seen,
         )
         run_started_at = datetime.utcnow()
-        syncer = JiraSyncer(inst)
+        syncer = ConfluenceSyncer(inst)
 
         await syncer._ingest_if_changed(
             source_name="ALPHA/1",
@@ -284,7 +277,7 @@ class TestReconcilePrefix:
                 content_hash="h",
                 seen_at=old,
             )
-        syncer = JiraSyncer(inst)
+        syncer = ConfluenceSyncer(inst)
 
         await syncer._reconcile_deletes(
             run_started_at=datetime.utcnow(),
@@ -293,18 +286,6 @@ class TestReconcilePrefix:
         )
 
         assert _deleted_names(ledger) == {"A_B/1"}
-
-
-class TestJiraCommentFailure:
-    async def test_comment_fetch_failure_raises(self, db_session):
-        inst = _make_instance(db_session, "jira", {"projects": ["ALPHA"]})
-        syncer = JiraSyncer(inst)
-        response = MagicMock(status_code=500)
-        response.raise_for_status.side_effect = RuntimeError("500 from Jira")
-        client = MagicMock(get=AsyncMock(return_value=response))
-
-        with pytest.raises(RuntimeError, match="500 from Jira"):
-            await syncer._fetch_comments(client, "https://example.atlassian.net", "ALPHA-1")
 
 
 class TestAzureDevOpsPartialFailure:

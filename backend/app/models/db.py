@@ -121,6 +121,10 @@ class ConnectorInstance(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # Null falls back to SYNC_INTERVAL_HOURS / CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS.
+    refresh_freq_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prune_freq_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_pruned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     tenant: Mapped[Tenant] = relationship()
     project: Mapped[Project | None] = relationship()
@@ -149,8 +153,37 @@ class SyncLog(Base):
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Connector framework attempt state (ADR-0005).
+    window_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    window_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    config_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    checkpoint_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_cursor_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    docs_fetched: Mapped[int] = mapped_column(Integer, default=0)
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    batches_queued: Mapped[int] = mapped_column(Integer, default=0)
+    batches_done: Mapped[int] = mapped_column(Integer, default=0)
+    fetch_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     connector_instance: Mapped[ConnectorInstance] = relationship()
+
+
+class ConnectorSyncError(Base):
+    """Document or entity failure recorded by a connector framework attempt."""
+
+    __tablename__ = "connector_sync_errors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    sync_log_id: Mapped[int] = mapped_column(ForeignKey("sync_logs.id", ondelete="CASCADE"), index=True)
+    connector_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("connector_instances.id", ondelete="CASCADE"), index=True
+    )
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    source_name: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    entity_id: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    message: Mapped[str] = mapped_column(String(1024))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 class ConnectorCheckpoint(Base):
@@ -553,6 +586,7 @@ def init_db() -> None:
     _ensure_connector_tables()
     _ensure_connector_checkpoint()
     _ensure_connector_sync_items()
+    _ensure_connector_framework_columns()
     _ensure_automation_tables()
     _ensure_incident_resolution_table()
     _ensure_briefing_tables()
@@ -697,6 +731,46 @@ def _ensure_connector_sync_items() -> None:
     inspector = inspect(engine)
     if "connector_sync_items" not in inspector.get_table_names():
         Base.metadata.create_all(bind=engine, tables=[ConnectorSyncItem.__table__])
+
+
+def _ensure_connector_framework_columns() -> None:
+    """Backfill connector framework attempt columns and the failure table (ADR-0005, Alembic 0006)."""
+    inspector = inspect(engine)
+    tables = inspector.get_table_names()
+    datetime_type = "TIMESTAMP" if engine.dialect.name == "postgresql" else "DATETIME"
+    wanted = {
+        "sync_logs": {
+            "window_start": datetime_type,
+            "window_end": datetime_type,
+            "config_hash": "VARCHAR(64)",
+            "checkpoint_json": "TEXT",
+            "pending_cursor_json": "TEXT",
+            "docs_fetched": "INTEGER NOT NULL DEFAULT 0",
+            "failure_count": "INTEGER NOT NULL DEFAULT 0",
+            "batches_queued": "INTEGER NOT NULL DEFAULT 0",
+            "batches_done": "INTEGER NOT NULL DEFAULT 0",
+            "fetch_completed_at": datetime_type,
+        },
+        "connector_instances": {
+            "refresh_freq_seconds": "INTEGER",
+            "prune_freq_seconds": "INTEGER",
+            "last_pruned_at": datetime_type,
+        },
+    }
+    statements: list[str] = []
+    for table, columns in wanted.items():
+        if table not in tables:
+            continue
+        existing = {column["name"] for column in inspector.get_columns(table)}
+        statements.extend(
+            f"ALTER TABLE {table} ADD COLUMN {name} {ddl}" for name, ddl in columns.items() if name not in existing
+        )
+    if statements:
+        with engine.begin() as conn:
+            for statement in statements:
+                conn.execute(text(statement))
+    if "connector_sync_errors" not in tables:
+        Base.metadata.create_all(bind=engine, tables=[ConnectorSyncError.__table__])
 
 
 def _ensure_automation_tables() -> None:

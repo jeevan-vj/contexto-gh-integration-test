@@ -11,6 +11,8 @@ from app.config import get_settings
 from app.connectors.crypto import decrypt_auth_data
 from app.connectors.delta import (
     ScopedSyncState,
+    build_cursor_payload,
+    build_scoped_sync_payload,
     compute_hash,
     get_cursor,
     get_item_hash,
@@ -18,10 +20,10 @@ from app.connectors.delta import (
     list_unseen,
     purge_item,
     record_item,
-    save_cursor,
-    save_scoped_sync_state,
     touch_item,
+    write_cursor_payload,
 )
+from app.connectors.framework.models import ConnectorDocument
 from app.ingestion.text import ingest_text_content
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
@@ -33,21 +35,14 @@ logger = get_logger(__name__)
 ProgressCallback = Callable[[str, int], None]
 # (scope, updated_since, seen_at) -> (items indexed, newest provider timestamp seen)
 ScopeSyncFn = Callable[[str, datetime | None, datetime], Awaitable[tuple[int, datetime | None]]]
+DocumentSink = Callable[[ConnectorDocument], Awaitable[None]]
+CursorSink = Callable[[str], None]
 
 
 @dataclass
 class SyncResult:
     items_synced: int = 0
     errors: list[str] = field(default_factory=list)
-
-
-@dataclass
-class CheckpointState:
-    """Optional checkpoint for resumable sync (Onyx-style)."""
-
-    last_repo: str = ""
-    last_source_type: str = ""
-    has_more: bool = False
 
 
 class BaseSyncer(ABC):
@@ -57,6 +52,20 @@ class BaseSyncer(ABC):
         self.project_id = instance.project_id or 0
         self._auth_data: dict | None = None
         self._on_progress = on_progress
+        # Set by the framework adapter: documents go to the index stage, cursors are staged.
+        self._document_sink: DocumentSink | None = None
+        self._cursor_sink: CursorSink | None = None
+
+    def attach_framework_sinks(self, *, documents: DocumentSink, cursor: CursorSink) -> None:
+        self._document_sink = documents
+        self._cursor_sink = cursor
+
+    def checkpoint_units(self) -> list[str]:
+        """Independently resumable units (e.g. repos). Empty means ``sync()`` runs as one unit."""
+        return []
+
+    async def sync_unit(self, unit: str) -> SyncResult:
+        raise TypeError(f"{type(self).__name__} has no checkpoint units")
 
     def _report_progress(self, message: str, items_so_far: int = 0) -> None:
         if self._on_progress:
@@ -100,6 +109,20 @@ class BaseSyncer(ABC):
         metadata.setdefault("provider", self.instance.connector_id)
         metadata.setdefault("connector_instance_id", self.instance.id)
 
+        if self._document_sink is not None:
+            await self._document_sink(
+                ConnectorDocument(
+                    source_name=source_name,
+                    source_type=source_type,
+                    text=text,
+                    source_url=source_url,
+                    updated_at=source_updated_at,
+                    metadata=metadata,
+                    ledger=False,
+                )
+            )
+            return 1
+
         return await asyncio.to_thread(
             ingest_text_content,
             tenant_id=self.tenant_id,
@@ -115,8 +138,14 @@ class BaseSyncer(ABC):
     def _get_delta_cursor(self) -> datetime | None:
         return get_cursor(self.instance)
 
+    async def _write_cursor_payload(self, payload: str) -> None:
+        if self._cursor_sink is not None:
+            self._cursor_sink(payload)
+            return
+        await asyncio.to_thread(write_cursor_payload, self.instance.id, payload)
+
     async def _save_delta_cursor(self, cursor_dt: datetime) -> None:
-        await asyncio.to_thread(save_cursor, self.instance.id, cursor_dt)
+        await self._write_cursor_payload(build_cursor_payload(cursor_dt))
 
     async def _ingest_if_changed(
         self,
@@ -129,6 +158,17 @@ class BaseSyncer(ABC):
         external_updated_at: datetime | None = None,
         seen_at: datetime | None = None,
     ) -> int:
+        if self._document_sink is not None:
+            return await self._emit_tracked_document(
+                source_name=source_name,
+                source_type=source_type,
+                text=text,
+                source_url=source_url,
+                extra_metadata=extra_metadata,
+                external_updated_at=external_updated_at,
+                seen_at=seen_at,
+            )
+
         if not text or not text.strip():
             await asyncio.to_thread(
                 touch_item,
@@ -176,6 +216,47 @@ class BaseSyncer(ABC):
             seen_at=seen_at,
         )
         return indexed
+
+    async def _emit_tracked_document(
+        self,
+        *,
+        source_name: str,
+        source_type: str,
+        text: str,
+        source_url: str,
+        extra_metadata: dict | None,
+        external_updated_at: datetime | None,
+        seen_at: datetime | None,
+    ) -> int:
+        # Touch now: a later _reconcile_deletes in the same sync must see this item as listed
+        # even though the index stage has not processed it yet.
+        await asyncio.to_thread(
+            touch_item,
+            connector_instance_id=self.instance.id,
+            source_name=source_name,
+            source_type=source_type,
+            seen_at=seen_at,
+            external_updated_at=external_updated_at,
+        )
+        if not text or not text.strip():
+            return 0
+        metadata = dict(extra_metadata or {})
+        metadata.setdefault("provider", self.instance.connector_id)
+        metadata.setdefault("connector_instance_id", self.instance.id)
+        assert self._document_sink is not None
+        await self._document_sink(
+            ConnectorDocument(
+                source_name=source_name,
+                source_type=source_type,
+                text=text,
+                source_url=source_url,
+                updated_at=external_updated_at,
+                metadata=metadata,
+                ledger=True,
+                seen_at=seen_at,
+            )
+        )
+        return 1
 
     async def _reconcile_deletes(
         self,
@@ -289,11 +370,8 @@ class BaseSyncer(ABC):
 
         if removed:
             self._report_progress(f"Removed {removed} deleted items", result.items_synced)
-        await asyncio.to_thread(
-            save_scoped_sync_state,
-            self.instance.id,
-            scope_cursors=scope_cursors,
-            last_full_snapshot_at=last_full_snapshot_at,
+        await self._write_cursor_payload(
+            build_scoped_sync_payload(scope_cursors=scope_cursors, last_full_snapshot_at=last_full_snapshot_at)
         )
         self._report_progress("Sync complete", result.items_synced)
         return result

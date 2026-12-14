@@ -1457,3 +1457,37 @@ Treat the session row as the scope anchor: any write into a session must match i
 ### Date
 
 2026-12-14
+
+## GitHub per-repo sync tasks skipped every repo after the first; failed syncs advanced cursors
+
+### Symptoms
+
+A GitHub instance with several repos showed one `repo` sync log per run. The other repo tasks logged `sync_skipped_already_running` and never indexed. Separately, a Jira or Confluence sync that failed partway could leave a cursor that skipped items it never indexed on later runs.
+
+### Root cause
+
+`sync_connector_instance` dispatched one Celery task per repo, and each task called `acquire_sync_lock` on the same instance. The first task held the lock, so the rest hit `SyncConflictError` and returned. Cursor writes happened inside the syncer (`save_cursor`, `save_scoped_sync_state`) before the run finished, so the cursor reflected progress the run did not keep.
+
+### Investigation
+
+Read `backend/app/background/tasks/connector_sync.py` and `backend/app/connectors/sync_lock.py` while reviewing Onyx's connector runtime (ADR-0005). The lock is per instance, and the fan-out never passed a `sync_log_id` to the child tasks.
+
+### Solution
+
+CF-1 framework (`backend/app/connectors/framework/`). One attempt per instance runs GitHub repos as checkpoint units (`GitHubSyncer.checkpoint_units()`), so a crash resumes at the failed repo. Cursor writes go through `BaseSyncer._write_cursor_payload`, which the adapter stages on the attempt. `attempts.try_finalize` applies the cursor only when fetching and indexing are complete.
+
+### Verification
+
+`tests/test_connector_framework_legacy.py` covers unit checkpoints and resume, staged cursors applied on success and dropped on index failure, and legacy reconcile through the adapter. `tests/test_native_jira_connector.py` covers per-project cursors, page resume, entity and document failures, and pruning guards. Backend suite 1152 passed, 12 skipped.
+
+### Prevention
+
+Do not fan one instance out into tasks that each take the instance lock. Split work into checkpoint units inside one attempt. Do not write instance cursors from syncer code; stage them.
+
+### Related files
+
+`backend/app/connectors/framework/attempts.py`, `backend/app/connectors/framework/fetch.py`, `backend/app/connectors/framework/legacy.py`, `backend/app/connectors/syncers/base.py`, `backend/app/connectors/syncers/github.py`, `backend/app/background/tasks/connector_sync.py`
+
+### Date
+
+2026-12-15

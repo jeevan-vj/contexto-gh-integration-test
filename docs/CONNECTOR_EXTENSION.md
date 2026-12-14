@@ -302,6 +302,41 @@ This section captures the **current architecture decisions**, the concrete imple
 
 ---
 
+## Connector framework runtime (CF-1, 2026-12-15)
+
+Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). Spec: [`CONNECTOR_FRAMEWORK_SPEC.md`](./CONNECTOR_FRAMEWORK_SPEC.md).
+
+### What changed
+
+- Every full sync (Celery `sync_connector_instance`, API BackgroundTasks fallback) calls `run_connector_sync()` in `backend/app/connectors/framework/fetch.py`. The old `_run_sync_core` and the GitHub per-repo fan-out are gone.
+- An attempt is a `sync_logs` row with a window, config hash, checkpoint, staged cursor and counters. `attempts.start_attempt()` resumes a failed or canceled attempt with the same config hash from its checkpoint and window. Three failed attempts in a row that fetched nothing start fresh.
+- `registry.build_connector()` returns `JiraConnector` for Jira and `LegacySyncerConnector(get_syncer(instance))` for everything else.
+- The legacy adapter redirects `_ingest_text` and `_ingest_if_changed` into a bounded queue and stages cursor writes (`BaseSyncer._write_cursor_payload`). `_ingest_if_changed` touches the ledger row at fetch time so a later `_reconcile_deletes` in the same sync still sees the item.
+- `BaseSyncer.checkpoint_units()` / `sync_unit()` let a syncer checkpoint per unit. GitHub returns its repos, so a crash on repo 3 resumes at repo 3.
+- Index stage (`framework/index.py`): one ledger SELECT per batch, hash skip, tenant and project from the instance row, per-document ingest errors recorded in `connector_sync_errors`. A batch where every attempted document fails raises, which fails the attempt and drops its staged cursor.
+
+### Native Jira rules
+
+- One search page of one project per `load_from_checkpoint` call. JQL adds `updated <= window_end` (rounded up to the minute) and orders by `updated ASC, key ASC`.
+- 401/403 raise `PermanentSyncError`; the instance goes to `error`.
+- 400/404 for a project record an entity failure `project:{KEY}`. That project keeps its cursor and, while the failure is unresolved, syncs from `min(cursor, failed window start)`.
+- A comment fetch failure records a document failure and skips the issue. The project cursor stops at that issue's `updated` time so the next attempt fetches it again.
+- Deletes happen only in `framework/prune.py`: a slim key listing of every configured project, skipped when any project fails to list or the listing is empty while the ledger has Jira rows. Candidates then pass through `confirm_missing()` before any chunk is deleted. Removed projects are pruned by the same listing. Pruning runs after a successful attempt when `prune_freq_seconds` (default `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS`) has elapsed since `last_pruned_at`.
+
+### Problems and fixes
+
+- **GitHub per-repo tasks conflicted on the instance lock.** The parent task dispatched one task per repo, and each one called `acquire_sync_lock`, so all but the first were skipped. Fixed by running repos as checkpoint units inside one attempt.
+- **Failed syncs advanced cursors.** Legacy syncers wrote cursors mid-run. The adapter now stages them, and `try_finalize` applies them only when the attempt completes.
+- **Jira comment failure failed the whole project.** It now fails one document, and the cursor floor keeps that issue in the next window.
+
+### Known risks
+
+- Jira `POST /rest/api/3/search` is deprecated on Jira Cloud in favour of `/rest/api/3/search/jql` with `nextPageToken`. The native connector keeps `startAt` paging until CF-6 moves it.
+- JQL dates use the API user's timezone, while cursors are UTC. The 10-minute poll overlap and minute rounding do not cover large offsets; set the Jira API user's timezone to UTC.
+- Slim listing pages by `startAt` ordered by key, so an issue deleted mid-listing can shift a live issue out of the listing. `JiraConnector.confirm_missing()` therefore looks up every prune candidate in a still-configured project and deletes only on a 404. Any other status keeps the row. Rows of removed projects are deleted without a lookup.
+
+---
+
 ## Practical extension template (recommended)
 
 1. Add connector in `registry.py` with correct `auth_type`.

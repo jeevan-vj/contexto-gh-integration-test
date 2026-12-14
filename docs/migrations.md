@@ -1,5 +1,23 @@
 # Migrations
 
+## 2026-12-15: Connector framework attempts (CF-1)
+
+**Alembic:** [`backend/alembic/versions/0006_connector_framework.py`](../backend/alembic/versions/0006_connector_framework.py)
+
+- `sync_logs`: adds `window_start`, `window_end`, `config_hash`, `checkpoint_json`, `pending_cursor_json`, `fetch_completed_at`, and integer counters `docs_fetched`, `failure_count`, `batches_queued`, `batches_done` (NOT NULL, server default 0).
+- `connector_instances`: adds `refresh_freq_seconds`, `prune_freq_seconds`, `last_pruned_at` (nullable; null means the global interval).
+- New table `connector_sync_errors` (document and entity failures per attempt, `resolved_at` set when a later attempt succeeds).
+- Runtime backfill: `_ensure_connector_framework_columns()` in [`backend/app/models/db.py`](../backend/app/models/db.py).
+- Existing `sync_logs` rows have no window or checkpoint, so the first framework attempt per instance starts with an open window. Jira keeps its per-project cursors in `connector_instances.sync_cursor`, so it does not relist.
+- Verified on a scratch SQLite DB: `upgrade 0005 -> 0006` adds the columns and table; `downgrade` removes them.
+
+**Apply:**
+
+```bash
+cd backend && alembic upgrade head
+# or restart backend so init_db() runs _ensure_connector_framework_columns
+```
+
 ## 2026-08-16 — IncidentResolution session capture
 
 **Alembic:** [`backend/alembic/versions/0005_incident_resolution_session.py`](../backend/alembic/versions/0005_incident_resolution_session.py)

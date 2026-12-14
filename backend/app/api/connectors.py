@@ -19,6 +19,7 @@ from app.automations.runner import event_filter_matches
 from app.background.tasks.automation import run_automation, run_automation_background
 from app.config import get_settings
 from app.connectors.crypto import encrypt_auth_data
+from app.connectors.framework.fetch import run_connector_sync
 from app.connectors.registry import get_connector_def, list_connectors
 from app.connectors.sync_lock import get_active_sync_log
 from app.connectors.syncers import get_syncer
@@ -449,84 +450,12 @@ def delete_instance(
 
 
 def _run_sync_background(instance_id: int) -> None:
-    """Run sync in a background thread with its own DB session."""
-    db = SessionLocal()
-    log = None
-    inst = None
+    """BackgroundTasks fallback when Celery is off or unreachable. Runs one framework attempt."""
     try:
-        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-        if not inst or inst.status != "active":
-            return
-
-        log = SyncLog(
-            connector_instance_id=inst.id,
-            sync_type="full",
-            status="running",
-            status_message="Starting sync...",
-            started_at=datetime.now(UTC),
-        )
-        db.add(log)
-        db.commit()
-        db.refresh(log)
-
-        sync_log_id = log.id
-        _last_progress_time = [0.0]
-
-        def on_progress(message: str, items_so_far: int) -> None:
-            """Write progress to DB so the frontend can poll it (throttled to every 3s)."""
-            import time  # noqa: PLC0415
-            now = time.time()
-            if now - _last_progress_time[0] < 3.0:
-                return
-            _last_progress_time[0] = now
-            try:
-                progress_log = db.scalar(select(SyncLog).where(SyncLog.id == sync_log_id))
-                if progress_log:
-                    progress_log.status_message = message[:512]
-                    progress_log.items_synced = items_so_far
-                    db.commit()
-            except Exception:
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-
-        syncer = get_syncer(inst)
-        syncer._on_progress = on_progress
-        result = asyncio.run(syncer.sync())
-
-        log = db.scalar(select(SyncLog).where(SyncLog.id == sync_log_id))
-        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-        log.status = "completed" if not result.errors else "completed_with_errors"
-        log.items_synced = result.items_synced
-        log.status_message = f"Done — {result.items_synced} items indexed"
-        log.error_message = "; ".join(result.errors[:3]) if result.errors else None
-        log.completed_at = datetime.now(UTC)
-        inst.last_sync_at = datetime.now(UTC)
-        inst.error_message = log.error_message
-        db.commit()
-
-        logger.info("sync_completed", instance_id=instance_id, items=result.items_synced, errors=len(result.errors))
-    except Exception as exc:
+        result = run_connector_sync(instance_id)
+        logger.info("sync_finished", instance_id=instance_id, status=result.get("status"))
+    except Exception:
         logger.exception("sync_failed", instance_id=instance_id)
-        try:
-            if log:
-                log = db.scalar(select(SyncLog).where(SyncLog.id == log.id))
-                if log:
-                    log.status = "failed"
-                    log.status_message = f"Failed: {str(exc)[:200]}"
-                    log.error_message = str(exc)[:500]
-                    log.completed_at = datetime.now(UTC)
-            if inst:
-                inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
-                if inst:
-                    inst.status = "error"
-                    inst.error_message = str(exc)[:500]
-            db.commit()
-        except Exception:
-            pass
-    finally:
-        db.close()
 
 
 @router.post("/instances/{instance_id}/sync")

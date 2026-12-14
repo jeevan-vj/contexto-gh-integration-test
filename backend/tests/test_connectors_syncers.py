@@ -180,51 +180,33 @@ class TestConfluenceSyncer:
                 await syncer.sync()
 
 
-class TestJiraSyncer:
+class TestJiraJql:
+    def test_build_jql_with_cursor_and_window_end(self):
+        from app.connectors.native.jira import build_jql
+
+        q = build_jql("CORE", datetime(2026, 1, 2, 3, 4), datetime(2026, 1, 2, 5, 6, 30), order_by="updated ASC, key ASC")
+
+        assert 'project = "CORE"' in q
+        assert 'updated >= "2026/01/02 03:04"' in q
+        assert 'updated <= "2026/01/02 05:07"' in q
+        assert q.endswith("ORDER BY updated ASC, key ASC")
+
+    def test_build_jql_without_window_lists_everything(self):
+        from app.connectors.native.jira import build_jql
+
+        assert build_jql("CORE", None, None, order_by="key ASC") == 'project = "CORE" ORDER BY key ASC'
+
     @pytest.mark.asyncio
-    async def test_sync_empty_projects_returns_early(self):
-        inst = MagicMock(spec=ConnectorInstance)
-        inst.tenant_id = 1
-        inst.project_id = 0
-        inst.config = {"projects": []}
-        inst.auth_data_encrypted = "x"
-
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.jira import JiraSyncer
-
-            syncer = JiraSyncer(inst)
-            result = await syncer.sync()
-            assert result.items_synced == 0
-
-    @pytest.mark.asyncio
-    async def test_sync_requires_base_url(self):
+    async def test_legacy_syncer_refuses_full_sync(self):
         inst = MagicMock(spec=ConnectorInstance)
         inst.tenant_id = 1
         inst.project_id = 0
         inst.config = {"projects": ["PROJ"]}
         inst.auth_data_encrypted = "x"
+        from app.connectors.syncers.jira import JiraSyncer
 
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.jira import JiraSyncer
-
-            syncer = JiraSyncer(inst)
-            with pytest.raises(ValueError, match="base_url"):
-                await syncer.sync()
-
-    def test_build_jql_with_cursor(self):
-        inst = MagicMock(spec=ConnectorInstance)
-        inst.tenant_id = 1
-        inst.project_id = 0
-        inst.config = {}
-        inst.auth_data_encrypted = "x"
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.jira import JiraSyncer
-
-            syncer = JiraSyncer(inst)
-            q = syncer._build_jql("CORE", datetime(2026, 1, 2, 3, 4))
-            assert 'project = "CORE"' in q
-            assert 'updated >=' in q
-            assert "ORDER BY updated ASC" in q
+        with pytest.raises(RuntimeError, match="connector framework"):
+            await JiraSyncer(inst).sync()
 
 
 class TestAzureAndSharePointSyncers:
