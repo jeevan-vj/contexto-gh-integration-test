@@ -74,6 +74,40 @@ def delete_chunks_by_source(
     return 0  # Qdrant delete doesn't return count; caller can assume success
 
 
+def delete_chunks_by_connector_instance(
+    *,
+    tenant_id: int,
+    project_id: int | None,
+    connector_instance_id: int,
+) -> None:
+    """Delete every chunk a connector instance indexed, matched on ``metadata.connector_instance_id``.
+
+    ``project_id=None`` is a tenant-wide instance: its chunks are removed from every project of the tenant.
+    Chunks indexed before the instance id was written to metadata are not matched.
+    """
+    settings = get_settings()
+    client = get_qdrant_client()
+
+    must_conditions = [
+        qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant_id))),
+        qm.FieldCondition(key="metadata.connector_instance_id", match=qm.MatchValue(value=connector_instance_id)),
+    ]
+    if project_id is not None:
+        must_conditions.append(qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id))))
+
+    client.delete(
+        collection_name=settings.qdrant_collection,
+        points_selector=qm.FilterSelector(filter=qm.Filter(must=must_conditions)),
+        wait=True,
+    )
+    logger.info(
+        "chunks_deleted_by_connector_instance",
+        tenant_id=tenant_id,
+        project_id=project_id,
+        connector_instance_id=connector_instance_id,
+    )
+
+
 def delete_chunks_by_repo(
     *,
     tenant_id: int,

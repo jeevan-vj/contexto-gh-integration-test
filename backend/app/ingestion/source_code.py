@@ -104,6 +104,7 @@ def ingest_source_file(
     repo_name: str,
     source_url_prefix: str = "",
     repo_provider: str = UPLOAD_PROVIDER,
+    extra_metadata: dict | None = None,
 ) -> int:
     """Ingest a single source file and return the number of chunks created."""
     ext = file_path.suffix.lower()
@@ -119,6 +120,9 @@ def ingest_source_file(
     chunks = chunk_source_file(content, relative_path, ext)
     if not chunks:
         return 0
+    if extra_metadata:
+        for chunk in chunks:
+            chunk["metadata"] = {**extra_metadata, **chunk["metadata"]}
 
     source_url = f"{source_url_prefix}/{relative_path}" if source_url_prefix else ""
     return upsert_chunks(
@@ -141,6 +145,7 @@ def ingest_source_directory(
     repo_name: str,
     source_url_prefix: str = "",
     repo_provider: str = UPLOAD_PROVIDER,
+    extra_metadata: dict | None = None,
 ) -> int:
     """Walk *dir_path*, ingest every supported source file, return total chunk count."""
     total_chunks = 0
@@ -167,6 +172,7 @@ def ingest_source_directory(
                 repo_name=repo_name,
                 source_url_prefix=source_url_prefix,
                 repo_provider=repo_provider,
+                extra_metadata=extra_metadata,
             )
             total_chunks += count
             file_count += 1

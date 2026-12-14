@@ -1,6 +1,7 @@
 """Tests for connector API endpoints."""
 
 import json
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,10 +140,11 @@ class TestConnectorInstances:
     def test_delete_instance(
         self, client: TestClient, auth_headers: dict, connector_instance: ConnectorInstance
     ):
-        response = client.delete(
-            f"/api/connectors/instances/{connector_instance.id}",
-            headers=auth_headers,
-        )
+        with patch("app.api.connectors.delete_chunks_by_connector_instance"):
+            response = client.delete(
+                f"/api/connectors/instances/{connector_instance.id}",
+                headers=auth_headers,
+            )
         assert response.status_code == 200
         assert response.json()["status"] == "deleted"
 

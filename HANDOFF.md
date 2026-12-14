@@ -2,10 +2,15 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## GitHub connector end-to-end check (2026-12-15, uncommitted)
+## Connector delete purges evidence (2026-12-15, uncommitted)
 
-- `backend/scripts/e2e_connector_github.py`: real sync of `jeevan-vj/kids-chess-teacher` on the dev stack with expectations read from the GitHub API first. 38 of 38 checks pass: completed attempts, exact source names in Qdrant, tenant and project payload, no cross-tenant points, a cited chat answer, stable counts on re-sync, single task delivery, Postgres cascades on delete.
-- Gap, not fixed: deleting a connector instance leaves its Qdrant points retrievable. Details and the payload contract: `docs/CONNECTOR_EXTENSION.md` "GitHub connector end-to-end check".
+- `DELETE /api/connectors/instances/{id}` removes the instance's Qdrant points (`metadata.connector_instance_id`, tenant and project scoped) before the row; 503 and the row kept if Qdrant fails. GitHub and Azure DevOps code chunks now carry the instance id. No schema change. Details and limits: `docs/CONNECTOR_EXTENSION.md` "Fixed: deleting an instance left its evidence".
+- Tests no longer reach production Qdrant: `tests/conftest.py` points `QDRANT_URL` at an unroutable port, and two `test_hybrid_search.py` tests that issued real deletes to :6333 now mock the delete client (`docs/engineering/issues.md`).
+- Verification: backend suite 1295 passed, 12 skipped; ruff and import contracts pass; E2E check 39 of 39 on the dev stack.
+
+## GitHub connector end-to-end check (2026-12-15, commit `7e992e1`)
+
+- `backend/scripts/e2e_connector_github.py`: real sync of `jeevan-vj/kids-chess-teacher` on the dev stack with expectations read from the GitHub API first. Checks: completed attempts, exact source names in Qdrant, tenant and project payload, no cross-tenant points, a cited chat answer, stable counts on re-sync, single task delivery, delete cleanup. Details and the payload contract: `docs/CONNECTOR_EXTENSION.md` "GitHub connector end-to-end check".
 - Dev stack changes: dev DB upgraded from `0005` to `0008`; the dev worker and beat run from agent background shells, logging to `/tmp/contexto-dev-worker.log` and `/tmp/contexto-dev-beat.log`. They stop when the agent session ends; restart with `./start-dev.sh`.
 
 ## Connector framework CF-6 (2026-12-15, commit `743d4cd`)

@@ -40,6 +40,7 @@ from app.models.schemas import (
 from app.security.oidc import create_connector_oauth_state, verify_connector_oauth_state
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
+from app.vectordb.delete import delete_chunks_by_connector_instance
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 webhook_router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
@@ -438,6 +439,20 @@ def delete_instance(
     if not inst:
         raise HTTPException(status_code=404, detail="Connector instance not found")
     _require_connector_write(inst.tenant_id, current_user)
+
+    # Evidence goes first: if Qdrant fails, the row stays so the delete can be retried.
+    try:
+        delete_chunks_by_connector_instance(
+            tenant_id=inst.tenant_id,
+            project_id=inst.project_id,
+            connector_instance_id=inst.id,
+        )
+    except Exception as exc:
+        logger.warning("connector_evidence_purge_failed", instance_id=instance_id, error=str(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Could not remove this connector's indexed evidence. The connector was not deleted; retry.",
+        ) from exc
 
     db.delete(inst)
     db.commit()

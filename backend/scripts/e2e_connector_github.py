@@ -78,16 +78,11 @@ class Expected:
 @dataclass
 class Report:
     checks: list[tuple[str, bool, str]] = field(default_factory=list)
-    gaps: list[tuple[str, str]] = field(default_factory=list)
 
     def check(self, name: str, ok: bool, detail: str = "") -> bool:
         self.checks.append((name, ok, detail))
         print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f": {detail}" if detail else ""))
         return ok
-
-    def gap(self, name: str, detail: str) -> None:
-        self.gaps.append((name, detail))
-        print(f"  [GAP ] {name}: {detail}")
 
     @property
     def failed(self) -> list[str]:
@@ -328,7 +323,11 @@ def check_index(
     code = [p["payload"] for p in points if p["payload"].get("source_type") == "source_code"]
     staged = [p["payload"] for p in points if p["payload"].get("source_type") != "source_code"]
     wrong_code = [
-        p.get("source_name") for p in code if p.get("repo") != repo or p.get("repo_provider") != GITHUB_PROVIDER
+        p.get("source_name")
+        for p in code
+        if p.get("repo") != repo
+        or p.get("repo_provider") != GITHUB_PROVIDER
+        or (p.get("metadata") or {}).get("connector_instance_id") != instance_id
     ]
     wrong_staged = [
         p.get("source_name")
@@ -337,7 +336,11 @@ def check_index(
         or (p.get("metadata") or {}).get("connector_instance_id") != instance_id
     ]
     report.check(f"{label}: every point carries tenant and project", not wrong_scope, f"{len(wrong_scope)} wrong")
-    report.check(f"{label}: code chunks carry repo and repo_provider={GITHUB_PROVIDER}", not wrong_code, f"wrong={wrong_code}")
+    report.check(
+        f"{label}: code chunks carry repo, repo_provider={GITHUB_PROVIDER} and connector_instance_id",
+        not wrong_code,
+        f"wrong={wrong_code}",
+    )
     report.check(
         f"{label}: staged documents carry metadata.repo and connector_instance_id",
         not wrong_staged,
@@ -504,13 +507,11 @@ def main() -> int:
             str(after),
         )
         remaining = len(scroll_points(workspace_filter(tenant_id, project_id)))
-        if remaining:
-            report.gap(
-                "delete: Qdrant evidence from the deleted connector stays retrievable",
-                f"{remaining} points remain for tenant={tenant_id} project={project_id}",
-            )
-        else:
-            report.check("delete: Qdrant evidence removed", True)
+        report.check(
+            "delete: Qdrant evidence of the instance removed",
+            remaining == 0,
+            f"{remaining} points remain for tenant={tenant_id} project={project_id}",
+        )
     finally:
         if args.keep:
             print(f"== Kept tenant={tenant_id} project={project_id}")
@@ -519,11 +520,9 @@ def main() -> int:
             print(f"== Cleaned up tenant={tenant_id} project={project_id} and its points")
 
     passed = sum(1 for _, ok, _ in report.checks if ok)
-    print(f"\n== {passed}/{len(report.checks)} checks passed, {len(report.gaps)} gaps")
+    print(f"\n== {passed}/{len(report.checks)} checks passed")
     for name in report.failed:
         print(f"  FAILED: {name}")
-    for name, detail in report.gaps:
-        print(f"  GAP: {name} ({detail})")
     return 1 if report.failed else 0
 
 

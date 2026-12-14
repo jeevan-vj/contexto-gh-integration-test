@@ -290,12 +290,13 @@ class TestCollectionHybridSetup:
 # ---------------------------------------------------------------------------
 
 class TestIngestionDualVectors:
+    @patch("app.vectordb.delete.get_qdrant_client")
     @patch("app.ingestion.common._update_tenant_index_metadata")
     @patch("app.ingestion.common.get_qdrant_client")
     @patch("app.ingestion.common.get_embeddings")
     @patch("app.ingestion.common.get_settings")
     def test_single_vector_when_hybrid_disabled(
-        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta
+        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta, mock_delete_client
     ):
         from app.ingestion.common import upsert_chunks
 
@@ -321,12 +322,13 @@ class TestIngestionDualVectors:
         points = client.upsert.call_args[1]["points"]
         assert isinstance(points[0].vector, list)
 
+    @patch("app.vectordb.delete.get_qdrant_client")
     @patch("app.ingestion.common._update_tenant_index_metadata")
     @patch("app.ingestion.common.get_qdrant_client")
     @patch("app.ingestion.common.get_embeddings")
     @patch("app.ingestion.common.get_settings")
     def test_named_vectors_when_hybrid_enabled(
-        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta
+        self, mock_settings, mock_embeddings_fn, mock_client_fn, mock_update_meta, mock_delete_client
     ):
         from app.ingestion.common import upsert_chunks
 

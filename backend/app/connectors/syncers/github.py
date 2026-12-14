@@ -286,6 +286,7 @@ class GitHubSyncer(BaseSyncer):
                 repo_name=repo,
                 source_url_prefix=source_url_prefix,
                 repo_provider=GITHUB_PROVIDER,
+                extra_metadata={"provider": self.instance.connector_id, "connector_instance_id": self.instance.id},
             )
             logger.info("github_code_synced", repo=repo, chunks=count)
             return count

@@ -468,21 +468,29 @@ It creates a throwaway tenant and project through the API and seeds the OAuth in
 
 ### Result against `jeevan-vj/kids-chess-teacher`
 
-38 of 38 checks pass, with one gap. Source types: repository, issues, pull_requests, commits, readme.
+39 of 39 checks pass after the delete fix below (the first run: 38 of 38 with the delete gap). Source types: repository, issues, pull_requests, commits, readme.
 
 - One attempt per trigger, `completed`; `docs_fetched=3` (two commits and the README document); one batch queued and indexed; no `connector_sync_errors`; staged batches deleted.
 - Qdrant holds exactly the expected source names: `README.md` (`source_code`, from the clone; `index.html` is skipped because `.html` is not in `SUPPORTED_EXTENSIONS`), two `{repo}/commit/{sha}` points and `{repo}/README.md` (`document`). No issue or PR points. Every point carries the E2E tenant and project. No point for the repo exists in another tenant.
 - A scoped chat answer cites `{repo}/README.md` and covers coordinates A1 to H8.
 - A second sync leaves chunk counts identical. Each connector task ID reaches the worker once.
-- `DELETE /api/connectors/instances/{id}` removes the instance, attempts, errors and batches.
+- `DELETE /api/connectors/instances/{id}` removes the instance, attempts, errors and batches, and every Qdrant point of the instance.
 
-### Gap: deleting an instance leaves its evidence
+### Fixed: deleting an instance left its evidence
 
-After the delete, all 4 points stay in Qdrant and stay retrievable in that project. `delete_instance` in `backend/app/api/connectors.py` only deletes the row, and the cascades cover Postgres only. A user who removes a connector to withdraw a source still gets citations from it. Not fixed in this check.
+The first run found that all 4 points stayed in Qdrant after the delete and stayed retrievable, because `delete_instance` only deleted the row and the cascades cover Postgres only. A user who removed a connector to withdraw a source still got citations from it.
+
+- `delete_chunks_by_connector_instance` in `backend/app/vectordb/delete.py` deletes points matching `metadata.connector_instance_id` in the instance's tenant, and its project when set. A tenant-wide instance (`project_id` null) is purged from every project of its tenant.
+- `delete_instance` purges first and deletes the row second. If Qdrant fails it returns 503 and keeps the row, so a retry finishes the job and nothing is orphaned.
+- Cloned code chunks (GitHub `_sync_code`, Azure DevOps `_sync_repos`) now carry `provider` and `connector_instance_id` in `metadata` through the new `extra_metadata` argument of `ingest_source_directory`. Code chunks indexed before this change get the tag on the next sync, which deletes and re-clones the repo.
+- Rejected: rebuilding repo names at delete time and calling `delete_chunks_by_repo`. Azure DevOps derives repo names from per-project config, and the instance id filter covers staged documents and code with one query.
+- Tests: `backend/tests/test_connector_instance_purge.py`. The E2E check now asserts zero points after the delete (39 of 39).
+
+Known limits: points written before August 2026 carry no `connector_instance_id` and are not matched. Two instances in one project that sync the same repo share its code chunks; deleting the one that synced last removes them until the other syncs again. An index task already running when the delete lands can write points after the purge. The Neo4j and KG projections are not purged; rebuild them.
 
 ### Payload contract the check pins
 
-- Code chunks from the clone carry top-level `repo` and `repo_provider="github.com"` (`GITHUB_PROVIDER` in `app/indexing/source_identity.py`). `delete_chunks_by_repo` and source identity filter on these.
+- Code chunks from the clone carry top-level `repo` and `repo_provider="github.com"` (`GITHUB_PROVIDER` in `app/indexing/source_identity.py`), plus `metadata.connector_instance_id`. `delete_chunks_by_repo` and source identity filter on the top-level fields.
 - Documents staged through the framework (commits, issues, PRs, README, docs) carry `repo` and `connector_instance_id` under `payload.metadata`, not at the top level, because `ingest_text_content` nests connector metadata. Readers (`synthesis.py`, `context_graph`) fall back to `metadata.repo`. A Qdrant filter on top-level `repo` misses these points.
 - The legacy adapter writes no `connector_sync_items` rows for GitHub, so a re-sync re-embeds every document. Counts stay stable because upserts replace by source identity.
 

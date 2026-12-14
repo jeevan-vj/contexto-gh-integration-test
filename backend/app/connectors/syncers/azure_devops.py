@@ -322,6 +322,7 @@ class AzureDevOpsSyncer(BaseSyncer):
                     repo_name=full_repo_name,
                     source_url_prefix=source_url_prefix,
                     repo_provider=AZURE_DEVOPS_PROVIDER,
+                    extra_metadata={"provider": self.instance.connector_id, "connector_instance_id": self.instance.id},
                 )
                 total += count
             finally:

@@ -4,6 +4,31 @@ Use this file to capture difficult bugs and platform constraints that should not
 
 ## Issue
 
+Backend tests sent deletes to the production Qdrant (2026-12-15)
+
+### Symptoms
+
+- The production Qdrant (`contexto-infra-prod-qdrant-1`, :6333) logged pairs of `POST /collections/knowledge_chunks/points/delete` milliseconds apart, with no upserts or searches around them, at times matching backend test runs.
+
+### Root Cause
+
+`tests/conftest.py` set `QDRANT_URL=http://localhost:6333`, which is the production Qdrant on this machine. `TestIngestionDualVectors` in `tests/test_hybrid_search.py` mocked `app.ingestion.common.get_qdrant_client` but not the client used by `delete_chunks_by_source`, which `upsert_chunks` calls on its legacy delete-before path. `get_qdrant_client` is `lru_cache`d, so whether the call reached a mock or a real client depended on test order: in full runs the `client` fixture usually cached a mock first, while `-k` runs and isolated-tree runs created a real client. Each leaked call deleted `tenant_id=1, project_id=1, source_name="doc.pdf"`. Whether production held a matching point is unknown.
+
+### Investigation
+
+Found while adding a Qdrant delete to `DELETE /api/connectors/instances/{id}`: the old delete test passed without mocking Qdrant. Pointing `QDRANT_URL` at an unroutable port made exactly these two tests fail with `Connection refused`.
+
+### Solution
+
+- `tests/conftest.py` sets `QDRANT_URL=http://127.0.0.1:9`, so any unmocked Qdrant call fails the test instead of reaching a real server.
+- Both tests patch `app.vectordb.delete.get_qdrant_client`.
+
+### Verification
+
+Backend suite 1295 passed, 12 skipped with the unroutable URL. The production Qdrant logged no requests during the run.
+
+## Issue
+
 Synthesis JSON wrapper leaked into streamed assistant output
 
 ### Symptoms
