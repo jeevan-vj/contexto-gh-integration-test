@@ -2,11 +2,16 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-5 (2026-12-15, uncommitted)
+## Connector framework CF-6 (2026-12-15, uncommitted)
+
+- Native `ConfluenceConnector` (`backend/app/connectors/native/confluence.py`): per-space cursors (legacy cursors reused), checkpoints on the provider's relative `_links.next` path (foreign links rejected), slim page-ID listing for pruning with moved and trashed pages counted as missing. Jira moved to `POST /rest/api/3/search/jql` (`page_token` checkpoint). Shared Atlassian code in `native/atlassian.py`. Legacy Confluence syncer is a webhook stub; `BaseSyncer._run_scoped_delta_sync` removed. New setting `CONNECTOR_CONFLUENCE_REQUESTS_PER_SECOND`. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework native Confluence and Jira enhanced search".
+- Verification: backend suite 1287 passed, 12 skipped; ruff and import contracts pass. Not run: live Confluence or Jira Cloud site.
+- The CF-1 to CF-6 connector framework plan is complete. Open follow-ups: heartbeat column for long attempts (`SYNC_STALE_AFTER`), fence on the manual sync endpoint, limiter for GitHub, Slack and Azure DevOps.
+
+## Connector framework CF-5 (2026-12-15, commit `66e9b7f`)
 
 - Shared per-credential API budget (`app/connectors/rate_limit.py`, Redis with Celery on) used by every Graph request and native Jira call; a 429 `Retry-After` pauses all workers on that credential. `GraphTokenProvider` renews tokens before expiry, refreshes delegated tokens under a per-instance lock and persists the rotated refresh token encrypted. Fixed delegated Graph tokens never refreshing (`docs/engineering/issues.md`). New settings `CONNECTOR_GRAPH_REQUESTS_PER_SECOND`, `CONNECTOR_JIRA_REQUESTS_PER_SECOND`. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework API budget and Graph tokens".
 - Verification: backend suite 1270 passed, 12 skipped (Redis Lua test ran against dev Redis :6380); ruff and import contracts pass. Not run: live Microsoft tenant, live Jira.
-- Next: CF-6 (native Confluence with slim listing; Jira search moves to `/rest/api/3/search/jql`).
 
 ## Connector framework CF-4 (2026-12-15, commit `6f23ab4`)
 

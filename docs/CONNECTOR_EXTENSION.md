@@ -127,7 +127,7 @@ This section captures the **current architecture decisions**, the concrete imple
 - A failed project or space still ran deletion and still advanced the shared cursor, so its items were removed and its later changes were skipped.
 
 **Decision**
-- `BaseSyncer._run_scoped_delta_sync(scopes, source_type, scope_label, sync_scope)` drives Jira (projects) and Confluence (spaces).
+- `BaseSyncer._run_scoped_delta_sync(scopes, source_type, scope_label, sync_scope)` drove Jira (projects) and Confluence (spaces). Since CF-1 (Jira) and CF-6 (Confluence) both run as native connectors with the same per-scope cursors (`native/atlassian.py`), deletes come from pruning, and the helper was removed (2026-12-15).
 - Each scope has its own cursor in `ConnectorInstance.sync_cursor`: `{"scope_cursors": {...}, "last_full_snapshot_at": ..., "last_synced_at": ...}`. Read and write it with `get_scoped_sync_state` and `save_scoped_sync_state` in `backend/app/connectors/delta.py`.
 - A scope fetched without a cursor that finishes cleanly is a complete listing. Only then are its unseen items deleted, filtered by the literal `source_name` prefix `f"{scope}/"`.
 - A failed scope keeps its items and its cursor. The next run retries it from its own cursor.
@@ -139,7 +139,7 @@ This section captures the **current architecture decisions**, the concrete imple
 
 **Rules for new syncers**
 - Call `_reconcile_deletes` only after a complete listing of the items it covers. Pass `source_name_prefix` to limit it to that listing.
-- Build `source_name` as `f"{scope}/{id}"` when you use `_run_scoped_delta_sync`.
+- Build `source_name` as `f"{scope}/{id}"` for scoped sources, so pruning can match removed scopes by prefix.
 - Do not advance a cursor past a scope that failed.
 
 ### Decision 4: Polling-only diffs first, webhooks optional later
@@ -331,9 +331,9 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 
 ### Known risks
 
-- Jira `POST /rest/api/3/search` is deprecated on Jira Cloud in favour of `/rest/api/3/search/jql` with `nextPageToken`. The native connector keeps `startAt` paging until CF-6 moves it.
+- Resolved in CF-6: the native connector uses `POST /rest/api/3/search/jql` with `nextPageToken` (Atlassian deprecated the old `/rest/api/3/search` on Jira Cloud).
 - JQL dates use the API user's timezone, while cursors are UTC. The 10-minute poll overlap and minute rounding do not cover large offsets; set the Jira API user's timezone to UTC.
-- Slim listing pages by `startAt` ordered by key, so an issue deleted mid-listing can shift a live issue out of the listing. `JiraConnector.confirm_missing()` therefore looks up every prune candidate in a still-configured project and deletes only on a 404. Any other status keeps the row. Rows of removed projects are deleted without a lookup.
+- Slim listing pages ordered by key, so an issue deleted mid-listing can shift a live issue out of the listing. `JiraConnector.confirm_missing()` therefore looks up every prune candidate in a still-configured project and deletes only on a 404. Any other status keeps the row. Rows of removed projects are deleted without a lookup.
 
 ## Connector framework index queue (CF-2, 2026-12-15)
 
@@ -430,6 +430,29 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - Defaults (8 Graph, 10 Jira per second) are conservative guesses, not published limits. Raise them per deployment when 429s stay rare.
 - Legacy syncers other than the Graph ones (GitHub, Slack, Confluence, Azure DevOps) do not use the limiter yet.
 - A refresh token revoked upstream fails the attempt with `GraphAuthError`; the user must reconnect.
+
+## Connector framework native Confluence and Jira enhanced search (CF-6, 2026-12-15)
+
+### What changed
+
+- `native/confluence.py` `ConfluenceConnector` replaces the legacy syncer for full and scheduled syncs. One call fetches one CQL page of one space (`space = "KEY" AND type = page AND lastmodified >= since AND lastmodified <= window end ORDER BY lastmodified ASC`, `expand=body.storage,version`, 25 per page). The checkpoint holds the provider's relative `_links.next` path, so a failed attempt resumes on the same page.
+- Same guarantees as Jira: a cursor per space in the scoped sync state (existing legacy cursors are reused), a 400/404 space is an entity failure that keeps its cursor and is retried from it, 401/403 fail permanently, deletes come only from pruning.
+- Slim listing: CQL per space without bodies, 100 IDs per page. `confirm_missing` deletes rows of removed spaces without a lookup, and otherwise calls `GET /rest/api/content/{id}?expand=space`. It deletes on 404, `status == "trashed"`, or a page now in another space. Any other status keeps the row.
+- Budget key `confluence:{base_url}` (`CONNECTOR_CONFLUENCE_REQUESTS_PER_SECOND`, default 10).
+- Jira moved to `POST /rest/api/3/search/jql` with `nextPageToken`; the checkpoint stores `page_token` instead of `start_at`. A checkpoint saved before the change restarts its project at the first page; content hashes stop unchanged issues from re-embedding.
+- `native/atlassian.py` holds what Jira and Confluence share: `AtlassianSite` (bearer token, budget, 429 retries), `configured_scopes`, `initial_scope_since`, `scope_cursor_payload`, `ceil_minute`.
+- `syncers/confluence.py` is a webhook-only stub, like `syncers/jira.py`. `BaseSyncer._run_scoped_delta_sync` had no other caller and was removed with its tests; `tests/test_native_confluence_connector.py` covers those cases.
+
+### Problems and fixes
+
+- **Following a provider link.** The checkpoint stores a URL path that came from the provider. `_next_path` accepts only a relative `/rest/api/content/search?...` path and the connector prefixes the configured `base_url`, so a tampered or unexpected link fails the attempt instead of sending the bearer token to another host. Guard: `test_foreign_next_link_is_not_followed`.
+- **Pages that move between spaces.** The listing of the old space no longer has the page, but the page still exists, so a 404-only check would keep a stale `OLD/{id}` row forever. `confirm_missing` compares the page's current space.
+
+### Known risks
+
+- CQL `lastmodified` uses the API user's timezone, like JQL. Set the API user's timezone to UTC.
+- Confluence webhooks still do nothing; changes arrive on the next scheduled sync.
+- Page IDs that are not numeric (not produced by Confluence) are skipped by `confirm_missing` with a warning and kept.
 
 ---
 

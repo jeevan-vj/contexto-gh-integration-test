@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from app.connectors.framework.interfaces import CheckpointedConnector, SlimConnector
 from app.connectors.framework.legacy import LegacySyncerConnector
+from app.connectors.native.confluence import ConfluenceConnector
 from app.connectors.native.jira import JiraConnector
 from app.connectors.syncers import get_syncer
 from app.models.db import ConnectorInstance
 
 NATIVE_CONNECTORS: dict[str, type[CheckpointedConnector]] = {
     "jira": JiraConnector,
+    "confluence": ConfluenceConnector,
 }
 
 

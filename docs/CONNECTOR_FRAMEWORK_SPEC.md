@@ -116,6 +116,7 @@ Alembic: `0006_connector_framework`, `0007_connector_doc_batches`. `init_db()` b
 
 - Confluence moves to a native connector with the same guarantees as Jira, including a slim listing of page IDs per space.
 - Every other syncer keeps running through the legacy adapter with staged indexing and checkpoints per unit where available.
+- Status: `done` (2026-12-15). Native `ConfluenceConnector` with page-ID slim listing (moved and trashed pages count as missing); Jira on `POST /rest/api/3/search/jql` with `nextPageToken`. GitHub, Slack, Azure DevOps, SharePoint, Teams and OneNote stay on the adapter (see `CONNECTOR_EXTENSION.md` CF-6 section).
 
 ## Edge cases and failure modes
 

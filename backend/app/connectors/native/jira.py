@@ -1,7 +1,7 @@
 """Native Jira connector (CF-1).
 
-One ``load_from_checkpoint`` call fetches one search page of one project. The checkpoint keeps
-the remaining projects, the page offset, each project's ``since`` snapshot, the newest
+One ``load_from_checkpoint`` call fetches one search page of one project (``/search/jql``,
+token paging). The checkpoint keeps the remaining projects, the next page token, each project's ``since`` snapshot, the newest
 ``updated`` seen, and the earliest ``updated`` of issues that failed. Rules (EKR-004):
 
 - Each project syncs from its own cursor. A project with an unresolved entity failure syncs
@@ -16,15 +16,13 @@ the remaining projects, the page offset, each project's ``since`` snapshot, the 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 from pydantic import Field
 
 from app.config import get_settings
-from app.connectors.crypto import decrypt_auth_data
-from app.connectors.delta import build_scoped_sync_payload, get_scoped_sync_state
 from app.connectors.framework.interfaces import CheckpointedConnector, ConnectorItem, SlimConnector
 from app.connectors.framework.models import (
     CheckpointDone,
@@ -33,7 +31,14 @@ from app.connectors.framework.models import (
     ConnectorFailure,
     SlimDocument,
 )
-from app.connectors.rate_limit import SourceApiLimiter, get_api_limiter, parse_retry_after
+from app.connectors.native.atlassian import (
+    AtlassianSite,
+    ceil_minute,
+    configured_scopes,
+    initial_scope_since,
+    scope_cursor_payload,
+)
+from app.connectors.rate_limit import SourceApiLimiter
 from app.connectors.sync_lock import PermanentSyncError
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
@@ -45,8 +50,6 @@ CONTENT_FIELDS = ["summary", "description", "status", "assignee", "created", "up
 DEFAULT_PAGE_SIZE = 50
 SLIM_PAGE_SIZE = 100
 JQL_TIME_FORMAT = "%Y/%m/%d %H:%M"
-REQUEST_TIMEOUT_SECONDS = 60
-MAX_RATE_LIMIT_RETRIES = 3
 
 
 class JiraCommentError(Exception):
@@ -56,7 +59,7 @@ class JiraCommentError(Exception):
 class JiraCheckpoint(ConnectorCheckpoint):
     initialized: bool = False
     projects_remaining: list[str] = Field(default_factory=list)
-    start_at: int = 0
+    page_token: str | None = None
     since: dict[str, datetime | None] = Field(default_factory=dict)
     newest: dict[str, datetime] = Field(default_factory=dict)
     doc_floor: dict[str, datetime] = Field(default_factory=dict)
@@ -68,13 +71,8 @@ def build_jql(project_key: str, since: datetime | None, until: datetime | None, 
     if since is not None:
         clauses.append(f'updated >= "{since.strftime(JQL_TIME_FORMAT)}"')
     if until is not None:
-        clauses.append(f'updated <= "{_ceil_minute(until).strftime(JQL_TIME_FORMAT)}"')
+        clauses.append(f'updated <= "{ceil_minute(until).strftime(JQL_TIME_FORMAT)}"')
     return " AND ".join(clauses) + f" ORDER BY {order_by}"
-
-
-def _ceil_minute(value: datetime) -> datetime:
-    floored = value.replace(second=0, microsecond=0)
-    return floored if floored == value else floored + timedelta(minutes=1)
 
 
 def issue_to_document(
@@ -134,77 +132,33 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
     ) -> None:
         super().__init__()
         self.instance = instance
-        self.transport = transport
         self.page_size = page_size
-        self.limiter = limiter or get_api_limiter()
+        self.site = AtlassianSite(
+            instance,
+            product="Jira",
+            base_url_example="https://your-domain.atlassian.net",
+            per_second=lambda: get_settings().connector_jira_requests_per_second,
+            transport=transport,
+            limiter=limiter,
+        )
 
     def _projects(self) -> list[str]:
-        projects: list[str] = []
-        for raw in self.instance.config.get("projects") or []:
-            project = str(raw).strip()
-            if project and project not in projects:
-                projects.append(project)
-        return projects
-
-    def _base_url(self) -> str:
-        url = str(self.instance.config.get("base_url") or "").rstrip("/")
-        if not url:
-            raise PermanentSyncError("Jira base_url not configured (e.g. https://your-domain.atlassian.net)")
-        return url
-
-    def _headers(self) -> dict[str, str]:
-        token = decrypt_auth_data(self.instance.auth_data_encrypted).get("access_token", "")
-        return {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        }
-
-    def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=self.transport)
-
-    async def _send(self, client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        """One Jira call drawn from the site's shared budget; a 429 pauses every worker on the site."""
-        key = f"jira:{self._base_url()}"
-        per_second = get_settings().connector_jira_requests_per_second
-        for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
-            await self.limiter.acquire(key, per_second=per_second)
-            resp = await client.request(method, url, headers=self._headers(), **kwargs)
-            if resp.status_code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
-                return resp
-            await self.limiter.report_retry_after(key, parse_retry_after(resp.headers.get("Retry-After")))
-        return resp
+        return configured_scopes(self.instance, "projects")
 
     def _initial_checkpoint(self) -> JiraCheckpoint:
-        state = get_scoped_sync_state(self.instance)
         projects = self._projects()
-        since: dict[str, datetime | None] = {}
-        for project in projects:
-            cursor = state.scope_cursors.get(project)
-            entity = f"project:{project}"
-            if entity in self.entity_backfill:
-                backfill = self.entity_backfill[entity]
-                cursor = None if cursor is None or backfill is None else min(cursor, backfill)
-            since[project] = cursor
+        since = initial_scope_since(self.instance, projects, self.entity_backfill, entity_kind="project")
         return JiraCheckpoint(initialized=True, projects_remaining=projects, since=since)
 
     def _cursor_payload(self, checkpoint: JiraCheckpoint) -> str:
-        state = get_scoped_sync_state(self.instance)
-        cursors: dict[str, datetime] = {}
-        for project in self._projects():
-            existing = state.scope_cursors.get(project)
-            if project in checkpoint.failed_projects:
-                if existing is not None:
-                    cursors[project] = existing
-                continue
-            known = [value for value in (checkpoint.newest.get(project), existing) if value is not None]
-            candidate = max(known) if known else checkpoint.since.get(project)
-            floor = checkpoint.doc_floor.get(project)
-            if floor is not None and (candidate is None or floor < candidate):
-                candidate = floor
-            if candidate is not None:
-                cursors[project] = candidate
-        return build_scoped_sync_payload(scope_cursors=cursors, last_full_snapshot_at=state.last_full_snapshot_at)
+        return scope_cursor_payload(
+            self.instance,
+            self._projects(),
+            failed=checkpoint.failed_projects,
+            newest=checkpoint.newest,
+            since=checkpoint.since,
+            floor=checkpoint.doc_floor,
+        )
 
     def _finish_project(self, checkpoint: JiraCheckpoint, *, failed: bool) -> JiraCheckpoint:
         project = checkpoint.projects_remaining[0]
@@ -213,7 +167,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         next_checkpoint = checkpoint.model_copy(
             update={
                 "projects_remaining": remaining,
-                "start_at": 0,
+                "page_token": None,
                 "failed_projects": failed_projects,
                 "has_more": bool(remaining),
             }
@@ -225,7 +179,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
     async def load_from_checkpoint(
         self, start: datetime | None, end: datetime, checkpoint: JiraCheckpoint
     ) -> AsyncIterator[ConnectorItem]:
-        base_url = self._base_url()
+        base_url = self.site.base_url()
         if not checkpoint.initialized:
             checkpoint = self._initial_checkpoint()
         if not checkpoint.projects_remaining:
@@ -235,19 +189,16 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
 
         project = checkpoint.projects_remaining[0]
         since = checkpoint.since.get(project)
-        self.report_progress(f"Syncing Jira project {project} (from issue {checkpoint.start_at})...")
-        async with self._client() as client:
-            resp = await self._send(
-                client,
-                "POST",
-                f"{base_url}/rest/api/3/search",
-                json={
-                    "jql": build_jql(project, since, end, order_by="updated ASC, key ASC"),
-                    "startAt": checkpoint.start_at,
-                    "maxResults": self.page_size,
-                    "fields": CONTENT_FIELDS,
-                },
-            )
+        self.report_progress(f"Syncing Jira project {project}...")
+        body: dict[str, Any] = {
+            "jql": build_jql(project, since, end, order_by="updated ASC, key ASC"),
+            "maxResults": self.page_size,
+            "fields": CONTENT_FIELDS,
+        }
+        if checkpoint.page_token:
+            body["nextPageToken"] = checkpoint.page_token
+        async with self.site.client() as client:
+            resp = await self.site.send(client, "POST", f"{base_url}/rest/api/3/search/jql", json=body)
             if resp.status_code in (401, 403):
                 raise PermanentSyncError(f"Jira returned {resp.status_code} for project {project}")
             if resp.status_code in (400, 404):
@@ -261,7 +212,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
             resp.raise_for_status()
             data = resp.json()
             issues = data.get("issues") or []
-            total = int(data.get("total") or 0)
+            next_token = None if data.get("isLast") else data.get("nextPageToken")
 
             newest = checkpoint.newest.get(project)
             floor = checkpoint.doc_floor.get(project)
@@ -286,30 +237,26 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
             updates["doc_floor"] = {**checkpoint.doc_floor, project: floor}
         checkpoint = checkpoint.model_copy(update=updates)
 
-        next_start = checkpoint.start_at + len(issues)
-        if issues and next_start < total:
-            yield CheckpointDone(checkpoint.model_copy(update={"start_at": next_start, "has_more": True}))
+        if issues and next_token:
+            yield CheckpointDone(checkpoint.model_copy(update={"page_token": next_token, "has_more": True}))
             return
-        logger.info("jira_project_synced", project_key=project, issues=next_start)
+        logger.info("jira_project_synced", project_key=project)
         yield CheckpointDone(self._finish_project(checkpoint, failed=False))
 
     async def list_slim_documents(self) -> AsyncIterator[list[SlimDocument]]:
-        base_url = self._base_url()
-        async with self._client() as client:
+        base_url = self.site.base_url()
+        async with self.site.client() as client:
             for project in self._projects():
-                start_at = 0
+                token: str | None = None
                 while True:
-                    resp = await self._send(
-                        client,
-                        "POST",
-                        f"{base_url}/rest/api/3/search",
-                        json={
-                            "jql": build_jql(project, None, None, order_by="key ASC"),
-                            "startAt": start_at,
-                            "maxResults": SLIM_PAGE_SIZE,
-                            "fields": ["key"],
-                        },
-                    )
+                    body: dict[str, Any] = {
+                        "jql": build_jql(project, None, None, order_by="key ASC"),
+                        "maxResults": SLIM_PAGE_SIZE,
+                        "fields": ["key"],
+                    }
+                    if token:
+                        body["nextPageToken"] = token
+                    resp = await self.site.send(client, "POST", f"{base_url}/rest/api/3/search/jql", json=body)
                     if resp.status_code != 200:
                         raise RuntimeError(f"Jira key listing for project {project} returned {resp.status_code}")
                     data = resp.json()
@@ -319,8 +266,8 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
                             SlimDocument(source_name=f"{project}/{issue.get('key', '')}", source_type=JIRA_SOURCE_TYPE)
                             for issue in issues
                         ]
-                    start_at += len(issues)
-                    if not issues or start_at >= int(data.get("total") or 0):
+                    token = None if data.get("isLast") else data.get("nextPageToken")
+                    if not issues or not token:
                         break
 
     async def confirm_missing(self, candidates: list[SlimDocument]) -> set[str]:
@@ -337,10 +284,10 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         if not to_check:
             return missing
 
-        base_url = self._base_url()
-        async with self._client() as client:
+        base_url = self.site.base_url()
+        async with self.site.client() as client:
             for source_name, key in to_check:
-                resp = await self._send(client, "GET", f"{base_url}/rest/api/3/issue/{key}", params={"fields": "key"})
+                resp = await self.site.send(client, "GET", f"{base_url}/rest/api/3/issue/{key}", params={"fields": "key"})
                 if resp.status_code == 404:
                     missing.add(source_name)
                 elif resp.status_code != 200:
@@ -348,7 +295,7 @@ class JiraConnector(CheckpointedConnector[JiraCheckpoint], SlimConnector):
         return missing
 
     async def _fetch_comments(self, client: httpx.AsyncClient, base_url: str, issue_key: str) -> str:
-        resp = await self._send(client, "GET", f"{base_url}/rest/api/3/issue/{issue_key}/comment")
+        resp = await self.site.send(client, "GET", f"{base_url}/rest/api/3/issue/{issue_key}/comment")
         if resp.status_code != 200:
             raise JiraCommentError(f"Jira comment fetch for {issue_key} returned {resp.status_code}")
         parts: list[str] = []

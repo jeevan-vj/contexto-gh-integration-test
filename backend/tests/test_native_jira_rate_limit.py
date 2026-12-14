@@ -2,7 +2,8 @@
 
 import httpx
 
-from app.connectors.native.jira import MAX_RATE_LIMIT_RETRIES, JiraConnector
+from app.connectors.native.atlassian import MAX_RATE_LIMIT_RETRIES
+from app.connectors.native.jira import JiraConnector
 from app.connectors.rate_limit import InMemoryBudgetBackend, SourceApiLimiter
 from tests.connector_framework_helpers import JIRA_BASE, make_instance
 
@@ -39,7 +40,7 @@ async def _list_all(connector: JiraConnector) -> list[str]:
 async def test_each_call_acquires_the_site_budget(db_session):
     inst = make_instance(db_session, config={"base_url": JIRA_BASE, "projects": ["ALPHA"]})
     limiter = RecordingLimiter()
-    transport = _listing([httpx.Response(200, json={"issues": [{"key": "ALPHA-1"}], "total": 1})])
+    transport = _listing([httpx.Response(200, json={"issues": [{"key": "ALPHA-1"}], "isLast": True})])
     connector = JiraConnector(inst, transport=transport, limiter=limiter)
 
     assert await _list_all(connector) == ["ALPHA/ALPHA-1"]
@@ -52,7 +53,7 @@ async def test_429_reports_retry_after_and_retries(db_session):
     transport = _listing(
         [
             httpx.Response(429, headers={"Retry-After": "3"}),
-            httpx.Response(200, json={"issues": [{"key": "ALPHA-1"}], "total": 1}),
+            httpx.Response(200, json={"issues": [{"key": "ALPHA-1"}], "isLast": True}),
         ]
     )
     connector = JiraConnector(inst, transport=transport, limiter=limiter)

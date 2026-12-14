@@ -135,6 +135,7 @@ class Settings(BaseSettings):
     # Graph: per app per Entra tenant. Jira: per site base URL.
     connector_graph_requests_per_second: int = 8
     connector_jira_requests_per_second: int = 10
+    connector_confluence_requests_per_second: int = 10
 
     # Feature flags
     app_env: Literal["local", "staging", "production"] = "local"

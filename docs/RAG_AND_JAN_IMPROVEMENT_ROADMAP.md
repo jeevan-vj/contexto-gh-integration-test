@@ -582,13 +582,14 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | CF-3 | Scheduler `should_sync`, fences, stop signal, cancel endpoint, connector queues | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-scheduler-and-stop-signal-cf-3-2026-12-15) |
 | CF-4 | Pruning task from slim listings with safety guards | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-prune-task-cf-4-2026-12-15) |
 | CF-5 | Shared `SourceApiLimiter` per credential; delegated Graph token refresh under lock | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-api-budget-and-graph-tokens-cf-5-2026-12-15) |
-| CF-6 | Native Confluence; remaining syncers on the adapter | P2 | `backlog` | See spec CF-6 |
+| CF-6 | Native Confluence; remaining syncers on the adapter | P2 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-native-confluence-and-jira-enhanced-search-cf-6-2026-12-15) |
 
 ### Changelog
 
 | Date | Note |
 |------|------|
 | 2026-12-15 | CF-* opened after reviewing Onyx `backend/onyx/connectors` and `backend/onyx/background`. ADR-0005 and spec added. |
+| 2026-12-15 | CF-6 done: `native/confluence.py` (CQL pages with `_links.next` checkpoints, slim page-ID listing, moved and trashed pages pruned), `native/atlassian.py` shared with Jira, Jira on `/rest/api/3/search/jql`, legacy Confluence syncer reduced to a webhook stub. Backend 1287 passed, 12 skipped. |
 | 2026-12-15 | CF-5 done: `connectors/rate_limit.py` (Redis and in-memory per-credential budget, shared Retry-After pause), `graph/session.py` (`GraphTokenProvider`, `graph_client_for_instance`), native Jira on the limiter, OAuth callback stores `expires_at`. Fixed delegated Graph tokens never refreshing. Backend 1270 passed, 12 skipped. |
 | 2026-12-15 | CF-4 done: Beat `check_for_pruning` (300s) and `prune_connector_instance` on `connector_prune`; `run_prune` holds the instance lock as a `prune` sync log and records skips; index workers no longer prune. Backend 1237 passed, 12 skipped. |
 | 2026-12-15 | CF-3 done: `framework/scheduler.py` (`should_sync`, jitter, failure backoff, fenced dispatch), `framework/coordination.py` (Redis and in-memory lock and fences), Beat `check_for_connector_runs`, stop signal and `POST .../sync/cancel`, five connector queues, frontend stop button and `canceled` status, Alembic 0008. Backend 1213 passed, 12 skipped; frontend 99 passed. |

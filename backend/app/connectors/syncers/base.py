@@ -4,19 +4,15 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
-from app.config import get_settings
 from app.connectors.crypto import decrypt_auth_data
 from app.connectors.delta import (
-    ScopedSyncState,
     build_cursor_payload,
-    build_scoped_sync_payload,
     compute_hash,
     get_cursor,
     get_item_hash,
-    get_scoped_sync_state,
     list_unseen,
     purge_item,
     record_item,
@@ -27,14 +23,11 @@ from app.connectors.framework.models import ConnectorDocument
 from app.ingestion.text import ingest_text_content
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
-from app.timeutil import utc_now_naive
 from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
 
 ProgressCallback = Callable[[str, int], None]
-# (scope, updated_since, seen_at) -> (items indexed, newest provider timestamp seen)
-ScopeSyncFn = Callable[[str, datetime | None, datetime], Awaitable[tuple[int, datetime | None]]]
 DocumentSink = Callable[[ConnectorDocument], Awaitable[None]]
 CursorSink = Callable[[str], None]
 
@@ -298,80 +291,3 @@ class BaseSyncer(ABC):
             removed += 1
         return removed
 
-    def _full_snapshot_due(self, state: ScopedSyncState, now: datetime) -> bool:
-        if state.last_full_snapshot_at is None:
-            return True
-        interval_hours = self.config.get(
-            "full_reconcile_interval_hours",
-            get_settings().connector_full_reconcile_interval_hours,
-        )
-        try:
-            interval = timedelta(hours=float(interval_hours))
-        except (TypeError, ValueError):
-            interval = timedelta(hours=get_settings().connector_full_reconcile_interval_hours)
-        return now - state.last_full_snapshot_at >= interval
-
-    async def _run_scoped_delta_sync(
-        self,
-        *,
-        scopes: list[str],
-        source_type: str,
-        scope_label: str,
-        sync_scope: ScopeSyncFn,
-    ) -> SyncResult:
-        """Sync each scope from its own cursor and reconcile only complete listings.
-
-        Item source names must start with ``f"{scope}/"``. A scope fetched without a
-        cursor that finishes cleanly is a complete listing, so its unseen items are
-        deleted. A failed scope keeps its items and its cursor. Scopes removed from
-        config are cleaned up only by a complete snapshot with no errors.
-        """
-        run_started_at = utc_now_naive()
-        state = get_scoped_sync_state(self.instance)
-        full_snapshot = self._full_snapshot_due(state, run_started_at)
-        scope_cursors = dict(state.scope_cursors)
-        result = SyncResult()
-        removed = 0
-
-        for idx, scope in enumerate(scopes, 1):
-            since = None if full_snapshot else scope_cursors.get(scope)
-            self._report_progress(f"Syncing {scope_label} {scope} ({idx}/{len(scopes)})...", result.items_synced)
-            try:
-                count, newest = await sync_scope(scope, since, run_started_at)
-            except Exception as exc:
-                logger.exception(
-                    "connector_scope_sync_error",
-                    connector_id=self.instance.connector_id,
-                    connector_instance_id=self.instance.id,
-                    scope=scope,
-                )
-                result.errors.append(f"{scope}: {exc}")
-                self._report_progress(f"Error on {scope}: {str(exc)[:80]}", result.items_synced)
-                continue
-
-            result.items_synced += count
-            scope_cursors[scope] = newest or since or run_started_at
-            if since is None:
-                removed += await self._reconcile_deletes(
-                    run_started_at=run_started_at,
-                    source_type=source_type,
-                    source_name_prefix=f"{scope}/",
-                )
-
-        last_full_snapshot_at = state.last_full_snapshot_at
-        if full_snapshot and not result.errors:
-            removed += await self._reconcile_deletes(
-                run_started_at=run_started_at,
-                source_type=source_type,
-                exclude_prefixes=[f"{scope}/" for scope in scopes],
-            )
-            scope_cursors = {scope: cursor for scope, cursor in scope_cursors.items() if scope in scopes}
-            last_full_snapshot_at = run_started_at
-
-        if removed:
-            self._report_progress(f"Removed {removed} deleted items", result.items_synced)
-        await self._write_cursor_payload(
-            build_scoped_sync_payload(scope_cursors=scope_cursors, last_full_snapshot_at=last_full_snapshot_at)
-        )
-        self._report_progress("Sync complete", result.items_synced)
-        return result

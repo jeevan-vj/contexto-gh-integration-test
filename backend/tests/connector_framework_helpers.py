@@ -92,7 +92,7 @@ def _jira_time(value: datetime) -> str:
 
 
 class FakeJira:
-    """In-memory Jira REST API that honours JQL project/updated filters and startAt paging."""
+    """In-memory Jira REST API that honours JQL project/updated filters and nextPageToken paging."""
 
     def __init__(self, projects: dict[str, dict[str, datetime]]) -> None:
         self.projects = projects
@@ -110,8 +110,10 @@ class FakeJira:
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path.endswith("/rest/api/3/search"):
+        if path.endswith("/rest/api/3/search/jql"):
             return self._search(json.loads(request.content))
+        if path.endswith("/rest/api/3/search"):
+            return httpx.Response(410, json={"errorMessages": ["Use /rest/api/3/search/jql"]})
         match = re.search(r"/rest/api/3/issue/([^/]+)/comment$", path)
         if match:
             key = match.group(1)
@@ -140,7 +142,8 @@ class FakeJira:
         until_match = re.search(r'updated <= "([^"]+)"', jql)
         since = datetime.strptime(since_match.group(1), "%Y/%m/%d %H:%M") if since_match else None
         until = datetime.strptime(until_match.group(1), "%Y/%m/%d %H:%M") if until_match else None
-        start_at = int(body.get("startAt", 0))
+        token = body.get("nextPageToken")
+        start_at = int(token.removeprefix("tok-")) if token else 0
         self.searches.append(
             {
                 "project": project,
@@ -180,4 +183,96 @@ class FakeJira:
             }
             for updated, key in page
         ]
-        return httpx.Response(200, json={"issues": issues, "total": len(items)})
+        payload: dict[str, Any] = {"issues": issues, "isLast": start_at + max_results >= len(items)}
+        if not payload["isLast"]:
+            payload["nextPageToken"] = f"tok-{start_at + max_results}"
+        return httpx.Response(200, json=payload)
+
+
+CONFLUENCE_BASE = "https://example.atlassian.net/wiki"
+
+
+def _cql_value(cql: str, pattern: str) -> str | None:
+    match = re.search(pattern, cql)
+    return match.group(1) if match else None
+
+
+class FakeConfluence:
+    """In-memory Confluence CQL content search with cursor links and per-page lookups."""
+
+    def __init__(self, spaces: dict[str, dict[str, datetime]]) -> None:
+        self.spaces = spaces
+        self.searches: list[dict[str, Any]] = []
+        self.search_status: dict[str, int] = {}
+        self.fail_search_once_at: tuple[str, int] | None = None
+        self.hidden_from_listing: set[str] = set()
+        self.page_lookups: list[str] = []
+        self.lookup_status: dict[str, int] = {}
+        # page_id -> space key it moved to (lookup reports the new space).
+        self.moved: dict[str, str] = {}
+        self.next_link_override: str | None = None
+        self.hosts: list[str] = []
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.hosts.append(request.url.host)
+        path = request.url.path
+        if path.endswith("/rest/api/content/search"):
+            return self._search(request)
+        match = re.search(r"/rest/api/content/([^/]+)$", path)
+        if match:
+            page_id = match.group(1)
+            self.page_lookups.append(page_id)
+            status = self.lookup_status.get(page_id)
+            if status:
+                return httpx.Response(status, json={})
+            if page_id in self.moved:
+                return httpx.Response(200, json={"id": page_id, "status": "current", "space": {"key": self.moved[page_id]}})
+            for space, pages in self.spaces.items():
+                if page_id in pages:
+                    return httpx.Response(200, json={"id": page_id, "status": "current", "space": {"key": space}})
+            return httpx.Response(404, json={"message": "No content found"})
+        return httpx.Response(404, json={})
+
+    def _search(self, request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        cql = params["cql"]
+        space = _cql_value(cql, r'space = "([^"]+)"')
+        since_text = _cql_value(cql, r'lastmodified >= "([^"]+)"')
+        until_text = _cql_value(cql, r'lastmodified <= "([^"]+)"')
+        since = datetime.strptime(since_text, "%Y-%m-%d %H:%M") if since_text else None
+        until = datetime.strptime(until_text, "%Y-%m-%d %H:%M") if until_text else None
+        offset = int(params.get("cursor", "c-0").removeprefix("c-"))
+        limit = int(params.get("limit", 25))
+        expand = params.get("expand")
+        self.searches.append({"space": space, "since": since_text, "offset": offset, "expand": expand})
+        if self.fail_search_once_at == (space, offset):
+            self.fail_search_once_at = None
+            return httpx.Response(503, json={"message": "unavailable"})
+        status = self.search_status.get(space)
+        if status:
+            return httpx.Response(status, json={"message": f"space {space} failed"})
+
+        slim = expand is None
+        items = sorted(
+            (updated, page_id)
+            for page_id, updated in self.spaces.get(space, {}).items()
+            if (since is None or updated >= since)
+            and (until is None or updated <= until)
+            and not (slim and page_id in self.hidden_from_listing)
+        )
+        page = items[offset : offset + limit]
+        results = []
+        for updated, page_id in page:
+            result: dict[str, Any] = {"id": page_id, "type": "page", "title": f"Page {page_id}"}
+            if not slim:
+                result["body"] = {"storage": {"value": f"<p>Revision <b>{updated.isoformat()}</b></p>"}}
+                result["version"] = {"when": updated.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+            results.append(result)
+        links: dict[str, Any] = {"base": CONFLUENCE_BASE}
+        if offset + limit < len(items):
+            query = httpx.QueryParams({**dict(params), "cursor": f"c-{offset + limit}"})
+            links["next"] = self.next_link_override or f"/rest/api/content/search?{query}"
+        return httpx.Response(200, json={"results": results, "size": len(results), "_links": links})

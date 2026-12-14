@@ -24,6 +24,7 @@ os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["EMBEDDING_CACHE_ENABLED"] = "false"
 os.environ["CONNECTOR_GRAPH_REQUESTS_PER_SECOND"] = "0"
 os.environ["CONNECTOR_JIRA_REQUESTS_PER_SECOND"] = "0"
+os.environ["CONNECTOR_CONFLUENCE_REQUESTS_PER_SECOND"] = "0"
 
 from app.api.deps import get_db
 from app.connectors.rate_limit import InMemoryBudgetBackend, SourceApiLimiter
@@ -36,7 +37,7 @@ def in_memory_api_limiter() -> Generator[SourceApiLimiter, None, None]:
     """Connector code never reaches a real Redis budget from tests."""
     limiter = SourceApiLimiter(InMemoryBudgetBackend())
     with (
-        patch("app.connectors.native.jira.get_api_limiter", return_value=limiter),
+        patch("app.connectors.native.atlassian.get_api_limiter", return_value=limiter),
         patch("app.connectors.graph.session.get_api_limiter", return_value=limiter),
     ):
         yield limiter

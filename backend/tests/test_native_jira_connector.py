@@ -139,7 +139,7 @@ class TestJiraCheckpoints:
         first = await _sync(db_session, inst, fake, NOW, page_size=2)
 
         assert first.status == "failed"
-        assert json.loads(first.checkpoint_json)["start_at"] == 2
+        assert json.loads(first.checkpoint_json)["page_token"] == "tok-2"
         fake.searches.clear()
 
         second = await _sync(db_session, inst, fake, NOW + timedelta(hours=1), page_size=2)
@@ -322,6 +322,15 @@ class TestJiraPruning:
         await _sync(db_session, inst, fake, NOW + timedelta(hours=1))
 
         assert _slim_searches(fake) == []
+
+    async def test_search_uses_enhanced_jql_endpoint(self, db_session, env):
+        inst = make_instance(db_session, config=_config(["ALPHA"]))
+        fake = FakeJira({"ALPHA": {f"ALPHA-{i}": T0 for i in range(1, 4)}})
+
+        log = await _sync(db_session, inst, fake, NOW, page_size=2)
+
+        assert log.status == "completed"
+        assert [s["start_at"] for s in _content_searches(fake)] == [0, 2]
 
     async def test_slim_listing_requests_keys_only(self, db_session, env):
         inst = make_instance(db_session, config=_config(["ALPHA"]))

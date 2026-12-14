@@ -148,38 +148,6 @@ class TestSlackSyncer:
                 mock_ingest.assert_called()
 
 
-class TestConfluenceSyncer:
-    @pytest.mark.asyncio
-    async def test_sync_empty_spaces_returns_early(self):
-        inst = MagicMock(spec=ConnectorInstance)
-        inst.tenant_id = 1
-        inst.project_id = 0
-        inst.config = {"spaces": []}
-        inst.auth_data_encrypted = "x"
-
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.confluence import ConfluenceSyncer
-
-            syncer = ConfluenceSyncer(inst)
-            result = await syncer.sync()
-            assert result.items_synced == 0
-
-    @pytest.mark.asyncio
-    async def test_sync_requires_base_url(self):
-        inst = MagicMock(spec=ConnectorInstance)
-        inst.tenant_id = 1
-        inst.project_id = 0
-        inst.config = {"spaces": ["SPACE"]}
-        inst.auth_data_encrypted = "x"
-
-        with patch("app.connectors.syncers.base.decrypt_auth_data", return_value={"access_token": "x"}):
-            from app.connectors.syncers.confluence import ConfluenceSyncer
-
-            syncer = ConfluenceSyncer(inst)
-            with pytest.raises(ValueError, match="base_url"):
-                await syncer.sync()
-
-
 class TestJiraJql:
     def test_build_jql_with_cursor_and_window_end(self):
         from app.connectors.native.jira import build_jql

@@ -13,10 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.connectors.crypto import encrypt_auth_data
-from app.connectors.delta import get_scoped_sync_state, record_item
+from app.connectors.delta import record_item
 from app.connectors.syncers.azure_devops import AzureDevOpsSyncer
 from app.connectors.syncers.base import BaseSyncer, SyncResult
-from app.connectors.syncers.confluence import ConfluenceSyncer
 from app.connectors.syncers.onenote import OneNoteSyncer
 from app.models.db import ConnectorInstance, ConnectorSyncItem
 
@@ -24,50 +23,18 @@ T0 = datetime(2026, 11, 1, 9, 0, 0)
 T1 = datetime(2026, 11, 2, 9, 0, 0)
 
 
-class FakeScopedProvider:
-    """Serves items per scope and honours an updated-since filter like JQL or CQL."""
+class PlainSyncer(BaseSyncer):
+    """Concrete syncer for exercising BaseSyncer ledger helpers directly."""
 
-    def __init__(self, items: dict[str, dict[str, datetime]]) -> None:
-        self.items = items
-        self.failing: set[str] = set()
-        self.calls: list[tuple[str, datetime | None]] = []
+    async def sync(self) -> SyncResult:
+        return SyncResult()
 
-    def bind(self, syncer: BaseSyncer, *, source_type: str, scope_kwarg: str):
-        async def fake_sync_scope(**kwargs: Any) -> tuple[int, datetime | None]:
-            scope = kwargs[scope_kwarg]
-            since = kwargs["updated_since"]
-            self.calls.append((scope, since))
-            if scope in self.failing:
-                raise RuntimeError(f"{scope} unavailable")
-            count = 0
-            latest = since
-            for item_id, updated_at in sorted(self.items.get(scope, {}).items()):
-                if since is not None and updated_at < since:
-                    continue
-                count += await syncer._ingest_if_changed(
-                    source_name=f"{scope}/{item_id}",
-                    source_type=source_type,
-                    text=f"{item_id} {updated_at.isoformat()}",
-                    external_updated_at=updated_at,
-                    seen_at=kwargs["seen_at"],
-                )
-                if latest is None or updated_at > latest:
-                    latest = updated_at
-            return count, latest
-
-        return fake_sync_scope
+    async def sync_incremental(self, event_type: str, payload: dict[str, Any]) -> SyncResult:
+        return SyncResult()
 
 
-# Jira runs on the connector framework; tests/test_native_jira_connector.py covers EKR-004 there.
-CONNECTORS = {
-    "confluence": {
-        "syncer": ConfluenceSyncer,
-        "source_type": "confluence_page",
-        "scope_kwarg": "space_key",
-        "method": "_sync_space",
-        "config_key": "spaces",
-    },
-}
+# Jira and Confluence run on the connector framework; tests/test_native_jira_connector.py and
+# tests/test_native_confluence_connector.py cover EKR-004 there.
 
 
 @pytest.fixture
@@ -99,26 +66,6 @@ def _make_instance(db_session: Session, connector_id: str, config: dict[str, Any
     return inst
 
 
-def _set_scopes(db_session: Session, inst: ConnectorInstance, kind: str, scopes: list[str], **extra: Any) -> None:
-    config = dict(inst.config)
-    config[CONNECTORS[kind]["config_key"]] = scopes
-    config.update(extra)
-    inst.config = config
-    db_session.commit()
-
-
-async def _run(db_session: Session, inst: ConnectorInstance, kind: str, provider: FakeScopedProvider) -> SyncResult:
-    db_session.refresh(inst)
-    spec = CONNECTORS[kind]
-    syncer = spec["syncer"](inst)
-    setattr(
-        syncer,
-        spec["method"],
-        provider.bind(syncer, source_type=spec["source_type"], scope_kwarg=spec["scope_kwarg"]),
-    )
-    return await syncer.sync()
-
-
 def _ledger_names(db_session: Session, inst: ConnectorInstance) -> set[str]:
     db_session.expire_all()
     rows = db_session.scalars(
@@ -129,110 +76,6 @@ def _ledger_names(db_session: Session, inst: ConnectorInstance) -> set[str]:
 
 def _deleted_names(delete_chunks: MagicMock) -> set[str]:
     return {call.kwargs["source_name"] for call in delete_chunks.call_args_list}
-
-
-@pytest.mark.parametrize("kind", list(CONNECTORS))
-class TestScopedDeltaSync:
-    async def test_delta_run_keeps_unchanged_items(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA"]})
-        older = T0 - timedelta(days=1)
-        provider = FakeScopedProvider({"ALPHA": {"1": older, "2": T0, "3": older}})
-        await _run(db_session, inst, kind, provider)
-
-        provider.items["ALPHA"]["2"] = T1
-        await _run(db_session, inst, kind, provider)
-
-        assert provider.calls[-1] == ("ALPHA", T0)
-        assert _deleted_names(ledger) == set()
-        assert _ledger_names(db_session, inst) == {"ALPHA/1", "ALPHA/2", "ALPHA/3"}
-
-    async def test_complete_snapshot_removes_upstream_deleted_item(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T0, "2": T0, "3": T0}})
-        await _run(db_session, inst, kind, provider)
-
-        del provider.items["ALPHA"]["3"]
-        _set_scopes(db_session, inst, kind, ["ALPHA"], full_reconcile_interval_hours=0)
-        await _run(db_session, inst, kind, provider)
-
-        assert provider.calls[-1] == ("ALPHA", None)
-        assert _deleted_names(ledger) == {"ALPHA/3"}
-        assert _ledger_names(db_session, inst) == {"ALPHA/1", "ALPHA/2"}
-
-    async def test_failed_scope_keeps_items_and_cursor(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA", "BETA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T0}, "BETA": {"1": T0, "2": T0}})
-        await _run(db_session, inst, kind, provider)
-
-        provider.items["ALPHA"]["1"] = T1
-        provider.failing.add("BETA")
-        _set_scopes(db_session, inst, kind, ["ALPHA", "BETA"], full_reconcile_interval_hours=0)
-        result = await _run(db_session, inst, kind, provider)
-
-        assert len(result.errors) == 1
-        assert result.errors[0].startswith("BETA:")
-        assert _deleted_names(ledger) == set()
-        assert _ledger_names(db_session, inst) == {"ALPHA/1", "BETA/1", "BETA/2"}
-        db_session.refresh(inst)
-        state = get_scoped_sync_state(inst)
-        assert state.scope_cursors["ALPHA"] == T1
-        assert state.scope_cursors["BETA"] == T0
-
-    async def test_failed_scope_is_retried_from_its_own_cursor(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA", "BETA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T0}, "BETA": {"1": T0}})
-        await _run(db_session, inst, kind, provider)
-
-        provider.items["ALPHA"]["1"] = T1
-        provider.failing.add("BETA")
-        await _run(db_session, inst, kind, provider)
-
-        provider.failing.clear()
-        await _run(db_session, inst, kind, provider)
-
-        assert ("BETA", T0) == provider.calls[-1]
-
-    async def test_new_scope_gets_a_full_listing(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T1}, "BETA": {"1": T0}})
-        await _run(db_session, inst, kind, provider)
-
-        _set_scopes(db_session, inst, kind, ["ALPHA", "BETA"])
-        await _run(db_session, inst, kind, provider)
-
-        assert ("BETA", None) in provider.calls
-        assert "BETA/1" in _ledger_names(db_session, inst)
-
-    async def test_removed_scope_is_cleaned_only_by_complete_snapshot(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA", "BETA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T0}, "BETA": {"1": T0}})
-        await _run(db_session, inst, kind, provider)
-
-        _set_scopes(db_session, inst, kind, ["ALPHA"])
-        await _run(db_session, inst, kind, provider)
-        assert _deleted_names(ledger) == set()
-
-        _set_scopes(db_session, inst, kind, ["ALPHA"], full_reconcile_interval_hours=0)
-        await _run(db_session, inst, kind, provider)
-        assert _deleted_names(ledger) == {"BETA/1"}
-        db_session.refresh(inst)
-        assert set(get_scoped_sync_state(inst).scope_cursors) == {"ALPHA"}
-
-    async def test_full_snapshot_runs_when_interval_has_elapsed(self, kind, db_session, ledger):
-        inst = _make_instance(db_session, kind, {CONNECTORS[kind]["config_key"]: ["ALPHA"]})
-        provider = FakeScopedProvider({"ALPHA": {"1": T0}})
-        await _run(db_session, inst, kind, provider)
-        await _run(db_session, inst, kind, provider)
-        assert provider.calls[-1] == ("ALPHA", T0)
-
-        db_session.refresh(inst)
-        state = json.loads(inst.sync_cursor)
-        state["last_full_snapshot_at"] = (datetime.utcnow() - timedelta(hours=25)).isoformat()
-        inst.sync_cursor = json.dumps(state)
-        db_session.commit()
-        await _run(db_session, inst, kind, provider)
-
-        assert provider.calls[-1] == ("ALPHA", None)
 
 
 class TestEmptyTextKeepsLedgerRow:
@@ -247,7 +90,7 @@ class TestEmptyTextKeepsLedgerRow:
             seen_at=first_seen,
         )
         run_started_at = datetime.utcnow()
-        syncer = ConfluenceSyncer(inst)
+        syncer = PlainSyncer(inst)
 
         await syncer._ingest_if_changed(
             source_name="ALPHA/1",
@@ -277,7 +120,7 @@ class TestReconcilePrefix:
                 content_hash="h",
                 seen_at=old,
             )
-        syncer = ConfluenceSyncer(inst)
+        syncer = PlainSyncer(inst)
 
         await syncer._reconcile_deletes(
             run_started_at=datetime.utcnow(),
