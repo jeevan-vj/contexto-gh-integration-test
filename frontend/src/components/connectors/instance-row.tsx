@@ -19,7 +19,16 @@ import {
   deleteConnectorInstance,
   fetchSyncStatus,
 } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-error";
 import { ConnectorIcon } from "./connector-icons";
+
+export const DISCONNECT_CONFIRM_MESSAGE =
+  "Disconnect this connector? Its synced content will be removed from the knowledge base and will no longer be cited.";
+
+export function disconnectErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.detail) return error.detail;
+  return "Could not disconnect this connector. Try again.";
+}
 
 interface InstanceRowProps {
   instance: ConnectorInstance;
@@ -67,6 +76,7 @@ function formatElapsed(seconds: number): string {
 export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: InstanceRowProps) {
   const [syncing, setSyncing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -166,11 +176,14 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
   }
 
   async function handleDelete() {
-    if (!confirm("Disconnect this connector? Synced data will remain in the knowledge base.")) return;
+    if (!confirm(DISCONNECT_CONFIRM_MESSAGE)) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       await deleteConnectorInstance(instance.id);
       onRefresh();
+    } catch (error) {
+      setDeleteError(disconnectErrorMessage(error));
     } finally {
       setDeleting(false);
     }
@@ -204,6 +217,7 @@ export function InstanceRow({ instance, onSyncLogs, onConfigure, onRefresh }: In
             {instance.error_message && !isSyncing && (
               <p className="mt-1 text-xs text-red-400 truncate">{instance.error_message}</p>
             )}
+            {deleteError && <p className="mt-1 text-xs text-red-400">{deleteError}</p>}
           </div>
         </div>
 

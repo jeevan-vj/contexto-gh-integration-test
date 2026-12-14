@@ -488,6 +488,18 @@ The first run found that all 4 points stayed in Qdrant after the delete and stay
 
 Known limits: points written before August 2026 carry no `connector_instance_id` and are not matched. Two instances in one project that sync the same repo share its code chunks; deleting the one that synced last removes them until the other syncs again. An index task already running when the delete lands can write points after the purge. The Neo4j and KG projections are not purged; rebuild them.
 
+### Browser check on :3100 (2026-12-15)
+
+Same repo, driven through the UI with Chrome DevTools, signed in as the Apex scenario user. The instance was seeded paused with the script helpers, because OAuth connectors cannot be created without a GitHub OAuth app.
+
+- Pass: the Connected tab lists the instance (paused, 1 repo, Never synced, Sync disabled). Settings opens the GitHub wizard with the configured repo preselected, listing repos through the stored token. Sync shows live progress, a Stop button, and disables Disconnect while running. Sync History shows `Full completed, 3 items indexed, 0 failures`. Chat answers from the README and shows 2 sources linking to the README on GitHub. Disconnect leaves 0 points for the workspace and removes the instance and its logs; the health banner then reports no indexed chunks.
+- Fixed: the disconnect confirm said "Synced data will remain in the knowledge base", which the purge made false, and a failed delete (the new 503) threw without feedback. `frontend/src/components/connectors/instance-row.tsx` now exports `DISCONNECT_CONFIRM_MESSAGE` and `disconnectErrorMessage`, and shows the API detail under the row. Tests: `instance-row.test.ts`.
+- Open: API datetimes are naive UTC without `Z`, so the browser parses them as local time. With UTC+13 a sync that just finished shows "Last sync: 13h ago" and Sync History shows the previous day. Any naive timestamp rendered with `new Date()` is affected.
+- Open: no UI control resumes a paused instance (`ConnectorConfigUpdate` has no status field).
+- Open: the "No ingestion jobs found" banner stays after a connector sync indexed the scope; it counts upload jobs only.
+- Open: the README appears twice as evidence (cloned `source_code` chunk and `readme` document) with the same GitHub link.
+- Open: the answer's bullet list renders inline in one paragraph.
+
 ### Payload contract the check pins
 
 - Code chunks from the clone carry top-level `repo` and `repo_provider="github.com"` (`GITHUB_PROVIDER` in `app/indexing/source_identity.py`), plus `metadata.connector_instance_id`. `delete_chunks_by_repo` and source identity filter on the top-level fields.

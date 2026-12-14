@@ -33,10 +33,12 @@ from app.connectors.crypto import encrypt_auth_data
 from app.indexing.source_identity import GITHUB_PROVIDER
 from app.ingestion.source_code import SUPPORTED_EXTENSIONS
 from app.models.db import (
+    ChatSession,
     ConnectorDocBatch,
     ConnectorInstance,
     ConnectorSyncError,
     ConnectorSyncItem,
+    IncidentResolution,
     Project,
     SessionLocal,
     SyncLog,
@@ -431,6 +433,8 @@ def cleanup(tenant_id: int, project_id: int) -> None:
     qdrant_post("/points/delete?wait=true", {"filter": workspace_filter(tenant_id, project_id)})
     with SessionLocal() as db:
         db.execute(delete(ConnectorInstance).where(ConnectorInstance.tenant_id == tenant_id))
+        db.execute(delete(IncidentResolution).where(IncidentResolution.tenant_id == tenant_id))
+        db.execute(delete(ChatSession).where(ChatSession.tenant_id == tenant_id))
         db.execute(delete(Project).where(Project.id == project_id))
         db.execute(delete(user_tenants).where(user_tenants.c.tenant_id == tenant_id))
         db.execute(delete(Tenant).where(Tenant.id == tenant_id))
