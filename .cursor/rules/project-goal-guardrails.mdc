@@ -7,13 +7,16 @@ alwaysApply: true
 
 Use this goal statement for product and implementation decisions:
 
-Contexto is a multi-tenant support memory and incident reasoning layer. It connects to existing systems of record, remembers resolved customer/project issues, retrieves similar historical context, and produces cited triage, root-cause, fix-plan, and incident-command guidance.
+> Contexto is the institutional memory layer for engineering and support teams. It remembers how problems were resolved, understands what changed, and delivers evidence-backed guidance when they happen again.
+
+Confluence stores what people wrote. Jira records what people did. GitHub records what changed. Contexto should connect those records to explain what happened and what to do next.
 
 ## End Goal (Do Not Drift)
 
 When a production issue hits a customer/project, an engineer asks Contexto and immediately gets:
 
 - similar past incidents and what resolved them,
+- what changed since the previous fix and whether the evidence supports using it again,
 - relevant ticket/doc/code/chat evidence,
 - grounded triage / RCA / fix-plan / incident-command guidance,
 - citations to original sources,

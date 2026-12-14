@@ -12,17 +12,17 @@ Knowledge is spread across tickets, docs, chats, and source code. When incidents
 - **High context-switch cost**: moving between customers/projects repeatedly is error-prone.
 - **Weak auditability**: teams cannot easily prove why a recommendation was made.
 
-## Product Goal (North Star)
+## Product goal (North Star)
 
-Contexto is a **multi-tenant support memory and incident reasoning layer**.
+> Contexto is the institutional memory layer for engineering and support teams. It remembers how problems were resolved, understands what changed, and delivers evidence-backed guidance when they happen again.
 
-It connects to tools teams already use, remembers resolved customer/project issues, retrieves similar historical context, and produces cited triage, root-cause, fix-plan, and incident-command guidance.
+Confluence stores what people wrote. Jira records what people did. GitHub records what changed. Contexto should connect those records to explain what happened and what to do next.
 
-Contexto must **integrate with systems of record**, not replace them.
+Contexto must integrate with these systems of record, not replace them. Keep evidence within the authorised tenant and project scope.
 
 ### End-state outcome (do not drift)
 
-When a production issue hits a customer/project, an engineer asks Contexto and immediately gets similar past incidents and resolutions, relevant evidence, grounded action guidance, and citations — without rebuilding context from scratch.
+When an incident recurs months later, an engineer should be able to identify the previous fix and judge whether it still applies. Contexto should cite what changed since the original incident, distinguish approved work from completed work and flag missing evidence before recommending action.
 
 ### Value loop
 
@@ -89,3 +89,7 @@ Instead of manually searching old tickets and docs, the team asks Contexto. Cont
 ## Living decision (2026-08-13)
 
 Anti-drift narrative (end-state outcome, value loop, product spine, constrained agent graph, anti-drift checks) was made explicit in this file, `AGENTS.md`, and `.cursor/rules/project-goal-guardrails.mdc` so agents and architects do not reinterpret Contexto as a chatbot/workflow suite. Boundary ADRs remain ADR-0001 / ADR-0002.
+
+## Living decision (2026-12-14)
+
+The [Apex evaluation](eval/ENTERPRISE_MSP_DEMO.md#local-results-2026-12-14) showed why finding a document falls short: the answer cited the restore note but missed the restore as the trigger. This goal, `AGENTS.md` and the project guardrails now define institutional memory by whether an engineer can explain a recurrence and assess the previous fix.

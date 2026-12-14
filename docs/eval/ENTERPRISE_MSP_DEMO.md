@@ -36,14 +36,16 @@ Decision (2026-12-14): `e2e_enterprise_msp.py` previously accepted unrelated fix
 
 The stricter gate passed 1 of 8 cases on the original graph with `llama3:latest` and `nomic-embed-text`. After the triage and evidence changes, 3 of 8 passed: code lookup, Internet Banking and Patient Portal. The retrieved chunks stayed in scope. The model still proposed a portal fix for a banking question.
 
-The [scoped comparison check](../AGENT_MODES.md#scoped-comparisons-2026-12-14) then passed the unrelated banking question in a separate run. The model had selected a real source ID for an unrelated failure. Requiring a shared phrase rejected that match. The full model suite has not run again since that change.
+After the [scoped comparison check](../AGENT_MODES.md#scoped-comparisons-2026-12-14), the graph declined the unrelated question in both a targeted test and the final full run. The final run passed **4 of 8**: Q1 prior resolution, Q5 Internet Banking, Q6 Patient Portal and Q7 abstention. All eight passed the scope checks. Q1 and Q4 changed outcomes between runs, so treat the scores as observations, not repeatability guarantees.
 
 Keep the quality gate open. Review these failures before relying on payment guidance:
 
-- Q1 identified HB-4412 and the fix but omitted CAB-8821.
-- Q2 missed the restore as the trigger and lacked the required supporting citations.
-- Q3 retrieved the change record but did not cite it or include rollback.
-- Q8 omitted the queue-depth gate and asserted duplicate settlements without support.
+- Q2 ranked the restore note first and cited it, but omitted the restore as the trigger and cited a later incident instead of the affected ticket.
+- Q3 retrieved the change record eighth but omitted its identifier, citation and rollback instructions.
+- Q4 returned insufficient evidence despite retrieving `alliance_bridge.py` second.
+- Q8 identified the missed canary but omitted the queue-depth limit of 25 for 30 minutes and the supporting prior incident or change citation.
+
+Trace which passages reach the prompt before changing retrieval. The current fallback in `synthesis.py` can attach the first sources when the model returns no valid citation IDs. A file match alone cannot verify the cause, the order of operations or the reopening conditions.
 
 ## Score incident recall offline (EKR-022)
 

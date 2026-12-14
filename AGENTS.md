@@ -1,10 +1,10 @@
 # Contexto - AI Agent Guidelines
 
-## Project Overview
+## Project goal
 
-Contexto is a multi-tenant support memory and incident reasoning layer. It helps support and engineering teams recover prior customer/project context, retrieve similar historical production issues, and generate cited triage/root-cause/fix-plan guidance from connected knowledge sources.
+> Contexto is the institutional memory layer for engineering and support teams. It remembers how problems were resolved, understands what changed, and delivers evidence-backed guidance when they happen again.
 
-Contexto integrates with existing tools and systems of record instead of replacing them.
+Confluence stores what people wrote. Jira records what people did. GitHub records what changed. Contexto should connect those records to explain what happened and what to do next.
 
 **Before proposing features or architecture changes:** read [End Goal (North Star) — Do Not Drift](#end-goal-north-star--do-not-drift) and enforce [`.cursor/rules/project-goal-guardrails.mdc`](.cursor/rules/project-goal-guardrails.mdc).
 
@@ -28,7 +28,7 @@ Support and engineering teams drown in scattered knowledge — PDFs, specs, KT s
 
 The highest-value problem to solve is repeated production issues across customers/projects where historical resolution context is hard to recover after months.
 
-**Contexto solves this** by providing an AI-powered, multi-tenant knowledge base that:
+Contexto uses a multi-tenant knowledge base to support incident recall. The backend:
 
 1. **Ingests heterogeneous sources** (documents, videos, emails, source code) into a vector database for semantic search
 2. **Answers natural language questions with cited sources** via a LangGraph RAG pipeline (Gatekeeper → Retrieve → Synthesis)
@@ -37,7 +37,7 @@ The highest-value problem to solve is repeated production issues across customer
 
 ## End Goal (North Star) — Do Not Drift
 
-**End goal:** when a production issue hits a customer/project, an engineer asks Contexto and immediately gets similar past incidents + resolutions, relevant evidence (tickets/docs/code/chat), grounded triage/RCA/fix-plan/incident-command guidance, and citations — without rebuilding context from scratch.
+**End goal:** When an incident recurs, help the engineer recover the previous resolution and assess whether it still applies. Cite the original records for the affected customer and project. Distinguish what the team approved from what it applied and verified. If the evidence leaves a gap, state what remains unknown.
 
 **Value loop (product spine):**
 1. **Ingest/sync** from systems of record (docs, tickets, code, chat artifacts)
@@ -94,6 +94,7 @@ The sample use case is an e-commerce support team ("ShopMax") querying 14+ KB ar
 > **Embedding ops**: [`docs/EMBEDDING_OPS.md`](docs/EMBEDDING_OPS.md) · **RAG tuning / profiles**: [`docs/RAG_TUNING.md`](docs/RAG_TUNING.md)
 > **Cerebras KB patterns** (hybrid/RRF/threads/recency — not product parity): [`docs/CEREBRAS_KB_ALIGNMENT.md`](docs/CEREBRAS_KB_ALIGNMENT.md) · article: [How we built our knowledge base](https://www.cerebras.ai/blog/how-we-built-our-knowledge-base)
 > **Same-incident conflicts** (current vs older evidence): [`docs/SOURCE_CONFLICTS.md`](docs/SOURCE_CONFLICTS.md)
+> **Chat streaming hardening** (lifecycle, stream redaction, cancel, durable turns, resume): [`docs/CHAT_STREAMING_HARDENING_BACKLOG.md`](docs/CHAT_STREAMING_HARDENING_BACKLOG.md)
 
 ## Architecture
 

@@ -1,6 +1,15 @@
 # Project Status
 
-Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlier sessions is still dirty)
+Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
+
+## Contexto harness (2026-12-14)
+
+Milestone: external access and grounded incident recall. CLI and MCP process checks passed. The local model passed 4 of 8 Apex cases (50%). Keep human review for fix plans.
+
+- [CLI](docs/CLI.md) automation uses the completed answer. [MCP](docs/AIR_GAPPED_DEPLOYMENT.md#connect-another-harness) keeps logs off the protocol stream. See [engineering notes](docs/engineering/issues.md).
+- The graph retrieves explicit historical lookups, keeps longer ticket excerpts, limits citations to prompt evidence and checks [scoped comparisons](docs/AGENT_MODES.md#scoped-comparisons-2026-12-14).
+- Verification: backend 914 passed, 12 skipped; CLI 31 passed. Python syntax and import checks passed. The separate [Apex run](docs/eval/ENTERPRISE_MSP_DEMO.md#local-results-2026-12-14) passed all scope checks but failed Q2, Q3, Q4 and Q8. No live connectors, approval round trip, daily instance or end-to-end HTTP model run.
+- Preserve the existing Apex manifest and untracked payment fixtures together. The HTTP runner rejects pending jobs but does not wait for completion (EKR-021). Source matching does not prove claim support (EKR-006/007).
 
 ### EKR-022 offline recall suite (2026-12-14, done)
 
@@ -27,13 +36,15 @@ Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlie
 
 Next harness prompt: “/factory-run Implement EKR-007 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-006 is done. Citation IDs are now persisted end to end; build on `cited_chunk_ids`. Stop for plan confirmation.”
 
+## Previous milestone (2026-11-16)
+
 Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 
 Completion percentage: EKR-001 and EKR-004 implemented and unit-tested; EKR-002, EKR-003, EKR-005 planned
 
 ---
 
-## Completed (this session)
+## Completed in Wave 0
 
 - **P0 plan** for EKR-001 to EKR-005, with decisions and extra scope written into `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`.
 - **EKR-001**: self-registration can no longer join an existing tenant (`409 Tenant name already exists`). Docs updated.
@@ -100,6 +111,6 @@ Completion percentage: EKR-001 and EKR-004 implemented and unit-tested; EKR-002,
 
 ---
 
-## Next recommended prompt
+## Next Wave 0 prompt
 
 Implement EKR-005 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. Claim it, write failing tests in `backend/tests/test_source_identity.py` first, and do not touch connector reconciliation (EKR-004) or scope validation (EKR-002).
