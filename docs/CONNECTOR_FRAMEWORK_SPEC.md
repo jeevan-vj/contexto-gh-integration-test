@@ -86,6 +86,7 @@ Alembic: `0006_connector_framework`, `0007_connector_doc_batches`. `init_db()` b
 - The index task rereads the instance, rejects batches whose `tenant_id` differs from the instance, and deletes the batch row after success.
 - Backpressure: fetch pauses while an attempt has more than `CONNECTOR_MAX_PENDING_BATCHES` unprocessed batches.
 - Index task retries transient errors; exhausting retries marks the attempt failed without advancing cursors.
+- Status: `done` (2026-12-15). Fetch also fails, resumably, after `CONNECTOR_BATCH_STALL_SECONDS` with no index progress (see `CONNECTOR_EXTENSION.md` CF-2 section).
 
 ### CF-3: scheduler, fences, stop signal, queues
 

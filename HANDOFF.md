@@ -2,11 +2,17 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-1 (2026-12-15, uncommitted)
+## Connector framework CF-2 (2026-12-15, uncommitted)
+
+- Fetch and index are separate stages. With Celery on, batches go to `connector_doc_batches` and `index_connector_batch` on the `connector_index` queue; the last index task finalizes the attempt. Inline indexing remains for `USE_CELERY=false`. Backpressure, tenant re-check per batch, retry exhaustion that drops the checkpoint, and a stall guard against worker-slot deadlock. Alembic `0007_connector_doc_batches`. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework index queue".
+- Verification: batch and task suites 20 passed (3 runs); backend suite 1172 passed, 12 skipped; ruff and import contracts pass; Alembic 0007 up, down, up on scratch SQLite. Not run: live Celery worker with Redis.
+- Next: CF-3 (scheduler `should_sync`, fences, stop signal and cancel endpoint, remaining queues).
+
+## Connector framework CF-1 (2026-12-15, commit `360dec7`)
 
 - Onyx-style runtime in `backend/app/connectors/framework/` (ADR-0005, `docs/CONNECTOR_FRAMEWORK_SPEC.md`). Full syncs from Celery and the API fallback now run `run_connector_sync()`: checkpointed attempts in `sync_logs`, staged cursors applied on completion, failures in `connector_sync_errors`. Jira is native (`app/connectors/native/jira.py`) with slim-listing pruning confirmed per issue. Other syncers run through `LegacySyncerConnector`. GitHub repos are checkpoint units, which fixes the per-repo lock conflict. Alembic `0006_connector_framework`.
 - Verification: framework and native Jira suites 73 passed; backend suite 1152 passed, 12 skipped; ruff and import contracts pass; Alembic 0006 upgrade and downgrade on scratch SQLite. Not run: live Jira, Celery worker, frontend.
-- Next: CF-2 (separate `connector_index` queue with staged batches), then CF-3 to CF-6 per the roadmap §19. Details and known risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework runtime".
+- Details and known risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework runtime".
 
 ## Static guardrails slice (2026-12-15, uncommitted)
 

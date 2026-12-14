@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # Jira/Confluence: hours between complete snapshots that reconcile upstream deletions.
     # Override per instance with config["full_reconcile_interval_hours"]; 0 = every run.
     connector_full_reconcile_interval_hours: int = 24
+    # Fetch pauses while an attempt has this many batches waiting for the connector_index queue.
+    connector_max_pending_batches: int = 8
+    connector_batch_poll_seconds: float = 2.0
+    # Fetch fails (resumable) after this long with no index progress, freeing its worker slot.
+    connector_batch_stall_seconds: float = 600.0
 
     # Feature flags
     app_env: Literal["local", "staging", "production"] = "local"

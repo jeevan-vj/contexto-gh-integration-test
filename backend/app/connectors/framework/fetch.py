@@ -1,23 +1,26 @@
 """Fetch loop and sync entrypoint for framework connectors (ADR-0005).
 
-``run_attempt`` drives one attempt: load slices from the saved checkpoint, index each batch,
-persist every checkpoint, then finalize and prune when due. ``run_connector_sync`` is the
-synchronous entrypoint used by Celery and the BackgroundTasks fallback.
+``run_attempt`` drives one attempt: load slices from the saved checkpoint, hand each batch to a
+dispatcher, persist every checkpoint, then finalize and prune when due. With the staged
+dispatcher the last index task finalizes instead, and ``run_attempt`` returns ``running``.
+``run_connector_sync`` is the synchronous entrypoint used by Celery and the BackgroundTasks fallback.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from contextlib import aclosing
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.connectors.framework import attempts
-from app.connectors.framework.index import index_documents
-from app.connectors.framework.interfaces import CheckpointedConnector, SlimConnector
+from app.connectors.framework.batches import BatchDispatcher, InlineDispatcher, StagedBatchDispatcher
+from app.connectors.framework.finalize import finalize_attempt
+from app.connectors.framework.interfaces import CheckpointedConnector
 from app.connectors.framework.models import CheckpointDone, ConnectorFailure, DocumentBatch
-from app.connectors.framework.prune import prune_due, prune_instance
 from app.connectors.framework.registry import build_connector
 from app.connectors.framework.runner import DEFAULT_BATCH_SIZE, ConnectorRunner
 from app.connectors.sync_lock import PermanentSyncError, SyncConflictError, classify_sync_exception
@@ -33,6 +36,7 @@ async def run_attempt(
     *,
     connector: CheckpointedConnector,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    dispatcher: BatchDispatcher | None = None,
 ) -> str:
     attempt = db.get(SyncLog, attempt_id)
     if attempt is None:
@@ -41,6 +45,7 @@ async def run_attempt(
     if instance is None:
         raise ValueError(f"Connector instance {attempt.connector_instance_id} not found")
     window_start, window_end = attempt.window_start, attempt.window_end
+    dispatcher = dispatcher or InlineDispatcher()
 
     try:
         checkpoint = (
@@ -59,11 +64,7 @@ async def run_attempt(
                     if isinstance(item, DocumentBatch):
                         docs_fetched += len(item.documents)
                         attempts.add_docs_fetched(db, attempt_id, len(item.documents))
-                        attempts.mark_batch_queued(db, attempt_id)
-                        outcome = index_documents(db, instance, item.documents)
-                        for failure in outcome.failures:
-                            attempts.record_failure(db, attempt_id, failure)
-                        attempts.mark_batch_done(db, attempt_id, indexed=outcome.indexed)
+                        await dispatcher.dispatch(db, attempt_id, instance, item.documents)
                         connector.report_progress(f"Fetched {docs_fetched} documents")
                     elif isinstance(item, ConnectorFailure):
                         attempts.record_failure(db, attempt_id, item)
@@ -91,21 +92,34 @@ async def run_attempt(
         attempts.fail_attempt(db, attempt_id, error=str(exc) or type(exc).__name__, permanent=permanent)
         raise
 
-    status = attempts.try_finalize(db, attempt_id)
-    if status in attempts.SUCCESS_STATUSES and isinstance(connector, SlimConnector):
-        db.refresh(instance)
-        if prune_due(instance, now=window_end):
-            try:
-                await prune_instance(db, instance, connector, now=window_end)
-            except Exception:
-                db.rollback()
-                logger.exception("connector_prune_failed", connector_instance_id=instance.id)
+    status = await finalize_attempt(db, attempt_id, lambda: connector)
     logger.info("connector_attempt_finished", connector_instance_id=instance.id, sync_log_id=attempt_id, status=status)
     return status or "running"
 
 
-def run_connector_sync(instance_id: int, *, sync_type: str = "full") -> dict[str, Any]:
-    """Start or resume an attempt for ``instance_id`` and run it to completion in this process."""
+def _build_dispatcher(enqueue_batch: Callable[[int], Any] | None) -> BatchDispatcher:
+    if enqueue_batch is None:
+        return InlineDispatcher()
+    settings = get_settings()
+    return StagedBatchDispatcher(
+        enqueue_batch,
+        max_pending=settings.connector_max_pending_batches,
+        poll_seconds=settings.connector_batch_poll_seconds,
+        stall_seconds=settings.connector_batch_stall_seconds,
+    )
+
+
+def run_connector_sync(
+    instance_id: int,
+    *,
+    sync_type: str = "full",
+    enqueue_batch: Callable[[int], Any] | None = None,
+) -> dict[str, Any]:
+    """Start or resume an attempt for ``instance_id``.
+
+    Without ``enqueue_batch`` the attempt indexes inline and finishes here. With it, batches go to
+    the index queue and the last index task finalizes the attempt.
+    """
     db = SessionLocal()
     try:
         inst = db.get(ConnectorInstance, instance_id)
@@ -120,7 +134,8 @@ def run_connector_sync(instance_id: int, *, sync_type: str = "full") -> dict[str
 
         try:
             connector = build_connector(inst)
-            status = asyncio.run(run_attempt(db, attempt.id, connector=connector))
+            dispatcher = _build_dispatcher(enqueue_batch)
+            status = asyncio.run(run_attempt(db, attempt.id, connector=connector, dispatcher=dispatcher))
         except Exception as exc:
             permanent = classify_sync_exception(exc) is PermanentSyncError
             attempts.fail_attempt(db, attempt.id, error=str(exc) or type(exc).__name__, permanent=permanent)

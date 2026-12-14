@@ -1,6 +1,7 @@
 """Celery app for connector sync and scheduled jobs."""
 
 from celery import Celery
+from kombu import Queue
 
 from app.config import get_settings
 
@@ -12,6 +13,7 @@ app = Celery(
     backend=settings.redis_url,
     include=[
         "app.background.tasks.connector_sync",
+        "app.background.tasks.connector_index",
         "app.background.tasks.automation",
         "app.background.tasks.briefing",
         "app.background.tasks.kg",
@@ -29,6 +31,13 @@ app.conf.update(
     enable_utc=True,
     # Onyx-style: tasks expire to avoid unbounded queue growth
     result_expires=86400,
+    # Embedding runs on its own queue so a slow index stage never starves fetch or other jobs.
+    # A worker started without -Q consumes every queue listed here.
+    task_default_queue="celery",
+    task_queues=(Queue("celery"), Queue("connector_index")),
+    task_routes={
+        "app.background.tasks.connector_index.index_connector_batch": {"queue": "connector_index"},
+    },
 )
 
 # Beat schedule loaded from celery_beat (Phase 4)

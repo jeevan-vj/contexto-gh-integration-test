@@ -143,8 +143,17 @@ def add_docs_fetched(db: Session, attempt_id: int, count: int) -> None:
     _increment(db, attempt_id, docs_fetched=SyncLog.docs_fetched + count)
 
 
-def mark_batch_queued(db: Session, attempt_id: int) -> None:
+def mark_batch_queued(db: Session, attempt_id: int) -> int:
+    """Increment ``batches_queued`` and return it as the new batch number. Only the fetch loop calls this."""
     _increment(db, attempt_id, batches_queued=SyncLog.batches_queued + 1)
+    return int(db.scalar(select(SyncLog.batches_queued).where(SyncLog.id == attempt_id)) or 0)
+
+
+def pending_batches(db: Session, attempt_id: int) -> tuple[str, int]:
+    row = db.execute(
+        select(SyncLog.status, SyncLog.batches_queued, SyncLog.batches_done).where(SyncLog.id == attempt_id)
+    ).one()
+    return row.status, int(row.batches_queued or 0) - int(row.batches_done or 0)
 
 
 def mark_batch_done(db: Session, attempt_id: int, *, indexed: int) -> None:
@@ -259,11 +268,22 @@ def try_finalize(db: Session, attempt_id: int) -> str | None:
     return status
 
 
-def fail_attempt(db: Session, attempt_id: int, *, error: str, permanent: bool) -> None:
+def fail_attempt(
+    db: Session,
+    attempt_id: int,
+    *,
+    error: str,
+    permanent: bool,
+    discard_checkpoint: bool = False,
+) -> None:
+    """Fail a running attempt. ``discard_checkpoint`` also applies to an attempt that already failed:
+    a resume from that checkpoint would skip documents whose batch was never indexed."""
     db.rollback()
     log = db.get(SyncLog, attempt_id)
     if log is None:
         return
+    if discard_checkpoint:
+        _increment(db, attempt_id, checkpoint_json=None)
     db.refresh(log)
     if log.status != "running":
         return

@@ -7,6 +7,7 @@ import asyncio
 from celery import shared_task
 from sqlalchemy import select
 
+from app.background.tasks.connector_index import enqueue_index_batch
 from app.config import get_settings
 from app.connectors.framework.fetch import run_connector_sync
 from app.connectors.sync_lock import (
@@ -60,7 +61,8 @@ def sync_connector_instance(self, instance_id: int, repo: str | None = None) -> 
     """
     if repo is not None:
         logger.info("sync_repo_argument_ignored", instance_id=instance_id, repo=repo)
-    return run_connector_sync(instance_id)
+    enqueue_batch = enqueue_index_batch if get_settings().use_celery else None
+    return run_connector_sync(instance_id, enqueue_batch=enqueue_batch)
 
 
 @shared_task(

@@ -52,7 +52,7 @@ Typical org knowledge (docs, tickets, git, pipelines, chat, email) → unified t
 **Test**
 ```bash
 cd backend && source .venv/bin/activate
-celery -A app.celery_app worker -l info -Q celery --concurrency=1
+celery -A app.celery_app worker -l info -Q celery,connector_index --concurrency=2
 python scripts/min_github_automation_smoke.py
 ```
 

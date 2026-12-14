@@ -335,6 +335,27 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - JQL dates use the API user's timezone, while cursors are UTC. The 10-minute poll overlap and minute rounding do not cover large offsets; set the Jira API user's timezone to UTC.
 - Slim listing pages by `startAt` ordered by key, so an issue deleted mid-listing can shift a live issue out of the listing. `JiraConnector.confirm_missing()` therefore looks up every prune candidate in a still-configured project and deletes only on a 404. Any other status keeps the row. Rows of removed projects are deleted without a lookup.
 
+## Connector framework index queue (CF-2, 2026-12-15)
+
+### What changed
+
+- `run_attempt(..., dispatcher=)` hands each batch to a dispatcher (`framework/batches.py`). `InlineDispatcher` indexes in the fetch process and is used when `USE_CELERY=false` and in tests. `StagedBatchDispatcher` stores the batch in `connector_doc_batches` and enqueues its id.
+- Celery `sync_connector_instance` passes `enqueue_index_batch` when `USE_CELERY=true`. `index_connector_batch` runs on the `connector_index` queue (`celery_app.task_routes`). `task_queues` lists `celery` and `connector_index`, so workers started without `-Q` consume both.
+- `process_batch` rereads the instance, rejects a batch whose `tenant_id` differs from the instance (recorded in `connector_sync_errors`, batch deleted, nothing indexed), indexes, deletes the batch row, increments `batches_done`, then calls `finalize_attempt`. The conditional UPDATE in `try_finalize` lets exactly one caller (fetch or the last index task) finalize. Pruning runs from `framework/finalize.py` for whichever caller finalized.
+- Batches of an attempt that already failed are still indexed. They never finalize it.
+- Retries: 5 with exponential countdown capped at 600s. A permanent error or exhausted retries calls `abandon_batch`: the attempt fails, its checkpoint is set to null, and the staged cursor is dropped. The next attempt starts from the old cursor, so the lost batch is fetched again.
+
+### Decisions
+
+- Payloads hold `ConnectorDocument.model_dump(mode="json")` only. Tenant and project come from the instance row at index time, never from the queue message.
+- Backpressure: fetch waits while `batches_queued - batches_done >= CONNECTOR_MAX_PENDING_BATCHES` (default 8) and raises when the attempt is no longer running (abandoned batch, later a cancel).
+- Stall guard: a fetch task waiting on backpressure holds a worker slot. With `--concurrency=1`, or when every slot runs a waiting fetch, the index tasks it waits on never run. After `CONNECTOR_BATCH_STALL_SECONDS` (default 600) with no drop in pending batches, fetch raises. The attempt fails with its checkpoint, staged batches still index, and the Celery retry resumes from the checkpoint.
+
+### Constraints
+
+- Only the fetch loop calls `mark_batch_queued`; its return value is the batch number.
+- Do not run a worker with `-Q celery` alone while connector syncs run on Celery; batches would never index and fetch would stall.
+
 ---
 
 ## Practical extension template (recommended)

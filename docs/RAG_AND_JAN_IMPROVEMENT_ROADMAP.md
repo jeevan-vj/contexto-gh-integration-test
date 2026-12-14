@@ -578,7 +578,7 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | ID | Item | Priority | Status | Acceptance criteria |
 |----|------|----------|--------|---------------------|
 | CF-1 | Contract, runner, attempts with checkpoint resume, legacy adapter, native Jira | P1 | `done` | See spec CF-1; notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-runtime-cf-1-2026-12-15) |
-| CF-2 | Fetch and index split: staged batches, `connector_index` queue, atomic finalize, backpressure | P1 | `backlog` | See spec CF-2 |
+| CF-2 | Fetch and index split: staged batches, `connector_index` queue, atomic finalize, backpressure | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-index-queue-cf-2-2026-12-15) |
 | CF-3 | Scheduler `should_sync`, fences, stop signal, cancel endpoint, connector queues | P1 | `backlog` | See spec CF-3 |
 | CF-4 | Pruning task from slim listings with safety guards | P1 | `backlog` | See spec CF-4 |
 | CF-5 | Shared `SourceApiLimiter` per credential; delegated Graph token refresh under lock | P1 | `backlog` | See spec CF-5 |
@@ -589,5 +589,6 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | Date | Note |
 |------|------|
 | 2026-12-15 | CF-* opened after reviewing Onyx `backend/onyx/connectors` and `backend/onyx/background`. ADR-0005 and spec added. |
+| 2026-12-15 | CF-2 done: `framework/batches.py` (inline and staged dispatchers, `process_batch`, `abandon_batch`), `framework/finalize.py`, Celery `connector_index` queue and `index_connector_batch`, Alembic 0007. Backend 1172 passed, 12 skipped. |
 | 2026-12-15 | CF-1 done: `app/connectors/framework/` (runner, attempts, index, prune, legacy adapter, registry), native Jira, Alembic 0006. Backend 1152 passed, 12 skipped; framework suites 73 passed. |
 

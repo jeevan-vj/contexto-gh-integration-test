@@ -186,6 +186,23 @@ class ConnectorSyncError(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
+class ConnectorDocBatch(Base):
+    """Fetched documents waiting for the connector_index queue. Payload holds no tenant or project."""
+
+    __tablename__ = "connector_doc_batches"
+    __table_args__ = (UniqueConstraint("sync_log_id", "batch_num", name="uq_connector_doc_batches_attempt_num"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    sync_log_id: Mapped[int] = mapped_column(ForeignKey("sync_logs.id", ondelete="CASCADE"), index=True)
+    connector_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("connector_instances.id", ondelete="CASCADE"), index=True
+    )
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    batch_num: Mapped[int] = mapped_column(Integer)
+    payload_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+
+
 class ConnectorCheckpoint(Base):
     """Checkpoint for resumable sync (Onyx-style)."""
 
@@ -771,6 +788,8 @@ def _ensure_connector_framework_columns() -> None:
                 conn.execute(text(statement))
     if "connector_sync_errors" not in tables:
         Base.metadata.create_all(bind=engine, tables=[ConnectorSyncError.__table__])
+    if "connector_doc_batches" not in tables:
+        Base.metadata.create_all(bind=engine, tables=[ConnectorDocBatch.__table__])
 
 
 def _ensure_automation_tables() -> None:

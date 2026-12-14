@@ -1,5 +1,13 @@
 # Migrations
 
+## 2026-12-15: Connector staged batches (CF-2)
+
+**Alembic:** [`backend/alembic/versions/0007_connector_doc_batches.py`](../backend/alembic/versions/0007_connector_doc_batches.py)
+
+- New table `connector_doc_batches` (`sync_log_id` and `connector_instance_id` with cascade delete, `tenant_id`, `batch_num`, `payload_json`, `created_at`; unique `(sync_log_id, batch_num)`). Rows exist only while a batch waits for the `connector_index` queue; the index task deletes each row after success.
+- Runtime backfill: `_ensure_connector_framework_columns()` creates the table when missing.
+- Verified on a scratch SQLite DB bootstrapped with `init_db()` and stamped at 0006: `upgrade` creates the table and indexes, `downgrade 0006_connector_framework` drops it, `upgrade` recreates it. A fresh `alembic upgrade head` on an empty DB fails at 0001 because the chain assumes `init_db()` created the base tables; that predates CF-2.
+
 ## 2026-12-15: Connector framework attempts (CF-1)
 
 **Alembic:** [`backend/alembic/versions/0006_connector_framework.py`](../backend/alembic/versions/0006_connector_framework.py)
