@@ -362,7 +362,7 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 
 - Beat runs `check_for_connector_runs` every 60 seconds instead of syncing every active instance each `SYNC_INTERVAL_HOURS`. The task takes a Redis lock (55s TTL, token-checked release), then `scheduler.dispatch_due_instances` enqueues up to `CONNECTOR_MAX_DISPATCH_PER_TICK` due instances, least recently synced first. `check_and_sync_connectors` remains as an alias for queued messages.
 - `should_sync` rules: only `active` instances; never while any run (attempt or webhook) is in progress; never synced means due; after N consecutive failed attempts, due `min(300 * 2^(N-1), refresh)` after the last; otherwise due `refresh + jitter` after the later of `last_sync_at` and a trailing cancel. `refresh` is `refresh_freq_seconds` or `SYNC_INTERVAL_HOURS`. Jitter is up to 10% of refresh, derived from the instance id.
-- Fences: dispatch sets `contexto:connector_fence:{id}` (NX, `CONNECTOR_FENCE_TTL_SECONDS`). `sync_connector_instance` clears it when it returns, or after its last retry fails. A failed enqueue clears it at once.
+- Fences: dispatch sets `contexto:connector_fence:sync:{id}` (NX, `CONNECTOR_FENCE_TTL_SECONDS`). `sync_connector_instance` clears it when it returns, or after its last retry fails. A failed enqueue clears it at once.
 - Stop signal: `POST /api/connectors/instances/{id}/sync/cancel` (curator or admin) sets `sync_logs.cancel_requested_at`. The fetch loop checks it, plus the instance status, before every slice and every batch. A stop marks the attempt `canceled`, keeps the checkpoint, and never applies the staged cursor. The next attempt resumes from the checkpoint. Pausing or deleting the instance stops the attempt the same way.
 - Queues: `celery`, `connector_fetch` (sync tasks), `connector_index`, `connector_webhook` (webhook tasks), `connector_prune` (CF-4). Workers without `-Q` consume all five.
 - Frontend: stop button on a syncing instance row (`instance-row.tsx`); the sync log drawer shows `canceled` and `completed_with_errors` through `lib/sync-log-status.ts` (exhaustive switch over `SyncLogStatus`).
@@ -383,6 +383,26 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 
 - `SYNC_STALE_AFTER` (6 hours, `sync_lock.py`) fails any attempt that started more than 6 hours ago, even when it is still making progress. The next attempt resumes from the checkpoint, but the first worker keeps running until its next stop check raises. A heartbeat column would fix this.
 - The manual sync endpoint does not set a fence. If Beat dispatches the same instance at the same time, the second task skips at `start_attempt` ("sync already running").
+
+## Connector framework prune task (CF-4, 2026-12-15)
+
+### What changed
+
+- Beat `check_for_pruning` runs every 300 seconds under its own Redis lock. `scheduler.dispatch_due_prunes` enqueues `prune_connector_instance` on `connector_prune` for active instances whose connector has a slim listing (`registry.supports_pruning`, currently Jira), whose prune interval elapsed (`prune_freq_seconds` or `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS`), and that have no run in progress. Prune fences use their own key (`contexto:connector_fence:prune:{id}`), separate from sync fences.
+- `prune.run_prune` takes the instance lock as a `sync_logs` row of type `prune`, so no sync attempt or webhook overlaps the listing, and closes the row with the outcome: `completed` with `items_synced` = removed, `completed_with_errors` with the skip reason (listing failed, empty listing with ledger items, confirmation failed), or `failed`. It never touches `last_sync_at` or the instance status.
+- After a skipped or failed prune, the next one waits `PRUNE_RETRY_AFTER` (1 hour), so a broken listing does not hit the provider every tick.
+- Index workers no longer prune. With Celery off, the inline attempt still runs `run_prune` after finalize when due.
+- `prune_instance` keeps ledger rows whose `last_seen_at` is after the listing started.
+- `attempts.NON_ATTEMPT_SYNC_TYPES` (`webhook`, `prune`): these rows hold the lock but are excluded from resume, window, failure backoff and cancel.
+
+### Problems and fixes
+
+- **A prune row would have blocked checkpoint resume.** `start_attempt` looked at the latest non-webhook row; a completed prune after a failed attempt would have made the failed attempt look superseded, and `should_sync` would have reset its failure backoff. Both now exclude `NON_ATTEMPT_SYNC_TYPES`. Guards: `TestPruneLogsAreNotAttempts`.
+
+### Known risks
+
+- Webhook events that arrive during a prune are skipped (`sync already running`), as they already were during a full sync. Delta cursors catch the change on the next attempt.
+- While a prune runs, the instance row shows as syncing and the stop button returns 409.
 
 ---
 

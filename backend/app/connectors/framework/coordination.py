@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import Callable
 from functools import lru_cache
-from typing import Protocol
+from typing import Literal, Protocol
 
 from redis import Redis
 
@@ -25,19 +25,22 @@ KEY_PREFIX = "contexto"
 _RELEASE_SCRIPT = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
 
 
+FenceKind = Literal["sync", "prune"]
+
+
 class Coordinator(Protocol):
     def acquire_lock(self, name: str, *, ttl_seconds: int) -> bool: ...
     def release_lock(self, name: str) -> None: ...
-    def set_fence(self, instance_id: int, *, ttl_seconds: int) -> bool: ...
-    def clear_fence(self, instance_id: int) -> None: ...
+    def set_fence(self, instance_id: int, *, ttl_seconds: int, kind: FenceKind = "sync") -> bool: ...
+    def clear_fence(self, instance_id: int, *, kind: FenceKind = "sync") -> None: ...
 
 
 def _lock_key(name: str) -> str:
     return f"{KEY_PREFIX}:lock:{name}"
 
 
-def _fence_key(instance_id: int) -> str:
-    return f"{KEY_PREFIX}:connector_fence:{instance_id}"
+def _fence_key(instance_id: int, kind: FenceKind) -> str:
+    return f"{KEY_PREFIX}:connector_fence:{kind}:{instance_id}"
 
 
 class RedisCoordinator:
@@ -57,11 +60,11 @@ class RedisCoordinator:
         if token is not None:
             self.client.eval(_RELEASE_SCRIPT, 1, _lock_key(name), token)
 
-    def set_fence(self, instance_id: int, *, ttl_seconds: int) -> bool:
-        return bool(self.client.set(_fence_key(instance_id), "1", nx=True, ex=ttl_seconds))
+    def set_fence(self, instance_id: int, *, ttl_seconds: int, kind: FenceKind = "sync") -> bool:
+        return bool(self.client.set(_fence_key(instance_id, kind), "1", nx=True, ex=ttl_seconds))
 
-    def clear_fence(self, instance_id: int) -> None:
-        self.client.delete(_fence_key(instance_id))
+    def clear_fence(self, instance_id: int, *, kind: FenceKind = "sync") -> None:
+        self.client.delete(_fence_key(instance_id, kind))
 
 
 class InMemoryCoordinator:
@@ -88,11 +91,11 @@ class InMemoryCoordinator:
     def release_lock(self, name: str) -> None:
         self._delete(_lock_key(name))
 
-    def set_fence(self, instance_id: int, *, ttl_seconds: int) -> bool:
-        return self._set_nx(_fence_key(instance_id), ttl_seconds)
+    def set_fence(self, instance_id: int, *, ttl_seconds: int, kind: FenceKind = "sync") -> bool:
+        return self._set_nx(_fence_key(instance_id, kind), ttl_seconds)
 
-    def clear_fence(self, instance_id: int) -> None:
-        self._delete(_fence_key(instance_id))
+    def clear_fence(self, instance_id: int, *, kind: FenceKind = "sync") -> None:
+        self._delete(_fence_key(instance_id, kind))
 
 
 @lru_cache(maxsize=1)

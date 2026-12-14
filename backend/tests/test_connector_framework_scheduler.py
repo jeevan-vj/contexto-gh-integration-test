@@ -222,9 +222,11 @@ class TestCoordinators:
         coordinator = RedisCoordinator(client)
 
         assert coordinator.set_fence(9, ttl_seconds=120)
-        client.set.assert_called_with("contexto:connector_fence:9", "1", nx=True, ex=120)
+        client.set.assert_called_with("contexto:connector_fence:sync:9", "1", nx=True, ex=120)
         coordinator.clear_fence(9)
-        client.delete.assert_called_with("contexto:connector_fence:9")
+        client.delete.assert_called_with("contexto:connector_fence:sync:9")
+        coordinator.set_fence(9, ttl_seconds=60, kind="prune")
+        client.set.assert_called_with("contexto:connector_fence:prune:9", "1", nx=True, ex=60)
 
     def test_redis_lock_release_only_deletes_own_token(self):
         client = MagicMock()

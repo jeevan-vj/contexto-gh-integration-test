@@ -4,7 +4,7 @@
 ``StagedBatchDispatcher`` stores each batch in ``connector_doc_batches`` and enqueues it for the
 ``connector_index`` queue, pausing while too many batches are pending. ``process_batch`` is the
 worker side: it rereads the instance, rejects batches whose tenant differs, indexes, and lets
-the last batch finalize the attempt.
+the last batch finalize the attempt. Pruning is left to the ``connector_prune`` queue.
 """
 
 from __future__ import annotations
@@ -20,9 +20,7 @@ from sqlalchemy.orm import Session
 from app.connectors.framework import attempts
 from app.connectors.framework.finalize import finalize_attempt
 from app.connectors.framework.index import index_documents
-from app.connectors.framework.interfaces import CheckpointedConnector
 from app.connectors.framework.models import ConnectorDocument, ConnectorFailure
-from app.connectors.framework.registry import build_connector
 from app.logging import get_logger
 from app.models.db import ConnectorDocBatch, ConnectorInstance, SyncLog
 
@@ -101,12 +99,7 @@ class StagedBatchDispatcher:
             await asyncio.sleep(self.poll_seconds)
 
 
-async def process_batch(
-    db: Session,
-    batch_id: int,
-    *,
-    connector_factory: Callable[[ConnectorInstance], CheckpointedConnector] = build_connector,
-) -> dict[str, Any]:
+async def process_batch(db: Session, batch_id: int) -> dict[str, Any]:
     batch = db.get(ConnectorDocBatch, batch_id)
     if batch is None:
         return {"status": "missing"}
@@ -142,7 +135,7 @@ async def process_batch(
     db.commit()
     attempts.mark_batch_done(db, attempt_id, indexed=outcome.indexed)
 
-    finalized = await finalize_attempt(db, attempt_id, lambda: connector_factory(instance))
+    finalized = await finalize_attempt(db, attempt_id)
     return {"status": "indexed", "indexed": outcome.indexed, "finalized": finalized}
 
 

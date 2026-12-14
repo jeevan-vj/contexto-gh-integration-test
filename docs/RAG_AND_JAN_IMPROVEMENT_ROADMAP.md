@@ -580,7 +580,7 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | CF-1 | Contract, runner, attempts with checkpoint resume, legacy adapter, native Jira | P1 | `done` | See spec CF-1; notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-runtime-cf-1-2026-12-15) |
 | CF-2 | Fetch and index split: staged batches, `connector_index` queue, atomic finalize, backpressure | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-index-queue-cf-2-2026-12-15) |
 | CF-3 | Scheduler `should_sync`, fences, stop signal, cancel endpoint, connector queues | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-scheduler-and-stop-signal-cf-3-2026-12-15) |
-| CF-4 | Pruning task from slim listings with safety guards | P1 | `backlog` | See spec CF-4 |
+| CF-4 | Pruning task from slim listings with safety guards | P1 | `done` | Notes in [`CONNECTOR_EXTENSION.md`](./CONNECTOR_EXTENSION.md#connector-framework-prune-task-cf-4-2026-12-15) |
 | CF-5 | Shared `SourceApiLimiter` per credential; delegated Graph token refresh under lock | P1 | `backlog` | See spec CF-5 |
 | CF-6 | Native Confluence; remaining syncers on the adapter | P2 | `backlog` | See spec CF-6 |
 
@@ -589,6 +589,7 @@ Today, resolving a scoped chat summarizes its transcript and indexes one `resolv
 | Date | Note |
 |------|------|
 | 2026-12-15 | CF-* opened after reviewing Onyx `backend/onyx/connectors` and `backend/onyx/background`. ADR-0005 and spec added. |
+| 2026-12-15 | CF-4 done: Beat `check_for_pruning` (300s) and `prune_connector_instance` on `connector_prune`; `run_prune` holds the instance lock as a `prune` sync log and records skips; index workers no longer prune. Backend 1237 passed, 12 skipped. |
 | 2026-12-15 | CF-3 done: `framework/scheduler.py` (`should_sync`, jitter, failure backoff, fenced dispatch), `framework/coordination.py` (Redis and in-memory lock and fences), Beat `check_for_connector_runs`, stop signal and `POST .../sync/cancel`, five connector queues, frontend stop button and `canceled` status, Alembic 0008. Backend 1213 passed, 12 skipped; frontend 99 passed. |
 | 2026-12-15 | CF-2 done: `framework/batches.py` (inline and staged dispatchers, `process_batch`, `abandon_batch`), `framework/finalize.py`, Celery `connector_index` queue and `index_connector_batch`, Alembic 0007. Backend 1172 passed, 12 skipped. |
 | 2026-12-15 | CF-1 done: `app/connectors/framework/` (runner, attempts, index, prune, legacy adapter, registry), native Jira, Alembic 0006. Backend 1152 passed, 12 skipped; framework suites 73 passed. |

@@ -37,6 +37,9 @@ RESUMABLE_STATUSES = ("failed", "canceled")
 SUCCESS_STATUSES = ("completed", "completed_with_errors")
 SYNCABLE_INSTANCE_STATUSES = ("active", "error")
 WEBHOOK_SYNC_TYPE = "webhook"
+PRUNE_SYNC_TYPE = "prune"
+# sync_logs rows of these types hold the instance lock but are not attempts: no window, no checkpoint.
+NON_ATTEMPT_SYNC_TYPES = (WEBHOOK_SYNC_TYPE, PRUNE_SYNC_TYPE)
 
 
 def compute_config_hash(config: dict[str, Any]) -> str:
@@ -47,7 +50,7 @@ def compute_config_hash(config: dict[str, Any]) -> str:
 def _attempt_query(instance_id: int):
     return select(SyncLog).where(
         SyncLog.connector_instance_id == instance_id,
-        SyncLog.sync_type != WEBHOOK_SYNC_TYPE,
+        SyncLog.sync_type.not_in(NON_ATTEMPT_SYNC_TYPES),
         SyncLog.status != "running",
     )
 
@@ -305,7 +308,7 @@ class CancelRequest:
 
 
 def request_cancel(db: Session, instance_id: int, *, now: datetime | None = None) -> CancelRequest | None:
-    """Set the stop signal on the running attempt. Webhook runs are not attempts and cannot be canceled.
+    """Set the stop signal on the running attempt. Webhook and prune runs are not attempts and cannot be canceled.
 
     A worker that died leaves its attempt ``running`` with nobody to read the signal. A repeated
     request ``CANCEL_FORCE_AFTER`` after the first one cancels the attempt directly.
@@ -316,7 +319,7 @@ def request_cancel(db: Session, instance_id: int, *, now: datetime | None = None
         .where(
             SyncLog.connector_instance_id == instance_id,
             SyncLog.status == "running",
-            SyncLog.sync_type != WEBHOOK_SYNC_TYPE,
+            SyncLog.sync_type.not_in(NON_ATTEMPT_SYNC_TYPES),
         )
         .order_by(SyncLog.started_at.desc(), SyncLog.id.desc())
     )

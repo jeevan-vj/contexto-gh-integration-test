@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
-from app.connectors.framework.interfaces import CheckpointedConnector
+from app.connectors.framework.interfaces import CheckpointedConnector, SlimConnector
 from app.connectors.framework.legacy import LegacySyncerConnector
 from app.connectors.native.jira import JiraConnector
 from app.connectors.syncers import get_syncer
 from app.models.db import ConnectorInstance
 
-NATIVE_CONNECTORS: dict[str, Callable[[ConnectorInstance], CheckpointedConnector]] = {
+NATIVE_CONNECTORS: dict[str, type[CheckpointedConnector]] = {
     "jira": JiraConnector,
 }
+
+
+def supports_pruning(connector_id: str) -> bool:
+    native = NATIVE_CONNECTORS.get(connector_id)
+    return native is not None and issubclass(native, SlimConnector)
 
 
 def build_connector(instance: ConnectorInstance) -> CheckpointedConnector:

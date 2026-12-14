@@ -102,6 +102,7 @@ Alembic: `0006_connector_framework`, `0007_connector_doc_batches`. `init_db()` b
 - Pruning deletes chunks and ledger rows only for `slim_source_types` not returned by the listing.
 - An empty listing with a non-empty ledger, or any failed scope listing, deletes nothing and records why.
 - Scopes removed from config are pruned only after every configured scope listed successfully.
+- Status: `done` (2026-12-15). Prune runs hold the instance lock as `sync_logs` rows of type `prune`, record skips on that row, and retry after `PRUNE_RETRY_AFTER` (1 hour). With Celery off, the inline attempt still prunes after finalize (see `CONNECTOR_EXTENSION.md` CF-4 section).
 
 ### CF-5: shared API budget and credentials
 

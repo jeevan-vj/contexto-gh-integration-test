@@ -22,8 +22,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.connectors.framework.attempts import WEBHOOK_SYNC_TYPE
+from app.connectors.framework.attempts import NON_ATTEMPT_SYNC_TYPES
 from app.connectors.framework.coordination import Coordinator
+from app.connectors.framework.prune import prune_due, recently_failed_prune
+from app.connectors.framework.registry import supports_pruning
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SyncLog
 
@@ -66,7 +68,7 @@ def should_sync(db: Session, instance: ConnectorInstance, *, now: datetime, defa
     recent = list(
         db.scalars(
             select(SyncLog)
-            .where(SyncLog.connector_instance_id == instance.id, SyncLog.sync_type != WEBHOOK_SYNC_TYPE)
+            .where(SyncLog.connector_instance_id == instance.id, SyncLog.sync_type.not_in(NON_ATTEMPT_SYNC_TYPES))
             .order_by(SyncLog.started_at.desc(), SyncLog.id.desc())
             .limit(RECENT_ATTEMPTS)
         ).all()
@@ -119,6 +121,54 @@ def dispatch_due_instances(
         except Exception:
             coordinator.clear_fence(instance.id)
             logger.exception("connector_dispatch_failed", connector_instance_id=instance.id)
+            continue
+        dispatched.append(instance.id)
+    return dispatched
+
+
+def _has_running_log(db: Session, instance_id: int) -> bool:
+    return (
+        db.scalar(
+            select(SyncLog.id).where(SyncLog.connector_instance_id == instance_id, SyncLog.status == "running").limit(1)
+        )
+        is not None
+    )
+
+
+def dispatch_due_prunes(
+    db: Session,
+    *,
+    coordinator: Coordinator,
+    enqueue: Callable[[int], Any],
+    now: datetime,
+    limit: int,
+    fence_ttl_seconds: int,
+) -> list[int]:
+    """Enqueue prunes for active instances with a slim listing whose prune interval elapsed.
+
+    Skips instances with any run in progress and instances whose last prune skipped or failed
+    less than ``PRUNE_RETRY_AFTER`` ago. The prune task rechecks the lock itself.
+    """
+    instances = db.scalars(
+        select(ConnectorInstance)
+        .where(ConnectorInstance.status == "active")
+        .order_by(ConnectorInstance.last_pruned_at.is_not(None), ConnectorInstance.last_pruned_at, ConnectorInstance.id)
+    ).all()
+    dispatched: list[int] = []
+    for instance in instances:
+        if len(dispatched) >= limit:
+            break
+        if not supports_pruning(instance.connector_id) or not prune_due(instance, now=now):
+            continue
+        if _has_running_log(db, instance.id) or recently_failed_prune(db, instance.id):
+            continue
+        if not coordinator.set_fence(instance.id, ttl_seconds=fence_ttl_seconds, kind="prune"):
+            continue
+        try:
+            enqueue(instance.id)
+        except Exception:
+            coordinator.clear_fence(instance.id, kind="prune")
+            logger.exception("connector_prune_dispatch_failed", connector_instance_id=instance.id)
             continue
         dispatched.append(instance.id)
     return dispatched

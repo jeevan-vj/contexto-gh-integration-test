@@ -14,6 +14,7 @@ app = Celery(
     include=[
         "app.background.tasks.connector_sync",
         "app.background.tasks.connector_index",
+        "app.background.tasks.connector_prune",
         "app.background.tasks.automation",
         "app.background.tasks.briefing",
         "app.background.tasks.kg",
@@ -45,6 +46,7 @@ app.conf.update(
         "app.background.tasks.connector_sync.sync_connector_instance": {"queue": "connector_fetch"},
         "app.background.tasks.connector_sync.sync_connector_incremental": {"queue": "connector_webhook"},
         "app.background.tasks.connector_index.index_connector_batch": {"queue": "connector_index"},
+        "app.background.tasks.connector_prune.prune_connector_instance": {"queue": "connector_prune"},
     },
 )
 

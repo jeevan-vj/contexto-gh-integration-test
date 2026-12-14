@@ -14,6 +14,13 @@ if settings.sync_scheduled_enabled:
         "options": {"expires": 55},
     }
 
+# Slim-listing prunes run on connector_prune when an instance's prune interval elapsed.
+beat_schedule["check_for_pruning"] = {
+    "task": "app.background.tasks.connector_prune.check_for_pruning",
+    "schedule": 300.0,
+    "options": {"expires": 280},
+}
+
 # Personal briefings: check due definitions every 60s.
 beat_schedule["dispatch_due_briefings"] = {
     "task": "app.background.tasks.briefing.dispatch_due_briefings",

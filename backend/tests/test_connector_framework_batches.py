@@ -164,7 +164,7 @@ class TestStagedDispatch:
         names = db_session.scalars(select(ConnectorSyncItem.source_name)).all()
         assert names == ["ALPHA/1"]
 
-    async def test_index_task_prunes_after_finalize_when_due(self, db_session, ingest):
+    async def test_index_task_leaves_pruning_to_the_prune_queue(self, db_session, ingest):
         inst = make_instance(db_session)
         db_session.add(
             ConnectorSyncItem(
@@ -181,9 +181,11 @@ class TestStagedDispatch:
         delete_chunks = MagicMock(return_value=1)
 
         with patch("app.connectors.framework.prune.delete_chunks_by_source", delete_chunks):
-            await process_batch(db_session, queued[0], connector_factory=lambda instance: connector)
+            result = await process_batch(db_session, queued[0])
 
-        assert [call.kwargs["source_name"] for call in delete_chunks.call_args_list] == ["ALPHA/gone"]
+        assert result["finalized"] == "completed"
+        delete_chunks.assert_not_called()
+        assert connector.calls == [0]
 
 
 class TestRetryExhaustion:

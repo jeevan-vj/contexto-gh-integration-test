@@ -105,7 +105,8 @@ async def run_attempt(
         logger.info("connector_attempt_canceled", connector_instance_id=instance.id, sync_log_id=attempt_id, reason=stop)
         return "canceled"
 
-    status = await finalize_attempt(db, attempt_id, lambda: connector)
+    inline = isinstance(dispatcher, InlineDispatcher)
+    status = await finalize_attempt(db, attempt_id, prune_with=connector if inline else None)
     logger.info("connector_attempt_finished", connector_instance_id=instance.id, sync_log_id=attempt_id, status=status)
     return status or "running"
 

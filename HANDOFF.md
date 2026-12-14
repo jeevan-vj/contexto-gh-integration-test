@@ -2,11 +2,16 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-3 (2026-12-15, uncommitted)
+## Connector framework CF-4 (2026-12-15, uncommitted)
+
+- Beat `check_for_pruning` every 300s enqueues `prune_connector_instance` on `connector_prune`. Prunes hold the instance lock as `prune` sync logs, record why they skipped, and retry after 1 hour. Index workers no longer prune; the Celery-off inline path still does. Prune and webhook rows no longer affect resume, backoff or cancel. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework prune task".
+- Verification: backend suite 1237 passed, 12 skipped; ruff and import contracts pass. Not run: live Beat and worker with Redis.
+- Next: CF-5 (Redis `SourceApiLimiter`, delegated Graph token refresh under a lock).
+
+## Connector framework CF-3 (2026-12-15, commit `2720994`)
 
 - Beat `check_for_connector_runs` every 60s with per-instance `should_sync` (refresh, jitter, failure backoff), a Redis lock and fences. Stop signal on `sync_logs.cancel_requested_at` with `POST /api/connectors/instances/{id}/sync/cancel`; canceled attempts keep their checkpoint. Five connector queues. Frontend stop button and `canceled` status. Fixed a hang when a legacy slice closed with a full queue. Alembic `0008_sync_cancel_requested`. Details and risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework scheduler and stop signal".
 - Verification: backend suite 1213 passed, 12 skipped; ruff and import contracts pass; Alembic 0008 up, down, up on scratch SQLite; frontend vitest 99 passed, `tsc --noEmit` clean. Not run: live Celery Beat and worker with Redis, browser check of the stop button.
-- Next: CF-4 (prune task on `connector_prune` with its own Beat check).
 
 ## Connector framework CF-2 (2026-12-15, commit `0cb1f58`)
 

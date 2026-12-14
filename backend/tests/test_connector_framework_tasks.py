@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.background.tasks import connector_index, connector_sync
+from app.background.tasks import connector_index, connector_prune, connector_sync
 from app.celery_app import app as celery_app
 
 
@@ -30,6 +30,62 @@ class TestQueues:
         assert entry["task"] == "app.background.tasks.connector_sync.check_for_connector_runs"
         assert entry["schedule"] == 60.0
         assert "sync_connectors_periodic" not in celery_app.conf.beat_schedule
+
+
+class TestPruneTasks:
+    def test_prune_task_routes_to_connector_prune(self):
+        routes = celery_app.conf.task_routes
+        assert routes["app.background.tasks.connector_prune.prune_connector_instance"] == {"queue": "connector_prune"}
+
+    def test_beat_checks_for_pruning_every_five_minutes(self):
+        entry = celery_app.conf.beat_schedule["check_for_pruning"]
+        assert entry["task"] == "app.background.tasks.connector_prune.check_for_pruning"
+        assert entry["schedule"] == 300.0
+
+    def test_check_skips_when_locked(self):
+        coordinator = MagicMock()
+        coordinator.acquire_lock.return_value = False
+        with (
+            patch.object(connector_prune, "get_coordinator", return_value=coordinator),
+            patch.object(connector_prune, "dispatch_due_prunes") as dispatch,
+        ):
+            assert connector_prune.check_for_pruning.run() == {"status": "locked"}
+        dispatch.assert_not_called()
+
+    def test_check_dispatches_and_releases_the_lock(self):
+        coordinator = MagicMock()
+        coordinator.acquire_lock.return_value = True
+        settings = SimpleNamespace(connector_max_dispatch_per_tick=25, connector_fence_ttl_seconds=3600)
+        with (
+            patch.object(connector_prune, "get_settings", return_value=settings),
+            patch.object(connector_prune, "get_coordinator", return_value=coordinator),
+            patch.object(connector_prune, "SessionLocal"),
+            patch.object(connector_prune, "dispatch_due_prunes", return_value=[5]) as dispatch,
+        ):
+            result = connector_prune.check_for_pruning.run()
+
+        assert result == {"status": "dispatched", "count": 1}
+        assert dispatch.call_args.kwargs["enqueue"] == connector_prune.enqueue_prune
+        coordinator.release_lock.assert_called_once()
+
+    def test_prune_task_clears_its_fence_even_on_error(self):
+        coordinator = MagicMock()
+        with (
+            patch.object(connector_prune, "get_coordinator", return_value=coordinator),
+            patch.object(connector_prune, "_prune", side_effect=RuntimeError("db down")),
+            pytest.raises(RuntimeError),
+        ):
+            connector_prune.prune_connector_instance.run(8)
+
+        coordinator.clear_fence.assert_called_once_with(8, kind="prune")
+
+    def test_prune_task_returns_the_result(self):
+        with (
+            patch.object(connector_prune, "get_coordinator"),
+            patch.object(connector_prune, "_prune", return_value={"status": "completed"}) as prune,
+        ):
+            assert connector_prune.prune_connector_instance.run(8) == {"status": "completed"}
+        prune.assert_called_once_with(8)
 
 
 class TestSchedulerTask:
