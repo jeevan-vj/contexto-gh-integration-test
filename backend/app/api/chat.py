@@ -3,7 +3,6 @@ import json
 import queue
 import uuid
 from collections.abc import AsyncGenerator
-from datetime import datetime
 from pathlib import Path
 
 import structlog
@@ -18,17 +17,17 @@ from app.agents.graph import get_graph
 from app.agents.modes import normalize_agent_mode
 from app.agents.stream_events import format_sse, is_agent_step_event, is_status_event
 from app.api.deps import get_current_user, get_db
-from app.api.deps_chat_auth import get_chat_principal, resolve_tenant_project
+from app.api.deps_chat_auth import get_chat_principal
 from app.config import get_settings
 from app.llm.factory import get_available_chat_models
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, Tenant
-from app.rag.persona import build_persona_section, load_persona_for_scope
 from app.models.schemas import ChatAttachmentOut, ChatMessage, ChatRequest
+from app.rag.persona import load_persona_for_scope
 from app.security.guardrails import redact_pii, redact_tenant_leaks
 from app.security.query_scope import QueryScope, resolve_query_scope
 from app.security.tenant import enforce_tenant_access
-
+from app.timeutil import utc_now_naive
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = get_logger(__name__)
@@ -174,7 +173,7 @@ def _save_messages_to_session(
     )
     db.add(assistant_msg)
 
-    session.updated_at = datetime.utcnow()
+    session.updated_at = utc_now_naive()
 
     if session.title == "New Chat" and len(user_message) > 0:
         session.title = user_message[:50] + ("..." if len(user_message) > 50 else "")
@@ -602,7 +601,7 @@ async def chat(
         searchable_tenants=list(query_scope.searchable_tenant_ids),
     )
 
-    from app.security.rate_limit import check_tenant_rate_limit, check_user_rate_limit
+    from app.security.rate_limit import check_tenant_rate_limit, check_user_rate_limit  # noqa: PLC0415
 
     settings = get_settings()
     _validate_explicit_web_search(payload, settings)
@@ -629,7 +628,7 @@ async def chat(
     skip_user_save = payload.skip_user_message_save
 
     if payload.session_id and payload.regenerate_assistant_message_id:
-        from app.api.chat_session_ops import _prepare_regenerate
+        from app.api.chat_session_ops import _prepare_regenerate  # noqa: PLC0415
 
         prepared = _prepare_regenerate(
             db,
@@ -641,7 +640,7 @@ async def chat(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
         effective_message, chat_history, effective_parent_id, skip_user_save = prepared
     elif payload.session_id and payload.edit_user_message_id:
-        from app.api.chat_session_ops import _prepare_edit_branch
+        from app.api.chat_session_ops import _prepare_edit_branch  # noqa: PLC0415
 
         prepared = _prepare_edit_branch(
             db,

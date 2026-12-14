@@ -176,3 +176,23 @@ Do not push unless explicitly requested.
 - Planner and validator do not edit production code.
 - Validator is a fresh Task and ignores `implementation-log.md` as evidence.
 - No factory nodes in the product LangGraph.
+
+### 2026-12-15: Deterministic guardrails before rule text
+
+**Impacted components:** `backend/pyproject.toml` (`[tool.ruff]`, `[tool.importlinter]`, dev extras), `.github/workflows/ci.yml`, `backend/tests/test_static_contracts.py`, `backend/app/timeutil.py`, `backend/app/security/tenant.py`, `backend/app/models/db.py`, connector syncers, `AGENTS.md`, `.cursor/rules/{backend,ingestion,feature-workflow}.mdc`.
+
+**Decision:** Enforce repeatable agent mistakes with ruff and import-linter instead of rule text. Ruff selects `F`, `I`, `DTZ`, `PLC0415` and `TID251`. Banned APIs: `qdrant_client` outside `app/vectordb` (tenant filters live there) and `datetime.datetime.utcnow` (use `utc_now_naive()`). import-linter contracts: only `app.api` and entrypoints import `app.api`; `app.models` depends only on config; `app.security` does not depend on agents, connectors or ingestion. CI runs both before pytest, and `test_static_contracts.py` runs them under pytest so local agent loops see failures.
+
+**Problems found:**
+- The prose datetime rule in `AGENTS.md` and `backend.mdc` said to compare against aware `datetime.now(UTC)`. The code stores and compares naive UTC. The lint now carries the single rule.
+- The `utcnow` ban caught 37 `default=datetime.utcnow` column defaults that `DTZ003` misses because they are references, not calls.
+- `ingestion.mdc` showed a direct `qdrant_client` example, which taught the pattern the ban targets.
+- `app/security/query_scope.py` imported `resolve_tenant_project` from `app/api`. Moved to `app/security/tenant.py`.
+- `app/indexing`, `app/mcp` and `app/rag` had no `__init__.py`, so import-linter could not see them.
+- CI used Python 3.11 while `requires-python >= 3.12`.
+
+**Baseline (debt list, shrink only):** six direct Qdrant callers in `per-file-ignores` (step 2 moves them behind `app/vectordb`); 61 existing inline imports marked `# noqa: PLC0415`; `app/llm/factory.py` and `app/connectors/syncers/__init__.py` keep lazy imports for optional extras.
+
+**Constraints to preserve:**
+- Do not add files to the `TID251` baseline or new `# noqa: PLC0415` without a circular-import or optional-dependency reason.
+- When a rule duplicates a check, delete the rule text and point to the check.

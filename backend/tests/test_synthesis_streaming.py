@@ -104,7 +104,7 @@ class TestInvokeLlmStreaming:
 
         token_queue: Queue = Queue()
         settings = MagicMock(llm_provider="ollama")
-        _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
+        content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
         tokens: list[str] = []
         while True:
@@ -113,6 +113,7 @@ class TestInvokeLlmStreaming:
                 break
             tokens.append(item)
 
+        assert content == full
         assert "".join(tokens) == f"{answer}\n"
 
     def test_truncated_delimiter_is_not_streamed(self):
@@ -248,7 +249,7 @@ class TestInvokeLlmStreamingEvidenceEcho:
 
         token_queue: Queue = Queue()
         settings = MagicMock(llm_provider="ollama")
-        _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
+        content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
         tokens: list[str] = []
         while True:
@@ -258,6 +259,7 @@ class TestInvokeLlmStreamingEvidenceEcho:
             tokens.append(item)
 
         streamed = "".join(tokens)
+        assert content == full
         assert streamed.strip() == prose
         assert "Evidence" not in streamed
         assert "source_name" not in streamed

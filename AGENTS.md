@@ -481,6 +481,10 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 cd backend
 pytest tests/ -v
 
+# Static contracts (CI runs both; tests/test_static_contracts.py runs them under pytest too)
+ruff check app tests   # bans qdrant_client outside app/vectordb, datetime.utcnow, inline imports
+lint-imports           # layer contracts in pyproject.toml [tool.importlinter]
+
 # Specific test file
 pytest tests/test_api_auth.py -v
 
@@ -637,7 +641,7 @@ Primary extension guide:
 - **Docker**: `docker-compose up` starts `redis`, `celery-worker`, `celery-beat` alongside backend
 
 ### Known Gotchas
-- PostgreSQL stores naive datetimes; always normalize with `.replace(tzinfo=UTC)` before arithmetic with `datetime.now(UTC)`
+- DB datetimes are naive UTC. Use `app.timeutil.utc_now_naive()`; ruff rejects `datetime.utcnow` and naive `strptime`.
 - `SQLAlchemy create_all()` does NOT add new columns to existing tables; use `_ensure_*` backfill functions in `init_db()`; use `TIMESTAMP` not SQLite `DATETIME` for Postgres columns
 - Sync background threads must use their own `SessionLocal()` and close it in `finally`
 - Progress callbacks must throttle DB writes to avoid connection pool exhaustion

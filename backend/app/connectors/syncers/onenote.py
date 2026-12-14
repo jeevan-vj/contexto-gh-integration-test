@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import html2text
 import json
 from datetime import UTC, datetime
 from typing import Any
 
+import html2text
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -19,6 +19,7 @@ from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_record
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
+from app.timeutil import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -60,7 +61,7 @@ class OneNoteSyncer(BaseSyncer):
         token = await acquire_graph_token_for_instance(self.instance)
         graph = GraphClient(token=token)
         checkpoints = dict(self._checkpoint_state().get("section_checkpoints") or {})
-        run_started_at = datetime.utcnow()
+        run_started_at = utc_now_naive()
         result = SyncResult()
         listed_sections: list[str] = []
 

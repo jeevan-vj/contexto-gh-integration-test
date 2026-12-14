@@ -17,6 +17,7 @@ from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.source_identity import AZURE_DEVOPS_PROVIDER
 from app.ingestion.source_code import ingest_source_directory
 from app.logging import get_logger
+from app.timeutil import utc_now_naive
 from app.vectordb.delete import delete_chunks_by_repo
 
 logger = get_logger(__name__)
@@ -66,7 +67,7 @@ class AzureDevOpsSyncer(BaseSyncer):
 
         source_types = set(self.config.get("source_types") or ["work_items", "wiki", "repos"])
         base_url = self._base_url()
-        run_started_at = datetime.utcnow()
+        run_started_at = utc_now_naive()
         cursor = self._get_delta_cursor()
         max_updated_at = cursor
         result = SyncResult()
@@ -334,11 +335,6 @@ def _parse_datetime(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
     text = str(value)
-    for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):
-        try:
-            return datetime.strptime(text, fmt)
-        except ValueError:
-            continue
     try:
         return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC).replace(tzinfo=None)
     except ValueError:

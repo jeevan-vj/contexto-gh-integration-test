@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.config import get_settings
+from app.connectors.crypto import decrypt_auth_data
 from app.connectors.delta import (
     ScopedSyncState,
     compute_hash,
@@ -21,10 +22,10 @@ from app.connectors.delta import (
     save_scoped_sync_state,
     touch_item,
 )
-from app.connectors.crypto import decrypt_auth_data
 from app.ingestion.text import ingest_text_content
 from app.logging import get_logger
 from app.models.db import ConnectorInstance
+from app.timeutil import utc_now_naive
 from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
@@ -244,7 +245,7 @@ class BaseSyncer(ABC):
         deleted. A failed scope keeps its items and its cursor. Scopes removed from
         config are cleaned up only by a complete snapshot with no errors.
         """
-        run_started_at = datetime.utcnow()
+        run_started_at = utc_now_naive()
         state = get_scoped_sync_state(self.instance)
         full_snapshot = self._full_snapshot_due(state, run_started_at)
         scope_cursors = dict(state.scope_cursors)

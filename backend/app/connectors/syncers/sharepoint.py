@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import html2text
 import json
 import tempfile
 from datetime import UTC, datetime
@@ -12,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import html2text
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -24,6 +24,7 @@ from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_
 from app.ingestion.documents import extract_document_text, supported_document_suffixes
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
+from app.timeutil import utc_now_naive
 from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
@@ -74,7 +75,7 @@ class SharePointSyncer(BaseSyncer):
         cursor_state = self._cursor_state()
         delta_links: dict[str, str] = dict(cursor_state.get("delta_links") or {})
         page_checkpoints: dict[str, str] = dict(cursor_state.get("page_checkpoints") or {})
-        run_started_at = datetime.utcnow()
+        run_started_at = utc_now_naive()
         max_updated_at = self._get_delta_cursor()
         result = SyncResult()
         drive_success: dict[str, bool] = {}

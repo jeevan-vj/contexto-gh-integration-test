@@ -6,7 +6,8 @@ globs: backend/**/*.py
 # Backend Development Rules
 
 ## Code Style
-- Use Python 3.11+ features
+- Use Python 3.12+ features
+- Run `ruff check app tests` and `lint-imports`. They enforce import placement, Qdrant access through `app/vectordb`, UTC helpers and layer boundaries, so those rules are not restated here
 - Follow PEP 8 with 120 character line limit
 - Use type hints for all function parameters and returns
 - Prefer `async def` for I/O-bound operations
@@ -23,7 +24,6 @@ globs: backend/**/*.py
 - Use Alembic for migrations
 - Prefer `db.scalar()` over `db.execute().scalar()`
 - `create_all()` does NOT add columns to existing tables — use `_ensure_*` backfill in `init_db()`
-- PostgreSQL stores naive datetimes; normalize with `.replace(tzinfo=UTC)` before `datetime.now(UTC)` arithmetic
 - Background tasks must use their own `SessionLocal()` and close in `finally`
 - Throttle frequent DB writes (e.g. progress callbacks) to avoid connection pool exhaustion
 

@@ -2,6 +2,12 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
+## Static guardrails slice (2026-12-15, uncommitted)
+
+- Ruff and import-linter now run in CI and in `backend/tests/test_static_contracts.py`. Config, baseline and problems found: `docs/AI_DEVELOPMENT_WORKFLOW.md` entry "2026-12-15: Deterministic guardrails before rule text".
+- Verification: `ruff check app tests` passed; `lint-imports` 3 contracts kept; backend `pytest -m "not neo4j and not integration"` 1036 passed, 8 skipped. CI itself not run (no push).
+- Next: move the six baselined Qdrant callers behind `app/vectordb` with a required tenant scope type, then make the EKR-022 recall suite and two-tenant isolation check CI gates.
+
 ## Contexto harness (2026-12-14)
 
 Milestone: external access and grounded incident recall. CLI and MCP process checks passed. The local model passed 4 of 8 Apex cases (50%). Keep human review for fix plans.

@@ -17,6 +17,7 @@ from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_record
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
+from app.timeutil import utc_now_naive
 from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
@@ -55,7 +56,7 @@ class TeamsSyncer(BaseSyncer):
         token = await acquire_graph_token_for_instance(self.instance)
         graph = GraphClient(token=token)
         checkpoints = dict(self._checkpoint_state().get("channel_checkpoints") or {})
-        run_started_at = datetime.utcnow()
+        run_started_at = utc_now_naive()
         result = SyncResult()
 
         for entry in channels:
@@ -105,7 +106,7 @@ class TeamsSyncer(BaseSyncer):
             team_id=team_id,
             channel_id=channel_id,
             root_message_id=message_id,
-            seen_at=datetime.utcnow(),
+            seen_at=utc_now_naive(),
         )
         result.items_synced = indexed
         return result

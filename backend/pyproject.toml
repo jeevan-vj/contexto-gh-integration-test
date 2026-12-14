@@ -62,6 +62,8 @@ dev = [
   "pytest-cov>=6.0.0",
   "httpx>=0.28.0",
   "respx>=0.22.0",
+  "ruff>=0.8.0",
+  "import-linter>=2.1",
 ]
 
 [tool.setuptools]
@@ -80,6 +82,84 @@ markers = [
 filterwarnings = [
   "ignore::DeprecationWarning",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["F", "I", "DTZ", "PLC0415", "TID251"]
+# TID251 carries the actionable message for utcnow.
+ignore = ["DTZ003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"qdrant_client".msg = "Qdrant access goes through app.vectordb so tenant/project filters are applied in one place."
+"datetime.datetime.utcnow".msg = "Use app.timeutil.utc_now_naive(); DB columns store naive UTC."
+
+[tool.ruff.lint.per-file-ignores]
+"app/vectordb/**" = ["TID251"]
+# Baseline: direct Qdrant callers still to move behind app.vectordb.
+"app/api/local_health.py" = ["TID251"]
+"app/context_graph/rebuild.py" = ["TID251"]
+"app/indexing/pilot_eval.py" = ["TID251"]
+"app/indexing/source_identity.py" = ["TID251"]
+"app/indexing/versioned_upsert.py" = ["TID251"]
+"app/ingestion/common.py" = ["TID251"]
+# Optional provider SDKs and syncers load lazily so missing extras do not break startup.
+"app/llm/factory.py" = ["PLC0415"]
+"app/connectors/syncers/__init__.py" = ["PLC0415"]
+"tests/**" = ["DTZ", "PLC0415", "TID251"]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "Only the HTTP layer and entrypoints import app.api"
+type = "forbidden"
+source_modules = [
+  "app.agents",
+  "app.automations",
+  "app.background",
+  "app.briefings",
+  "app.connectors",
+  "app.context_graph",
+  "app.eval",
+  "app.health",
+  "app.indexing",
+  "app.ingestion",
+  "app.kg",
+  "app.llm",
+  "app.mcp",
+  "app.models",
+  "app.rag",
+  "app.security",
+  "app.storage",
+  "app.vectordb",
+]
+forbidden_modules = ["app.api"]
+
+[[tool.importlinter.contracts]]
+name = "Models depend only on config"
+type = "forbidden"
+source_modules = ["app.models"]
+forbidden_modules = [
+  "app.agents",
+  "app.connectors",
+  "app.indexing",
+  "app.ingestion",
+  "app.llm",
+  "app.security",
+  "app.vectordb",
+]
+
+[[tool.importlinter.contracts]]
+name = "Security does not depend on agents or connectors"
+type = "forbidden"
+source_modules = ["app.security"]
+forbidden_modules = ["app.agents", "app.connectors", "app.ingestion"]
 
 [tool.coverage.run]
 source = ["app"]

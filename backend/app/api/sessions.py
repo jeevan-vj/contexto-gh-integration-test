@@ -1,5 +1,4 @@
 import json
-from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, orm, select
@@ -20,7 +19,7 @@ from app.models.schemas import (
 )
 from app.security.query_scope import _validate_project_belongs_to_tenant
 from app.security.tenant import enforce_tenant_access
-
+from app.timeutil import utc_now_naive
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = get_logger(__name__)
@@ -301,7 +300,7 @@ def update_session(
     if payload.title is None and payload.is_resolved is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided to update")
 
-    session.updated_at = datetime.utcnow()
+    session.updated_at = utc_now_naive()
     db.commit()
     db.refresh(session)
 

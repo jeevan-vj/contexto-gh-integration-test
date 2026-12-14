@@ -21,11 +21,11 @@ from app.api.chat import (
     _stream_clarify_response,
 )
 from app.api.deps import get_db
-from app.api.deps_chat_auth import get_chat_principal, resolve_tenant_project
+from app.api.deps_chat_auth import get_chat_principal
 from app.models.db import Tenant
 from app.models.schemas import ChatRequest
 from app.security.guardrails import redact_pii
-
+from app.security.tenant import resolve_tenant_project
 
 router = APIRouter(tags=["openai-compat"])
 
@@ -138,8 +138,8 @@ async def chat_completions(
         principal, x_contexto_tenant_id, x_contexto_project_id
     )
 
-    from app.config import get_settings
-    from app.security.rate_limit import check_tenant_rate_limit
+    from app.config import get_settings  # noqa: PLC0415
+    from app.security.rate_limit import check_tenant_rate_limit  # noqa: PLC0415
 
     settings = get_settings()
     check_tenant_rate_limit(

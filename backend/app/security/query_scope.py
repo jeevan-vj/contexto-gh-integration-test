@@ -8,9 +8,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps_chat_auth import resolve_tenant_project
 from app.config import Settings, get_settings
 from app.models.db import Project, Tenant
+from app.security.tenant import resolve_tenant_project
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ class QueryScope:
 
 
 def _current_embedding_model(settings: Settings) -> str:
-    from app.llm.health import _embedding_model_name
+    from app.llm.health import _embedding_model_name  # noqa: PLC0415
 
     return _embedding_model_name(settings)
 

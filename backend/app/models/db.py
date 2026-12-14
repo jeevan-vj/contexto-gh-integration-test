@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from app.config import get_settings
-
+from app.timeutil import utc_now_naive
 
 settings = get_settings()
 engine = create_engine(settings.database_url, future=True)
@@ -44,7 +44,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     tenants: Mapped[list["Tenant"]] = relationship(secondary=user_tenants, back_populates="users")
 
@@ -59,7 +59,7 @@ class Tenant(Base):
     index_embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     index_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     index_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     users: Mapped[list[User]] = relationship(secondary=user_tenants, back_populates="tenants")
     projects: Mapped[list["Project"]] = relationship(back_populates="tenant", cascade="all,delete")
@@ -72,7 +72,7 @@ class Project(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
     persona_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
 
@@ -87,7 +87,7 @@ class ReindexJob(Base):
     sources_total: Mapped[int] = mapped_column(Integer, default=0)
     sources_done: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
@@ -102,7 +102,7 @@ class IngestionJob(Base):
     source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     storage_provider: Mapped[str | None] = mapped_column(String(32), nullable=True, default="local")
     status: Mapped[str] = mapped_column(String(32), default="queued")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 class ConnectorInstance(Base):
@@ -118,8 +118,8 @@ class ConnectorInstance(Base):
     config_json: Mapped[str] = mapped_column(Text, default="{}")
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     sync_cursor: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
     tenant: Mapped[Tenant] = relationship()
@@ -147,7 +147,7 @@ class SyncLog(Base):
     items_synced: Mapped[int] = mapped_column(Integer, default=0)
     status_message: Mapped[str | None] = mapped_column(String(512), nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     connector_instance: Mapped[ConnectorInstance] = relationship()
@@ -163,7 +163,7 @@ class ConnectorCheckpoint(Base):
         ForeignKey("connector_instances.id", ondelete="CASCADE"), unique=True, index=True
     )
     checkpoint_data: Mapped[str] = mapped_column(Text, default="{}")  # JSON: last_repo, last_source_type
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
@@ -189,9 +189,9 @@ class ConnectorSyncItem(Base):
     source_type: Mapped[str] = mapped_column(String(64), index=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     external_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     connector_instance: Mapped[ConnectorInstance] = relationship()
 
@@ -208,8 +208,8 @@ class Automation(Base):
     event_filter_json: Mapped[str] = mapped_column(Text, default="{}")
     agent_mode: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(default=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     tenant: Mapped[Tenant] = relationship()
     project: Mapped[Project | None] = relationship()
@@ -238,7 +238,7 @@ class AutomationRun(Base):
     input_text: Mapped[str] = mapped_column(Text, default="")
     output_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     automation: Mapped[Automation] = relationship()
@@ -290,8 +290,8 @@ class IncidentResolution(Base):
     external_issue_key: Mapped[str] = mapped_column(String(128), index=True)
     summary_json: Mapped[str] = mapped_column(Text, default="{}")
     approved_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     tenant: Mapped[Tenant] = relationship()
     project: Mapped[Project | None] = relationship()
@@ -330,8 +330,8 @@ class UserExternalIdentity(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(32), index=True)  # jira|github|slack
     external_actor_id: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     user: Mapped[User] = relationship()
     tenant: Mapped[Tenant] = relationship()
@@ -351,8 +351,8 @@ class BriefingDefinition(Base):
     enabled: Mapped[bool] = mapped_column(default=True, index=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     last_evidence_cursor_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     owner_user: Mapped[User] = relationship()
     tenant: Mapped[Tenant] = relationship()
@@ -393,7 +393,7 @@ class BriefingRun(Base):
     input_text: Mapped[str] = mapped_column(Text, default="")
     output_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     briefing: Mapped[BriefingDefinition] = relationship()
@@ -425,7 +425,7 @@ class ApiKey(Base):
     key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     key_prefix: Mapped[str] = mapped_column(String(32))
     is_active: Mapped[bool] = mapped_column(default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     tenant: Mapped["Tenant"] = relationship()
     project: Mapped["Project | None"] = relationship()
@@ -442,8 +442,8 @@ class ChatSession(Base):
     title: Mapped[str] = mapped_column(String(255), default="New Chat")
     is_resolved: Mapped[bool] = mapped_column(default=False)
     in_memory: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     user: Mapped[User] = relationship()
     tenant: Mapped[Tenant | None] = relationship()
@@ -469,7 +469,7 @@ class ChatMessageDB(Base):
     model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     node_timings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
 
@@ -508,7 +508,7 @@ class KgEntity(Base):
     name: Mapped[str] = mapped_column(String(512), index=True)
     type: Mapped[str] = mapped_column(String(64))  # PERSON, ORGANIZATION, CONCEPT, etc.
     canonical_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # cluster id
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 class KgRelation(Base):
@@ -525,7 +525,7 @@ class KgRelation(Base):
     source_type: Mapped[str] = mapped_column(String(32), index=True)
     tenant_id: Mapped[int] = mapped_column(Integer, index=True)
     project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 class KgEntityChunk(Base):
@@ -540,7 +540,7 @@ class KgEntityChunk(Base):
     source_type: Mapped[str] = mapped_column(String(32), index=True)
     tenant_id: Mapped[int] = mapped_column(Integer, index=True)
     project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 def init_db() -> None:

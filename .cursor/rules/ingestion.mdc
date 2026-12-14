@@ -46,23 +46,7 @@ chunks = splitter.split_text(text)
 ```
 
 ## Qdrant Operations
-```python
-from qdrant_client import QdrantClient
-from qdrant_client.models import PointStruct
-
-client = QdrantClient(url=settings.QDRANT_URL)
-
-# Upsert chunks
-points = [
-    PointStruct(
-        id=str(uuid4()),
-        vector=embedding,
-        payload=metadata
-    )
-    for embedding, metadata in zip(embeddings, metadatas)
-]
-client.upsert(collection_name="knowledge_chunks", points=points)
-```
+Use `app/vectordb/` for search, delete and collections, and `upsert_chunks` in `app/ingestion/common.py` for writes. Ruff `TID251` rejects new `qdrant_client` imports elsewhere; the baseline list in `backend/pyproject.toml` shrinks as callers move.
 
 ## Error Handling
 - Validate file type before processing

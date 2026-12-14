@@ -1,21 +1,17 @@
 import io
-import os
 import tempfile
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.ingestion.source_code import (
-    SUPPORTED_EXTENSIONS,
+    _find_start_line,
     chunk_source_file,
     ingest_source_directory,
-    _find_start_line,
 )
-from app.models.db import IngestionJob, Project, Tenant
-
+from app.models.db import Project, Tenant
 
 # ---------------------------------------------------------------------------
 # chunk_source_file
@@ -108,7 +104,7 @@ class TestIngestSourceDirectory:
             (node_dir / "dep.js").write_text("var x = 1;")
             (Path(tmpdir) / "app.js").write_text("var y = 2;")
 
-            total = ingest_source_directory(
+            ingest_source_directory(
                 dir_path=Path(tmpdir),
                 tenant_id=1,
                 project_id=1,

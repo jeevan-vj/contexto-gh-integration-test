@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select
 
 from app.models.db import ConnectorInstance, ConnectorSyncItem, SessionLocal
+from app.timeutil import utc_now_naive
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,7 @@ def save_cursor(instance_id: int, cursor_dt: datetime) -> None:
         inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
         if not inst:
             return
-        normalized = _normalize_datetime(cursor_dt) or datetime.utcnow()
+        normalized = _normalize_datetime(cursor_dt) or utc_now_naive()
         inst.sync_cursor = json.dumps({"last_synced_at": normalized.replace(tzinfo=UTC).isoformat()})
         db.commit()
     finally:
@@ -129,7 +130,7 @@ def record_item(
                 ConnectorSyncItem.source_type == source_type,
             )
         )
-        seen = _normalize_datetime(seen_at) or datetime.utcnow()
+        seen = _normalize_datetime(seen_at) or utc_now_naive()
         external_updated = _normalize_datetime(external_updated_at)
         if row:
             row.content_hash = content_hash
@@ -189,7 +190,7 @@ def touch_item(
         )
         if not row:
             return
-        row.last_seen_at = _normalize_datetime(seen_at) or datetime.utcnow()
+        row.last_seen_at = _normalize_datetime(seen_at) or utc_now_naive()
         if external_updated_at is not None:
             row.external_updated_at = _normalize_datetime(external_updated_at)
         db.commit()
@@ -206,7 +207,7 @@ def list_unseen(
 ) -> list[ConnectorSyncItem]:
     db = SessionLocal()
     try:
-        started = _normalize_datetime(run_started_at) or datetime.utcnow()
+        started = _normalize_datetime(run_started_at) or utc_now_naive()
         stmt = select(ConnectorSyncItem).where(
             ConnectorSyncItem.connector_instance_id == connector_instance_id,
             ConnectorSyncItem.last_seen_at < started,
