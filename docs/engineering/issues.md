@@ -1380,3 +1380,37 @@ Keep process-level tests alongside direct function tests. Do not infer answer qu
 ### Date
 
 2026-12-14
+
+## Same file path in two repositories overwrote source-code evidence
+
+### Symptoms
+
+Indexing two repositories into one project left only the last repository's chunks for any shared relative path. Source-code citations returned `repo=None`.
+
+### Root cause
+
+Source-code point IDs and stale-revision deletion keyed on `tenant:project:source_type:source_name`, and `source_name` was the relative path. The second repository reused the first repository's point IDs, and its stale-revision delete removed the rest. Synthesis read `metadata.repo`, while ingest writes `repo` at the payload top level.
+
+### Investigation
+
+An in-memory Qdrant run on HEAD `87cae85` ingested `src/retry.py` for `acme/payments` and `globex/payments`. One point remained, from `globex/payments`.
+
+### Solution
+
+EKR-005 adds a `source_key` payload field (`provider|repo|relative_path` for source code, `source_name` otherwise). Point IDs and identity filters use it. Pre-`source_key` points of the same repository are removed on re-ingest, and `backend/scripts/cleanup_legacy_source_code_points.py` removes the rest. Synthesis reads the top-level `repo`. Git-URL ingest records owner-qualified repo names.
+
+### Verification
+
+`backend/tests/test_source_identity.py` (36 tests) runs against stored points in an in-memory Qdrant collection, including cross-tenant, cross-project and cross-provider deletes. A live run on the contexto-dev Qdrant server repeated the scenario in a throwaway collection. 31 of 31 code mutations were caught.
+
+### Prevention
+
+Repository-scoped ingest must pass `repo` and `repo_provider` to `upsert_chunks`. See Decision 7 in `docs/CONNECTOR_EXTENSION.md`.
+
+### Related files
+
+`backend/app/indexing/source_identity.py`, `backend/app/indexing/fingerprint.py`, `backend/app/indexing/versioned_upsert.py`, `backend/app/ingestion/common.py`, `backend/app/ingestion/source_code.py`, `backend/app/api/ingest.py`, `backend/app/agents/synthesis.py`
+
+### Date
+
+2026-12-14

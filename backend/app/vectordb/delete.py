@@ -79,11 +79,13 @@ def delete_chunks_by_repo(
     tenant_id: int,
     project_id: int,
     repo: str,
+    repo_provider: str | None = None,
 ) -> int:
     """Delete all source_code chunks for a given repo.
 
     Call before full repo sync to remove chunks from deleted/renamed files
-    and ensure a clean re-index. Uses metadata.repo for filtering.
+    and ensure a clean re-index. With `repo_provider`, the same repo name on
+    another provider is kept; points written before `repo_provider` still match.
     """
     settings = get_settings()
     client = get_qdrant_client()
@@ -94,8 +96,14 @@ def delete_chunks_by_repo(
         qm.FieldCondition(key="source_type", match=qm.MatchValue(value="source_code")),
         qm.FieldCondition(key="repo", match=qm.MatchValue(value=repo)),
     ]
+    should_conditions: list[qm.Condition] | None = None
+    if repo_provider is not None:
+        should_conditions = [
+            qm.FieldCondition(key="repo_provider", match=qm.MatchValue(value=repo_provider)),
+            qm.IsEmptyCondition(is_empty=qm.PayloadField(key="repo_provider")),
+        ]
 
-    selector = qm.FilterSelector(filter=qm.Filter(must=must_conditions))
+    selector = qm.FilterSelector(filter=qm.Filter(must=must_conditions, should=should_conditions))
     client.delete(
         collection_name=settings.qdrant_collection,
         points_selector=selector,
@@ -105,5 +113,6 @@ def delete_chunks_by_repo(
         tenant_id=tenant_id,
         project_id=project_id,
         repo=repo,
+        repo_provider=repo_provider,
     )
     return 0

@@ -36,6 +36,19 @@ After each successful `upsert_chunks`, the tenant row stores:
 
 Use the API or UI banner when `mismatch` is true between index metadata and current env.
 
+## Source-code identity reindex (EKR-005, 2026-12-14)
+
+Source-code points now carry `source_key = provider|repo|relative_path`, and their point IDs derive from it. Points indexed before this change have no `source_key`. Non-code sources keep their IDs and need no action.
+
+A re-ingest or connector resync of a repository removes that repository's legacy points. For repositories you will not resync, or to clear points from removed repositories:
+
+1. Count legacy points without deleting:
+   `cd backend && python scripts/cleanup_legacy_source_code_points.py --dry-run [--tenant-id X] [--project-id Y]`
+2. Delete them with the same command without `--dry-run`. A delete without `--tenant-id` exits 2 unless you add `--all-tenants`. A second run reports `matched: 0`.
+3. Resync each repository (connector sync, `POST /api/ingest/source-code-git`, or zip upload) so its code is indexed with `source_key`.
+
+Run step 1 against the target instance's `QDRANT_URL` and `QDRANT_COLLECTION`. Git-URL ingests now record owner-qualified repo names (`acme/api` instead of `api`), so points ingested earlier under the short name only leave through this cleanup.
+
 ## Health checks
 
 - `GET /api/llm/status` — chat + embedding probe (E6)

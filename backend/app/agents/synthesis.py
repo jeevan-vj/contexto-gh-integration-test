@@ -384,12 +384,12 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_item["start_line"] = payload.get("start_line") or meta.get("start_line")
             evidence_item["end_line"] = payload.get("end_line") or meta.get("end_line")
             evidence_item["language"] = payload.get("language") or meta.get("language")
-            evidence_item["repo"] = meta.get("repo")
+            evidence_item["repo"] = payload.get("repo") or meta.get("repo")
             evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
 
         if source_type.startswith("github_"):
             meta = payload.get("metadata", {})
-            evidence_item["repo"] = meta.get("repo")
+            evidence_item["repo"] = payload.get("repo") or meta.get("repo")
             evidence_item["issue_number"] = meta.get("issue_number")
             evidence_item["pr_number"] = meta.get("pr_number")
             evidence_item["state"] = meta.get("state")

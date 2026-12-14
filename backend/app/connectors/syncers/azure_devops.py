@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from app.connectors.syncers.base import BaseSyncer, SyncResult
+from app.indexing.source_identity import AZURE_DEVOPS_PROVIDER
 from app.ingestion.source_code import ingest_source_directory
 from app.logging import get_logger
 from app.vectordb.delete import delete_chunks_by_repo
@@ -299,6 +300,7 @@ class AzureDevOpsSyncer(BaseSyncer):
                     tenant_id=self.tenant_id,
                     project_id=self.project_id,
                     repo=full_repo_name,
+                    repo_provider=AZURE_DEVOPS_PROVIDER,
                 )
                 proc = subprocess.run(
                     ["git", "clone", "--depth", "1", clone_url, str(target_dir)],
@@ -318,6 +320,7 @@ class AzureDevOpsSyncer(BaseSyncer):
                     project_id=self.project_id,
                     repo_name=full_repo_name,
                     source_url_prefix=source_url_prefix,
+                    repo_provider=AZURE_DEVOPS_PROVIDER,
                 )
                 total += count
             finally:

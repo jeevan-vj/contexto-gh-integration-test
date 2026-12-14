@@ -13,7 +13,13 @@ Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlie
 - `backend/scripts/e2e_enterprise_msp.py` starts chat queries only after every manifest entry reports `completed`. Failed, denied, unreadable, unknown and timed-out jobs set `queries_blocked`, record a reason and exit 1. `coverage` compares the report to the manifest.
 - Validated in factory run `20261214-ekr-021`: 8 contract rows exit 0 including a live `:8100` ingest-only run (18 of 18, 16 observed `queued` first), `Verdict: PASS`, handoff gate exit 0. The live check needs `ASYNC_INGEST_ENABLED=true` and a Celery worker. See the EKR-021 progress log entry in the backlog.
 
-Next harness prompt: “/factory-run Implement EKR-005 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. It unblocks EKR-006, which every remaining incident-recall item (EKR-023 to EKR-032) waits on. Stop for plan confirmation.”
+### EKR-005 repository-qualified source identity (2026-12-14, done)
+
+- Source-code points carry `source_key = provider|repo|relative_path`. Point IDs, stale-revision deletion and the delete-before path use it, so two repos with the same path no longer overwrite each other. Non-code IDs are unchanged. Citations now return `repo`. Git-URL ingest records owner-qualified names (`acme/api`). `delete_chunks_by_repo` takes `repo_provider`.
+- Validated in factory run `20261214-ekr-005`: 10 contract rows exit 0 including a live contexto-dev Qdrant check, `Verdict: PASS`, handoff gate exit 0, 31 of 31 mutations caught. Decision 7 in `docs/CONNECTOR_EXTENSION.md`; reindex steps in `docs/EMBEDDING_OPS.md`.
+- Before promoting to the daily instance: run `backend/scripts/cleanup_legacy_source_code_points.py --dry-run`, then resync repositories. Follow-ups are in the EKR-005 progress log entry.
+
+Next harness prompt: “/factory-run Implement EKR-006 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-005 is done. Consider carrying the path-keyed read paths (`search_chunks_by_source`, synthesis relevant-file dedup) from the EKR-005 follow-ups. Stop for plan confirmation.”
 
 Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 

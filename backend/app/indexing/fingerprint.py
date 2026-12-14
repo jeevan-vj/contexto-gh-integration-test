@@ -6,10 +6,11 @@ import hashlib
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import select
+
 from app.config import Settings, get_settings
 from app.llm.health import _embedding_model_name
 from app.models.db import SessionLocal, Tenant
-from sqlalchemy import select
 
 INDEX_NAMESPACE = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
@@ -39,8 +40,9 @@ def stable_chunk_point_id(
     source_type: str,
     source_name: str,
     chunk_index: int,
+    source_key: str | None = None,
 ) -> str:
-    key = f"{tenant_id}:{project_id}:{source_type}:{source_name}:{chunk_index}"
+    key = f"{tenant_id}:{project_id}:{source_type}:{source_key or source_name}:{chunk_index}"
     return str(uuid.uuid5(INDEX_NAMESPACE, key))
 
 

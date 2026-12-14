@@ -15,6 +15,8 @@ from app.logging import get_logger
 
 logger = get_logger(__name__)
 
+UPLOAD_PROVIDER = "upload"
+
 LANG_MAP: dict[str, Language] = {
     ".py": Language.PYTHON,
     ".js": Language.JS,
@@ -101,6 +103,7 @@ def ingest_source_file(
     project_id: int,
     repo_name: str,
     source_url_prefix: str = "",
+    repo_provider: str = UPLOAD_PROVIDER,
 ) -> int:
     """Ingest a single source file and return the number of chunks created."""
     ext = file_path.suffix.lower()
@@ -126,6 +129,7 @@ def ingest_source_file(
         source_url=source_url,
         chunks=chunks,
         repo=repo_name,
+        repo_provider=repo_provider,
     )
 
 
@@ -136,6 +140,7 @@ def ingest_source_directory(
     project_id: int,
     repo_name: str,
     source_url_prefix: str = "",
+    repo_provider: str = UPLOAD_PROVIDER,
 ) -> int:
     """Walk *dir_path*, ingest every supported source file, return total chunk count."""
     total_chunks = 0
@@ -161,6 +166,7 @@ def ingest_source_directory(
                 project_id=project_id,
                 repo_name=repo_name,
                 source_url_prefix=source_url_prefix,
+                repo_provider=repo_provider,
             )
             total_chunks += count
             file_count += 1

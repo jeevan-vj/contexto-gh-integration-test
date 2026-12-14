@@ -16,16 +16,16 @@ from app.models.db import Project, Tenant
 
 class TestDeriveRepoName:
     def test_github_url(self):
-        assert _derive_repo_name("https://github.com/org/my-repo.git") == "my-repo"
+        assert _derive_repo_name("https://github.com/org/my-repo.git") == "org/my-repo"
 
     def test_url_without_git_suffix(self):
-        assert _derive_repo_name("https://github.com/org/my-repo") == "my-repo"
+        assert _derive_repo_name("https://github.com/org/my-repo") == "org/my-repo"
 
     def test_trailing_slash(self):
-        assert _derive_repo_name("https://github.com/org/my-repo/") == "my-repo"
+        assert _derive_repo_name("https://github.com/org/my-repo/") == "org/my-repo"
 
     def test_gitlab_url(self):
-        assert _derive_repo_name("https://gitlab.com/group/sub/project.git") == "project"
+        assert _derive_repo_name("https://gitlab.com/group/sub/project.git") == "group/sub/project"
 
 
 class TestBuildGithubBlobPrefix:
@@ -67,7 +67,7 @@ class TestIngestSourceCodeGit:
         data = response.json()
         assert data["status"] == "completed"
         assert data["source_type"] == "source_code"
-        assert data["source_name"] == "test-repo"
+        assert data["source_name"] == "example/test-repo"
 
         mock_run.assert_called_once()
         call_args = mock_run.call_args
@@ -77,7 +77,7 @@ class TestIngestSourceCodeGit:
         mock_ingest.assert_called_once()
         ingest_kwargs = mock_ingest.call_args[1]
         assert ingest_kwargs["tenant_id"] == test_tenant.id
-        assert ingest_kwargs["repo_name"] == "test-repo"
+        assert ingest_kwargs["repo_name"] == "example/test-repo"
         assert "blob/HEAD" in ingest_kwargs["source_url_prefix"]
 
     @patch("app.api.ingest.ingest_source_directory")

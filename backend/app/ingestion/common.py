@@ -5,6 +5,7 @@ from qdrant_client.http import models as qm
 
 from app.config import get_settings
 from app.indexing.fingerprint import update_tenant_index_metadata
+from app.indexing.source_identity import build_source_key, source_identity_filter
 from app.indexing.versioned_upsert import upsert_chunks_versioned
 from app.ingestion.chunking import (
     chunk_text_recursive,
@@ -12,8 +13,6 @@ from app.ingestion.chunking import (
     expand_parent_child_chunks,
 )
 from app.llm import get_embeddings
-from app.llm.health import _embedding_model_name
-from app.models.db import SessionLocal, Tenant
 from app.vectordb.client import get_qdrant_client
 from app.vectordb.delete import delete_chunks_by_source
 
@@ -42,6 +41,7 @@ def upsert_chunks(
     source_url: str,
     chunks: list[dict],
     repo: str | None = None,
+    repo_provider: str | None = None,
     source_updated_at: datetime | None = None,
 ) -> int:
     """Upsert chunks using versioned replacement (stable IDs + revision cleanup)."""
@@ -55,6 +55,7 @@ def upsert_chunks(
             source_url=source_url,
             chunks=chunks,
             repo=repo,
+            repo_provider=repo_provider,
         )
     return upsert_chunks_versioned(
         tenant_id=tenant_id,
@@ -64,6 +65,7 @@ def upsert_chunks(
         source_url=source_url,
         chunks=chunks,
         repo=repo,
+        repo_provider=repo_provider,
         source_updated_at=source_updated_at,
     )
 
@@ -77,15 +79,37 @@ def upsert_chunks_legacy_delete_before(
     source_url: str,
     chunks: list[dict],
     repo: str | None = None,
+    repo_provider: str | None = None,
 ) -> int:
     """Legacy delete-before-upsert path retained for rollback only."""
-    delete_chunks_by_source(
-        tenant_id=tenant_id,
-        project_id=project_id,
-        source_name=source_name,
-        source_type=source_type,
-    )
     settings = get_settings()
+    source_key = build_source_key(
+        source_type=source_type,
+        source_name=source_name,
+        repo=repo,
+        repo_provider=repo_provider,
+    )
+    if source_key == source_name:
+        delete_chunks_by_source(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            source_name=source_name,
+            source_type=source_type,
+        )
+    else:
+        get_qdrant_client().delete(
+            collection_name=settings.qdrant_collection,
+            points_selector=qm.FilterSelector(
+                filter=source_identity_filter(
+                    tenant_id=tenant_id,
+                    project_id=project_id,
+                    source_type=source_type,
+                    source_name=source_name,
+                    source_key=source_key,
+                    repo=repo,
+                )
+            ),
+        )
     chunks = expand_parent_child_chunks(
         chunks,
         enabled=settings.rag_parent_child_chunks_enabled,
@@ -93,7 +117,10 @@ def upsert_chunks_legacy_delete_before(
     )
     embeddings_model = get_embeddings(settings)
 
-    from app.ingestion.contextual import build_context_prefix, contextualize_for_embedding
+    from app.ingestion.contextual import (
+        build_context_prefix,
+        contextualize_for_embedding,
+    )
 
     embed_texts: list[str] = []
     for item in chunks:
@@ -129,6 +156,7 @@ def upsert_chunks_legacy_delete_before(
             "project_id": str(project_id),
             "source_type": source_type,
             "source_name": source_name,
+            "source_key": source_key,
             "source_url": source_url,
             "chunk_text": chunk["text"],
             "video_start_time": chunk.get("video_start_time"),
@@ -143,6 +171,8 @@ def upsert_chunks_legacy_delete_before(
         }
         if repo is not None:
             payload["repo"] = repo
+        if repo_provider is not None:
+            payload["repo_provider"] = repo_provider
 
         if hybrid:
             vector = {"dense": dense_vectors[i], "sparse": sparse_vectors[i]}

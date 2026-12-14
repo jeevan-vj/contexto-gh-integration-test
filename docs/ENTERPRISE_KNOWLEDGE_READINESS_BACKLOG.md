@@ -88,7 +88,7 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] EKR-002: Enforce tenant and project binding on every scoped write
 - [ ] EKR-003: Bind chat attachments to owner and scope
 - [ ] EKR-004: Separate connector delta sync from snapshot reconciliation
-- [ ] EKR-005: Add repository-qualified source identity
+- [x] EKR-005: Add repository-qualified source identity
 - [ ] EKR-006: Persist citation chunk identity end to end
 - [ ] EKR-007: Remove unsupported citation fallbacks
 - [ ] EKR-008: Add a durable incident-memory projection outbox
@@ -285,8 +285,8 @@ Jira and Confluence syncer tests live in `test_connector_delta_reconciliation.py
 ### EKR-005: Add repository-qualified source identity
 
 - Priority: `P0`
-- Status: `todo`
-- Claim: unclaimed
+- Status: `done` (validated 2026-12-14, see progress log)
+- Claim: `20261214-ekr-005`
 - Dependencies: none
 - Primary targets:
   - `backend/app/ingestion/source_code.py`
@@ -1311,6 +1311,39 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-14: EKR-005
+
+- Status: `done`
+- Factory run: `20261214-ekr-005`
+- Implementer: parent agent. Reviewer: fresh Task. Validator: fresh Task.
+- Changed files: `backend/app/indexing/source_identity.py` (new), `backend/app/indexing/fingerprint.py`, `backend/app/indexing/versioned_upsert.py`, `backend/app/ingestion/common.py`, `backend/app/ingestion/source_code.py`, `backend/app/vectordb/delete.py`, `backend/app/vectordb/collections.py`, `backend/app/api/ingest.py`, `backend/app/agents/synthesis.py`, GitHub and Azure DevOps syncers, `backend/scripts/cleanup_legacy_source_code_points.py` (new), `backend/tests/test_source_identity.py` (new, 36 tests), `backend/tests/test_source_code_git_ingest.py`
+- Red evidence: `proof/red/collision-demo-head.txt` (HEAD `87cae85`: two repos with `src/retry.py`, one point stored, `acme/payments` left with 0 points). `proof/red/pytest-red.txt` (collection error), `proof/red/git-ingest-red.txt` (5 failed), fix loop 1 `proof/red/fix-loop-1-red.txt` (4 failed).
+- Revision and environment: validated on HEAD `87cae85` plus the uncommitted slice. In-memory Qdrant for tests; live row on the contexto-dev Qdrant server `:6334` in a throwaway collection. Hashes in `proof/validator/environment.txt`.
+- Acceptance evidence per ID:
+  - AC1: same path in two repos, and the same repo name on two providers, store disjoint point sets. `TestNoCollision`, 4 passed.
+  - AC2: re-ingesting one repo leaves the other byte-identical; re-ingest (versioned and delete-before paths) and `delete_chunks_by_repo` never cross tenant, project or provider. 7 passed.
+  - AC3: identical re-ingest keeps point IDs and one revision; non-code IDs equal the pre-change formula. 4 passed.
+  - AC4: payload keeps `source_name`/`file_path` as the relative path plus `repo`, `repo_provider`, `source_key`; evidence and citations return `repo`; owner-qualified git-URL names; syncers pass `github.com` / `dev.azure.com`. 16 passed.
+  - AC5: re-ingest removes only the same repo's legacy points; cleanup honours scope and dry-run, second run 0, CLI refuses an unscoped delete without `--all-tenants`. 5 passed.
+- Independent rerun: `validation-report.md` `Verdict: PASS`, 10 rows exit 0, 8 validator mutations caught, handoff gate exit 0.
+- Required commands:
+  - `pytest tests/test_source_identity.py -q` -> exit 0, 36 passed
+  - `pytest tests/test_source_code_ingestion.py tests/test_indexing_versioned.py -q` -> exit 0 (inside the 98-test regression row)
+- Additional commands:
+  - Wider regression (graph/KG enqueue, contextual upsert, index metadata, connector syncers, delta reconciliation) -> 45 passed
+  - `uvx ruff check` new files strict, touched indexing files with pre-existing `BLE001` ignored -> clean
+  - Mutation checks: `proof/green/mutations.txt`, 31 of 31 caught
+  - Live: `proof/green/live_identity.py` on contexto-dev Qdrant -> every check PASS, collection dropped. Cleanup CLI dry-run on contexto-dev `knowledge_chunks`: 1 legacy point matched, none deleted.
+- Problems found and fixed:
+  - Review must-fix: no test pinned tenant/project in the identity delete filter (a mutation stripping both survived). Added `TestScopeIsolation`.
+  - Owner-qualified names made `delete_chunks_by_repo` able to delete a same-named repo from another provider. It now takes `repo_provider` and the syncers pass it.
+  - One mutation in the first harness run did not disable the code it targeted; rewritten.
+- Docs updated: `docs/CONNECTOR_EXTENSION.md` Decision 7, `docs/EMBEDDING_OPS.md` "Source-code identity reindex", `docs/engineering/issues.md`.
+- Follow-up risks:
+  - KG extraction, `search_chunks_by_source` (MCP `get_document_content`, knowledge tools) and synthesis relevant-file dedup still key on path, so two repos sharing a path merge on those read paths within one project.
+  - Case differences and `*.visualstudio.com` URLs give one repository two identities (duplicates, no data loss). Zip uploads without `repo_name` share `uploaded-repo`.
+  - Existing source-code points stay legacy until each repo is resynced or the cleanup runs.
 
 ### 2026-12-14: EKR-021
 

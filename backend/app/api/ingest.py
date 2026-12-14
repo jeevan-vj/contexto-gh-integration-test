@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -275,11 +276,15 @@ def ingest_source_code(
 
 
 def _derive_repo_name(repo_url: str) -> str:
-    """Extract a human-readable repo name from a git URL."""
-    segment = repo_url.rstrip("/").rsplit("/", 1)[-1]
-    if segment.endswith(".git"):
-        segment = segment[:-4]
-    return segment or "repo"
+    """Owner-qualified repo path from a git URL (`acme/api`, `group/sub/project`)."""
+    path = urlsplit(repo_url.strip()).path.strip("/").removesuffix(".git")
+    segments = [unquote(segment) for segment in path.split("/") if segment and segment != "_git"]
+    return "/".join(segments) or "repo"
+
+
+def _derive_repo_provider(repo_url: str) -> str:
+    """Lower-case host of a git URL, without credentials or port."""
+    return urlsplit(repo_url.strip()).hostname or "git"
 
 
 def _build_github_blob_prefix(repo_url: str) -> str:
@@ -304,6 +309,7 @@ def ingest_source_code_git(
         raise HTTPException(status_code=400, detail="Only HTTPS git URLs are supported")
 
     repo_name = payload.repo_name.strip() or _derive_repo_name(repo_url)
+    repo_provider = _derive_repo_provider(repo_url)
 
     job = IngestionJob(
         tenant_id=payload.tenant_id,
@@ -321,7 +327,7 @@ def ingest_source_code_git(
     clone_dir = Path(tempfile.mkdtemp())
     try:
         result = subprocess.run(
-            ["git", "clone", "--depth", "1", repo_url, str(clone_dir / repo_name)],
+            ["git", "clone", "--depth", "1", repo_url, str(clone_dir / "repo")],
             capture_output=True,
             text=True,
             timeout=GIT_CLONE_TIMEOUT_SECONDS,
@@ -331,7 +337,7 @@ def ingest_source_code_git(
             logger.warning("git_clone_failed", repo_url=repo_url, stderr=stderr)
             raise HTTPException(status_code=400, detail=f"Git clone failed: {stderr[:300]}")
 
-        source_root = clone_dir / repo_name
+        source_root = clone_dir / "repo"
         source_url_prefix = _build_github_blob_prefix(repo_url)
 
         chunk_count = ingest_source_directory(
@@ -340,6 +346,7 @@ def ingest_source_code_git(
             project_id=payload.project_id,
             repo_name=repo_name,
             source_url_prefix=source_url_prefix,
+            repo_provider=repo_provider,
         )
         job.status = "completed"
         logger.info("git_ingestion_completed", job_id=job.id, repo_url=repo_url, chunk_count=chunk_count)

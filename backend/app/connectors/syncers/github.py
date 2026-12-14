@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from app.connectors.syncers.base import BaseSyncer, SyncResult
+from app.indexing.source_identity import GITHUB_PROVIDER
 from app.ingestion.source_code import ingest_source_directory
 from app.logging import get_logger
 from app.vectordb.delete import delete_chunks_by_repo
@@ -105,6 +106,7 @@ class GitHubSyncer(BaseSyncer):
                             tenant_id=self.tenant_id,
                             project_id=self.project_id,
                             repo=repo,
+                            repo_provider=GITHUB_PROVIDER,
                         )
                         n = await self._sync_code(repo)
                         result.items_synced += n
@@ -166,6 +168,7 @@ class GitHubSyncer(BaseSyncer):
                         tenant_id=self.tenant_id,
                         project_id=self.project_id,
                         repo=repo,
+                        repo_provider=GITHUB_PROVIDER,
                     )
                     n = await self._sync_code(repo)
                     result.items_synced += n
@@ -234,6 +237,7 @@ class GitHubSyncer(BaseSyncer):
                         tenant_id=self.tenant_id,
                         project_id=self.project_id,
                         repo=repo,
+                        repo_provider=GITHUB_PROVIDER,
                     )
                     n = await self._sync_code(repo)
                     result.items_synced += n
@@ -274,6 +278,7 @@ class GitHubSyncer(BaseSyncer):
                 project_id=self.project_id,
                 repo_name=repo,
                 source_url_prefix=source_url_prefix,
+                repo_provider=GITHUB_PROVIDER,
             )
             logger.info("github_code_synced", repo=repo, chunks=count)
             return count

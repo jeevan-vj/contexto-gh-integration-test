@@ -180,6 +180,32 @@ This section captures the **current architecture decisions**, the concrete imple
 - Per-file git diff sync across all providers is higher complexity and error-prone.
 - Existing GitHub approach already uses safe full repo refresh semantics.
 
+### Decision 7: Repository-qualified `source_key` for source code (EKR-005, 2026-12-14)
+
+**Problem**
+- Source-code points used the relative path as `source_name`, and point IDs plus stale-revision deletion keyed on `tenant:project:source_type:source_name`. Two repositories in one project with the same path (for example `src/app.py`) shared point IDs. On contexto-dev code, ingesting `acme/payments` and then `globex/payments` left 0 `acme/payments` points.
+- Synthesis read `repo` from `metadata`, but ingest writes it at the payload top level, so source-code citations returned `repo=None`.
+- `_derive_repo_name` kept only the last URL segment, so `github.com/acme/api` and `github.com/globex/api` both became `api`.
+
+**Decision**
+- Add a `source_key` payload field, built by `build_source_key` in `backend/app/indexing/source_identity.py`. For `source_code` with a repo it is `provider|repo|relative_path`; for every other source type it equals `source_name`, so their point IDs and delete filters are unchanged.
+- `source_name` stays the readable relative path for citations. Payloads also carry `repo` and `repo_provider`.
+- Point IDs (`stable_chunk_point_id(source_key=...)`), stale-revision deletion and the legacy delete-before path match on `source_identity_filter`. For source code that filter matches `source_key`, or a pre-`source_key` point with the same `source_name` and `repo`.
+- Providers are hosts: `github.com` (GitHub syncer), `dev.azure.com` (Azure DevOps syncer), the URL host (git-URL ingest), `upload` (zip upload). The same GitHub repository indexed by the connector and by URL shares one identity.
+- `_derive_repo_name` returns the owner-qualified path (`acme/api`, `group/sub/project`, `org/proj/repo` with Azure `_git/` removed). The git-URL job `source_name` changes accordingly.
+- `delete_chunks_by_repo(repo_provider=...)` deletes only that provider's points plus points written before `repo_provider`. The GitHub and Azure DevOps syncers pass `GITHUB_PROVIDER` / `AZURE_DEVOPS_PROVIDER` from `source_identity.py` to both the delete and the ingest. Without this, owner-qualified git-URL names made a GitHub resync of `acme/payments` delete a GitLab `acme/payments` in the same project.
+- Not changed: source code is not in the connector delta ledger (repos are replaced through `delete_chunks_by_repo`), and `should_project_source` excludes `source_code`, so neither needed a new identity.
+
+**Follow-ups (recorded, not done)**
+- KG extraction and `search_chunks_by_source` (MCP `get_document_content`, `rag/knowledge_tools.py`) still key on `source_name`, so two repos sharing a path return interleaved chunks within one project. Synthesis dedups relevant files by `file_path` alone. The legacy delete-before path skips KG cleanup for source code.
+- `_derive_repo_name` percent-decodes segments but does not normalise case, and `*.visualstudio.com` URLs yield a different identity than the Azure DevOps syncer. The result is duplicate points, not data loss.
+- Zip uploads that omit `repo_name` share `upload|uploaded-repo|...`.
+
+**Constraints**
+- Do not fold `source_key` into `source_name`. Citations, contextual prefixes and existing non-code identities depend on `source_name`.
+- New repository-scoped source types must pass `repo` and `repo_provider` to `upsert_chunks` or they fall back to path-only identity.
+- Legacy points are removed by a re-ingest of the same repository, or by `backend/scripts/cleanup_legacy_source_code_points.py` (see `docs/EMBEDDING_OPS.md`).
+
 ---
 
 ## Problems faced and the solutions applied
@@ -267,6 +293,7 @@ This section captures the **current architecture decisions**, the concrete imple
   - reconcile deletions only after a complete listing, scoped by `source_name_prefix` (see Decision 3a)
   - process provider tombstones when the API returns them (SharePoint drive delta, Teams `deletedDateTime`)
 - Keep source identity stable (`source_name`) so dedup/deletes remain correct.
+- Source code identity is `source_key = provider|repo|relative_path` (Decision 7). Pass `repo` and `repo_provider` for every repository-scoped ingest.
 - Teams/OneNote instances must keep `config.auth_mode == "delegated"` so Graph uses the OAuth user token for `/me` discovery and sync.
 - Any new source type must be added in:
   - `Citation.source_type` (`backend/app/models/schemas.py`)
