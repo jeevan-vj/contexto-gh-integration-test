@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 import respx
 from httpx import Request, Response
 from typer.testing import CliRunner
@@ -15,6 +16,38 @@ runner = CliRunner()
 
 def _sse(*events: dict) -> str:
     return "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+
+
+@pytest.mark.parametrize("option", ["--json", "--no-stream"])
+@pytest.mark.parametrize("draft", ["draft", ""])
+@respx.mock
+def test_buffered_ask_uses_final_answer(monkeypatch, option, draft):
+    monkeypatch.setenv("CONTEXTO_API_KEY", "ctxo_test")
+    events = _sse(
+        {"type": "token", "payload": {"text": draft}},
+        {"type": "citation", "payload": {"source_name": "incident.md"}},
+        {"type": "done", "payload": {"answer": "Final finding"}},
+    )
+    respx.post("http://localhost:8000/api/chat").mock(return_value=Response(200, text=events))
+    result = runner.invoke(app, ["ask", option], input="What fixed it?")
+    assert result.exit_code == 0
+    if option == "--json":
+        payload = json.loads(result.stdout)
+        assert payload["answer"] == "Final finding"
+        assert payload["citations"] == [{"source_name": "incident.md"}]
+    else:
+        assert result.stdout.strip() == "Final finding"
+
+
+@pytest.mark.parametrize("end", ["", _sse({"type": "done", "payload": {"answer": ""}})])
+@respx.mock
+def test_ask_rejects_missing_or_empty_final_answer(monkeypatch, end):
+    monkeypatch.setenv("CONTEXTO_API_KEY", "ctxo_test")
+    events = _sse({"type": "token", "payload": {"text": "draft"}}) + end
+    respx.post("http://localhost:8000/api/chat").mock(return_value=Response(200, text=events))
+    result = runner.invoke(app, ["ask", "--json", "What fixed it?"])
+    assert result.exit_code != 0
+    assert result.stdout == ""
 
 
 @respx.mock

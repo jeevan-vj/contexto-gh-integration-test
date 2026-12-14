@@ -250,9 +250,11 @@ export function useChatStream({
         return;
       }
 
-      if (fullAnswer) {
-        const donePayload = donePayloadRef.current;
-        const normalizedAnswer = normalizeAssistantAnswer(fullAnswer).trim();
+      const donePayload = donePayloadRef.current;
+      const savedAnswer = donePayload?.answer?.trim() ?? "";
+      const visibleAnswer = savedAnswer || fullAnswer;
+      if (visibleAnswer) {
+        const normalizedAnswer = normalizeAssistantAnswer(visibleAnswer).trim();
         const assistantMessage: ChatMessage = {
           role: "assistant",
           content: normalizedAnswer,

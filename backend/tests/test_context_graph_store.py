@@ -47,6 +47,34 @@ def _resolution_source(*, tenant_id=1, project_id=10, issue_key="OPS-123", resol
 
 
 class TestContextGraphStore:
+    def test_approved_resolution_lists_override_mode_summary_template(self):
+        store = InMemoryContextGraphStore()
+        source = _resolution_source()
+        source.chunks[0]["payload"]["metadata"] = {
+            "issue_key": "OPS-123",
+            "incident_resolution_id": 7,
+            "root_causes": [{"title": "DR restore left MAX_CHANNELS at 20"}],
+            "fix_steps": [
+                "Deploy 7.2.4 before raising channels",
+                "Set MAX_CHANNELS=80",
+            ],
+        }
+        source.extra["mode_summary"] = {
+            "root_causes": [{"title": "raw heading dump"}],
+            "fix_steps": ["Redeploy previous snapshot"],
+        }
+        project_source(store, source)
+        cause = store.get_node("root_cause:1:7:0")
+        first_action = store.get_node("action:1:7:0")
+        second_action = store.get_node("action:1:7:1")
+        assert cause is not None
+        assert cause.properties["title"] == "DR restore left MAX_CHANNELS at 20"
+        assert first_action is not None
+        assert first_action.properties["title"] == "Deploy 7.2.4 before raising channels"
+        assert second_action is not None
+        assert second_action.properties["title"] == "Set MAX_CHANNELS=80"
+
+
     def test_repeated_projection_is_idempotent(self):
         store = InMemoryContextGraphStore()
         store.initialize_schema()

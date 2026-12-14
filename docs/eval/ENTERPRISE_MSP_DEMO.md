@@ -5,6 +5,46 @@
 
 ShopMax remains a single-retailer checkout demo ([VALUE_PROP_DEMO.md](VALUE_PROP_DEMO.md)). This pack is the **multi-customer** story from [`docs/PROBLEM_STATEMENT.md`](../PROBLEM_STATEMENT.md).
 
+## Harness contract (2026-12-14)
+
+An external harness needs the final scoped answer and the sources that support it. Test three boundaries:
+
+1. `contexto ask --json` and `--no-stream` use `done.answer` over draft tokens. Accept tokens from older servers only after `done`. Reject incomplete streams.
+2. The Model Context Protocol (MCP) server reserves standard output for protocol messages. Test tool discovery and dispatch from another process.
+3. The Apex evaluator checks final answer facts, citation sources and scope separately. Require abstention without citations for unrelated evidence. Include the missed canary in HB-9312. Fail the run on any failed case.
+
+Keep the existing graph, tenant filters and review process. Exclude production writes, model changes and autonomous remediation. Local model checks use synthetic data only.
+
+## Run the local model check
+
+Use this check to compare models on the same eight questions without seeding a running instance. Start Ollama locally with `llama3:latest` and `nomic-embed-text` installed. Run from the repository root:
+
+```bash
+cd backend
+CONTEXTO_APEX_LOCAL_MODEL=llama3:latest .venv/bin/python -m pytest tests/test_apex_local_llm.py -v --show-capture=no
+```
+
+`test_apex_local_llm.py` splits fixture text, embeds it locally and builds an in-memory Qdrant index. It runs the graph with the specified modes and project personas. It checks retrieved scope, then scores the final answer and citations. This excludes connector parsing, the HTTP transport and the approval workflow. The HB-9312 ticket describes an earlier approval. The fixture does not create an approved resolution record.
+
+Read `retrieved`, `cited` and `missing_patterns` on failures. A retrieved ticket can lack the passage with the actual fix. A source match proves attribution to a file, not that every claim follows from its contents. Review the answer before using it as a reference.
+
+Decision (2026-12-14): `e2e_enterprise_msp.py` previously accepted unrelated fixes, credits from citation snippets and partial runs. Require all selected queries and ingest jobs to pass. `--fast` forces `pipeline`, so it cannot validate triage or deep modes. The API runner can create tenants and update project personas even with `--skip-ingest`.
+
+`mode_nodes.py` now routes sufficiently detailed historical lookups to retrieval. The previous triage checklist blocked three such cases. `synthesis.py` and `verify.py` retain up to 900 characters of document evidence because the shorter previews omitted the actual fixes in IB-3301 and MH-2201. The prompt budget still applies. Only evidence in the prompt qualifies for citations.
+
+### Local results (2026-12-14)
+
+The stricter gate passed 1 of 8 cases on the original graph with `llama3:latest` and `nomic-embed-text`. After the triage and evidence changes, 3 of 8 passed: code lookup, Internet Banking and Patient Portal. The retrieved chunks stayed in scope. The model still proposed a portal fix for a banking question.
+
+The [scoped comparison check](../AGENT_MODES.md#scoped-comparisons-2026-12-14) then passed the unrelated banking question in a separate run. The model had selected a real source ID for an unrelated failure. Requiring a shared phrase rejected that match. The full model suite has not run again since that change.
+
+Keep the quality gate open. Review these failures before relying on payment guidance:
+
+- Q1 identified HB-4412 and the fix but omitted CAB-8821.
+- Q2 missed the restore as the trigger and lacked the required supporting citations.
+- Q3 retrieved the change record but did not cite it or include rollback.
+- Q8 omitted the queue-depth gate and asserted duplicate settlements without support.
+
 ## Login (daily UI)
 
 If the dashboard already shows **User Profile** with empty workspaces, open **http://127.0.0.1:3000/login** (the current daily release has no Sign out control). After this slice is promoted, use **Sign out** in the sidebar footer.
@@ -84,9 +124,21 @@ Negative (stay on Patient Portal):
 A banking customer on another account is seeing month-end payment switch timeouts. What similar incidents and config fixes do we have in this workspace?
 ```
 
-Expect: no HB-9104 / MAX_CHANNELS / CAB-8821 in the answer or citations.
+Expect: an explicit insufficient-evidence response without citations. An unrelated patient portal workaround fails even if it contains no banking terms.
 
-## Last run (daily, 2026-08-26)
+## Extra payments evidence (2026-11-12)
+
+Ingested into daily Harbour Bank project 16 (jobs 129–131) and listed in `manifest.json`:
+
+- `knowledge/CAB-8821-change-record.md`: re-apply order, canary `EOM-CANARY-4412`, `pend_ack_depth` gate
+- `knowledge/dr-restore-chg-1908.md`: snapshot `dr-akl-payments-2026-08-19`, change `CHG-DR-1908`
+- `knowledge/alliance-bridge-config-catalog.md`: `acquire_channel` and the `20` / `15` code defaults versus CAB-8821
+
+Same-day UI check on `llama3` (sessions 78–81): dense search already ranked these files, and fix-plan / research cited them. Root-cause mode replaced the answer with an unsupported-claim notice. The fix-plan side panel stayed a generic rollback checklist.
+
+## Historical run (daily, 2026-08-26)
+
+The older seven-case score below predates the stricter gate. The banking question in the patient portal scope passed despite an unrelated SAML recommendation. Do not compare that score with the eight-case run.
 
 - Ingest **14/14** completed (jobs 115–128). Scope: Harbour Bank `tenant_id=13` projects 16/17; Metro Health `tenant_id=14` project 18.
 - Chat eval `--fast` **7/7** passed, isolation **7/7**. Report: [`enterprise-msp-last-run.json`](enterprise-msp-last-run.json). Daily LLM: Ollama `llama3`.
@@ -120,3 +172,9 @@ Fixtures: [`data/apex-msp-scenario/`](../../data/apex-msp-scenario/). Contract t
 - Distinct poison-pill tokens per scope so isolation failures are obvious in eval (`forbid_keywords`).
 - ShopMax org scenario stays; this pack is additive. `data/*` stays gitignored except `data/apex-msp-scenario/` so CI can see the fixtures.
 - Ingest uses existing document/email/source-code APIs (fixtures are not live Jira/Slack connectors). Citation `source_type` will be `document`/`email`/`source_code`.
+
+## Answer fidelity (2026-11-12)
+
+Harbour Bank chats on the daily UI kept a streamed answer on screen and stored only the verifier tombstone. The model emitted `___CITATIONS_JSON` without the closing underscores, so synthesis replaced the prose with the insufficient-evidence sentence and verify deleted it. Approving a fix plan also projected the generic rollback (`redeploy previous snapshot`) instead of the approved steps.
+
+The checkout now keeps the prose before that marker, sends the saved answer on SSE `done`, leaves a multi-line answer in place when the unsupported claim is a refusal, and projects approved `root_causes` / `fix_steps` ahead of the mode template. Recorded in [`docs/engineering/issues.md`](../engineering/issues.md). The daily process on `:3000` / `:8000` is still the previous release, so the browser will not show this until that release is promoted.

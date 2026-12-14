@@ -55,6 +55,7 @@ export type Citation = {
 };
 
 export type DonePayload = {
+  answer?: string;
   confidence?: number;
   node_timings?: Record<string, number>;
   retrieve_pass?: number;

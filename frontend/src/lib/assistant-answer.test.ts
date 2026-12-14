@@ -62,4 +62,9 @@ describe("normalizeAssistantAnswer", () => {
     const raw = "Hello world\n___CITATIONS_JSON___\n{\"citation_ids\":[]}";
     expect(normalizeAssistantAnswer(raw)).toBe("Hello world");
   });
+
+  it("strips a truncated citations delimiter", () => {
+    const raw = "Hello world\n___CITATIONS_JSON\n{\"citation_ids\":[]}";
+    expect(normalizeAssistantAnswer(raw)).toBe("Hello world");
+  });
 });

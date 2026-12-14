@@ -1,4 +1,16 @@
-const CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___";
+const CITATIONS_MARK = "CITATIONS_JSON";
+
+function citationsMarkerIndex(text: string): number {
+  const idx = text.indexOf(CITATIONS_MARK);
+  if (idx === -1) {
+    return -1;
+  }
+  let start = idx;
+  while (start > 0 && text[start - 1] === "_") {
+    start -= 1;
+  }
+  return start;
+}
 
 const EVIDENCE_HEADING_RE =
   /(?:^|\n)\s*(?:\*\*|__|`|#+\s*)?(?:Evidence|EVIDENCE)\s*:?(?:\*\*|__|`)?\s*:?\s*(?:\n+\s*)?\[/i;
@@ -42,7 +54,7 @@ export function stripEchoedEvidence(text: string): string {
   }
 
   let out = text;
-  const delimiterIdx = out.indexOf(CITATIONS_JSON_DELIMITER);
+  const delimiterIdx = citationsMarkerIndex(out);
   if (delimiterIdx !== -1) {
     out = out.slice(0, delimiterIdx).trimEnd();
   }

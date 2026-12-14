@@ -46,7 +46,7 @@ def _build_verify_prompt(answer: str, citations: list[dict]) -> str:
     compact_citations = [
         {
             "source_name": c.get("source_name"),
-            "snippet": str(c.get("snippet", ""))[:300],
+            "snippet": str(c.get("snippet", ""))[:900],
         }
         for c in citations[:8]
     ]
@@ -90,14 +90,31 @@ def _build_retry_query(state: AgentState, unsupported_claims: list[str]) -> str 
     return f"{state.get('message', '')} {claims}".strip()
 
 
+_REFUSAL_MARKERS = (
+    "don't have enough information",
+    "do not have enough information",
+    "not enough information in the knowledge base",
+    "contact support for further assistance",
+)
+
+
+def _is_refusal_claim(claim: str) -> bool:
+    lowered = claim.lower()
+    return any(marker in lowered for marker in _REFUSAL_MARKERS)
+
+
 def _strip_unsupported_claims(answer: str, unsupported_claims: list[str]) -> str:
     if not answer.strip() or not unsupported_claims:
+        return answer
+
+    claims = [claim.strip() for claim in unsupported_claims if claim.strip() and not _is_refusal_claim(claim)]
+    if not claims:
         return answer
 
     answer_lines = [line for line in answer.splitlines() if line.strip()]
     kept_lines: list[str] = []
     removed = 0
-    lowered_claims = [claim.lower() for claim in unsupported_claims]
+    lowered_claims = [claim.lower() for claim in claims]
     for line in answer_lines:
         line_lower = line.lower()
         if any(claim in line_lower for claim in lowered_claims):
@@ -105,11 +122,9 @@ def _strip_unsupported_claims(answer: str, unsupported_claims: list[str]) -> str
             continue
         kept_lines.append(line)
 
-    if removed == 0:
-        kept_lines = answer_lines
-    kept_lines.append("")
-    kept_lines.append(f"[Unsupported claim removed: {unsupported_claims[0]}]")
-    return "\n".join(kept_lines).strip()
+    if removed == 0 or kept_lines:
+        return "\n".join(kept_lines or answer_lines).strip()
+    return f"[Unsupported claim removed: {claims[0]}]"
 
 
 def _call_verify_llm(state: AgentState, settings) -> dict:

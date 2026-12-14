@@ -229,7 +229,7 @@ async def _stream_word_answer(
     for citation in citations:
         yield format_sse("citation", citation)
     if emit_done:
-        done_payload: dict = {"confidence": confidence}
+        done_payload: dict = {"confidence": confidence, "answer": safe_answer}
         if node_timings:
             done_payload["node_timings"] = node_timings
         if extra_done_fields:
@@ -257,6 +257,7 @@ async def _stream_clarify_response(
 
     done_payload: dict = {
         "confidence": 1.0,
+        "answer": safe,
         "agent_mode": normalize_agent_mode(payload.agent_mode, research_mode=payload.research_mode),
     }
     if payload.session_id:
@@ -380,6 +381,7 @@ async def _stream_chat_response(
 
         final_answer = result.get("final_answer") or {}
         final_answer["answer"] = redact_tenant_leaks(final_answer.get("answer", ""), tenant_names)
+        safe_answer = redact_pii(final_answer.get("answer", ""))
         citations = final_answer.get("citations", [])
         confidence = final_answer.get("confidence", 0.0)
         node_timings = result.get("node_timings")
@@ -387,7 +389,7 @@ async def _stream_chat_response(
         for citation in citations:
             yield format_sse("citation", citation)
 
-        done_payload: dict = {"confidence": confidence}
+        done_payload: dict = {"confidence": confidence, "answer": safe_answer}
         if node_timings:
             done_payload["node_timings"] = node_timings
         if result.get("retrieve_pass") is not None:
@@ -410,7 +412,6 @@ async def _stream_chat_response(
             done_payload["mode_summary"] = result.get("mode_summary")
 
         if payload.session_id:
-            safe_answer = redact_pii(final_answer.get("answer", ""))
             persisted = _save_messages_to_session(
                 db=db,
                 session_id=payload.session_id,

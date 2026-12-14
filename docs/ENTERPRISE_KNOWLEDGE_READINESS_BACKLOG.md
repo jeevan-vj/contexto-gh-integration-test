@@ -1,6 +1,7 @@
 # Make Contexto ready for enterprise knowledge use
 
-Last updated: 2026-11-09  
+Last updated: 2026-12-14
+
 Content type: Reference  
 Status: Active backlog
 
@@ -77,6 +78,7 @@ Work can proceed in these waves:
 - **Wave 2, knowledge discovery**: EKR-009 through EKR-013
 - **Wave 3, enterprise governance**: EKR-014 through EKR-017
 - **Wave 4, production operations**: EKR-018 through EKR-020 and existing stability items
+- **Incident recall track**: EKR-021 through EKR-032. Follow the explicit dependencies below. Evaluation work can start before the operations wave.
 
 Items within a wave may run in parallel when their target files do not overlap.
 
@@ -102,6 +104,18 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] EKR-018: Make deployment verification consume readiness
 - [ ] EKR-019: Make Alembic the production schema owner
 - [ ] EKR-020: Add off-host backup and restore validation
+- [ ] [EKR-021: Wait for Apex ingestion to finish](#ekr-021-wait-for-apex-ingestion-to-finish)
+- [ ] [EKR-022: Measure recurrence and misleading matches](#ekr-022-measure-recurrence-and-misleading-matches)
+- [ ] [EKR-023: Prove approved memory survives a new session](#ekr-023-prove-approved-memory-survives-a-new-session)
+- [ ] [EKR-024: Preserve incident matching signals at approval](#ekr-024-preserve-incident-matching-signals-at-approval)
+- [ ] [EKR-025: Rank older matching resolutions above recent lookalikes](#ekr-025-rank-older-matching-resolutions-above-recent-lookalikes)
+- [ ] [EKR-026: Trace recurrence through intervening changes](#ekr-026-trace-recurrence-through-intervening-changes)
+- [ ] [EKR-027: Separate approved steps from observed outcomes](#ekr-027-separate-approved-steps-from-observed-outcomes)
+- [ ] [EKR-028: Check whether a previous fix still applies](#ekr-028-check-whether-a-previous-fix-still-applies)
+- [ ] [EKR-029: Abstain when scoped evidence is unrelated](#ekr-029-abstain-when-scoped-evidence-is-unrelated)
+- [ ] [EKR-030: Turn reviewed resolutions into regression cases](#ekr-030-turn-reviewed-resolutions-into-regression-cases)
+- [ ] [EKR-031: Compare retrieval settings on the same cases](#ekr-031-compare-retrieval-settings-on-the-same-cases)
+- [ ] [EKR-032: Verify the incident recall release candidate](#ekr-032-verify-the-incident-recall-release-candidate)
 
 ## Wave 0: Access and data integrity
 
@@ -226,8 +240,8 @@ alembic upgrade head
 ### EKR-004: Separate connector delta sync from snapshot reconciliation
 
 - Priority: `P0`
-- Status: `todo`
-- Claim: unclaimed
+- Status: `in_progress` (implementation, tests, and docs complete 2026-11-16; awaiting independent validation)
+- Claim: `20261116-ekr-004`
 - Dependencies: none
 - Primary targets:
   - `backend/app/connectors/syncers/base.py`
@@ -339,7 +353,7 @@ pytest tests/test_source_code_ingestion.py tests/test_indexing_versioned.py -q
 
 ```bash
 cd backend
-pytest tests/test_session_resolution_memory.py tests/test_synthesis.py tests/test_api_chat.py -q
+pytest tests/test_session_resolution_memory.py tests/test_synthesis_streaming.py tests/test_api_chat.py -q
 cd ../frontend
 npm run test -- src/lib/chat-stream-client.test.ts
 npx tsc --noEmit --pretty false --incremental false
@@ -886,6 +900,381 @@ bash -n scripts/backup-prod.sh scripts/restore-prod.sh scripts/verify-prod.sh
   - Update `docs/LOCAL_PRODUCTION_DEPLOYMENT.md`.
 - Out of scope: Declaring recovery point or recovery time objectives without measured restore evidence
 
+## Incident recall track
+
+An on-call engineer needs to recover the right customer's previous resolution months later, explain what changed and verify whether the fix still applies. Use the [Apex scenario](eval/ENTERPRISE_MSP_DEMO.md) and [product boundary](PROBLEM_STATEMENT.md) as the contract.
+
+### Pick the next issue
+
+Keep EKR-001 through EKR-008 as the trust prerequisites. Validate the existing EKR-001 and EKR-004 runs. Follow the recorded P0 order for EKR-005, EKR-002 and EKR-003. EKR-011 owns resolution versions, EKR-013 owns the relationship view and EKR-014/015 own project authorization.
+
+Start EKR-022 independently. Start EKR-021 once the current Apex harness edits are available and nobody else owns those files. The 2026-12-14 checkout already includes stricter source checks, `q7-cross-tenant-forbid`, `q8-recurrence` and local model tests. Check their presence in the target checkout. If missing, record the prerequisite and stop. Do not overwrite another agent's work or treat the August seven-query report as current proof.
+
+Use this pickup request for the first independent slice:
+
+```text
+/factory-run Implement EKR-022 only from docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md. Check dependencies and file ownership, claim the issue, map each AC to a test and stop for plan confirmation. Require independent proof before closing.
+```
+
+### Proof required for each issue
+
+Use [the factory phase order](../.cursor/commands/factory-run.md) and the [completion gate](#completion-gate-for-every-item). Run issue commands from `backend/` with its virtual environment active. Paths under `app/`, `scripts/` and `tests/` in this track refer to `backend/` unless stated otherwise. Create the named new tests before the implementation. Commands for new scripts describe the interface the issue must deliver.
+
+1. **Plan:** Assign each acceptance criterion (AC) a required row in `validation-contract.md`. Use `Criterion ID`, `Command`, `Required` and `Expected result` columns. Use IDs such as `EKR-022-AC1` and `Required: yes` values. Map each row to a specific test node or deterministic check. Add separate required rows for regressions and live checks. Record human confirmation before coding.
+2. **Reproduce:** Save the failing assertion and command output in `.cursor/factory-runs/<run_id>/proof/red/`. A missing dependency or broken environment does not reproduce a behavior defect. For existing behavior, record the baseline and a negative control that the new test rejects.
+3. **Implement and review:** Save the passing output in `proof/green/`. Record the revision, working-tree changes, fixture version, model, effective flags and any skipped checks. Update the named docs. Keep tests synthetic. Never attach credentials, private conversations, connection strings or customer data.
+4. **Validate:** A fresh validator reruns each required command against the same change and writes separate `proof/validator/` artifacts. Set `PROOF_DIR` to a new absolute directory under the current role's proof folder before running artifact commands. Use only isolated development services on `:8100` and disposable stores. Never use the daily instance. Record the actual output, exit code, test counts and artifact path per AC. A skip, missing file, empty run or unavailable service cannot satisfy a required check.
+5. **Close:** The validator writes `validation-report.md` with one standalone line per required ID in the format `EKR-022-AC1: exit=0` using the actual ID and exit code. Include expected versus observed results, proof paths and `Verdict: PASS` only if all required checks pass. From the repository root run `python scripts/factory/check_gate.py --run-id "$RUN_ID" --phase handoff` with the claimed run ID. Require exit 0 and inspect the artifacts. The gate checks report syntax and exit codes, not artifact contents.
+6. **Publish proof:** Append the [validation record](#independent-validation-record) with a durable, sanitized per-AC summary and a link to the proof bundle or attached review artifacts. Include a reproducible command for each result. Keep raw run folders local. Mark `blocked` with the failing AC and next action if evidence is missing. Mark `done` and tick the index only after independent validation and handoff.
+
+### EKR-021: Wait for Apex ingestion to finish
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: none
+- Problem: The runner sleeps for two seconds and counts a nonfailed HTTP 200 as success. A queued upload can leave the next query searching an incomplete index.
+- Primary targets: `scripts/e2e_enterprise_msp.py`, `tests/test_enterprise_msp_scenario.py`, new `tests/test_apex_ingest_completion.py`.
+- Plan:
+  1. Reproduce a delayed job with a fake clock and scripted status responses.
+  2. Reuse the authenticated `GET /api/ingest/status/{job_id}` contract. Bound polling with a deadline and record the last known status per fixture.
+  3. Start chat only after all requested jobs complete. Keep explicit query-only and ingest-only modes. Preserve the existing final-answer and source checks.
+- Acceptance criteria:
+  - [ ] AC1: Immediate completion and queued, running, completed sequences count once per manifest entry. No query starts early.
+  - [ ] AC2: A failed job, missing job ID on a pending response, denied status read, unknown state or timeout returns nonzero, records the reason and sends no chat requests.
+  - [ ] AC3: Query-only skips ingestion. Ingest-only waits for completion. Skipping both phases cannot pass.
+  - [ ] AC4: The isolated ingest report contains one completed result per manifest entry, with no omitted or duplicate entries.
+- Required verification:
+
+```bash
+pytest -q tests/test_apex_ingest_completion.py
+pytest -q tests/test_enterprise_msp_scenario.py tests/test_api_ingest_status_auth.py
+python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 \
+  --skip-queries --out "$PROOF_DIR/ingest.json"
+```
+
+- Proof: Attach the delayed and timed-out event sequences, chat call counts and manifest-to-report comparison. A successful HTTP response alone does not count.
+- Docs: `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Out of scope: Changing production queues, scoring rules or model settings.
+
+### EKR-022: Measure recurrence and misleading matches
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: none
+- Problem: A correct source name does not prove that the answer identified the prior fix. A valid tenant match does not establish relevance.
+- Primary targets: New `data/apex-msp-scenario/recall_cases.json`, `app/eval/incident_recall.py`, `tests/test_incident_recall_eval.py`. Keep the existing Apex runner independent.
+- Plan:
+  1. Define synthetic case IDs, scope, question, evaluation date, candidate evidence, expected prior IDs, required facts and their supporting sources, forbidden claims and expected disposition.
+  2. Write paired correct and deliberately wrong responses for each case. Score ranked evidence, final answer, supporting citations, abstention and scope separately.
+  3. Emit per-case reasons and denominators. Keep labels out of the query and indexed text. Use a fixed clock and run offline.
+- Acceptance criteria:
+  - [ ] AC1: Cover a 12-month recurrence, same symptom with a different cause, different symptoms with one cause, changed configuration, approved but unexecuted work, no match, a sibling project and another tenant. Include at least one symptom-only query without ticket IDs.
+  - [ ] AC2: Report distinct expected incident IDs recovered in the top five divided by expected IDs. Repeated chunks cannot inflate recall. Exclude no-match cases from this denominator and score abstention separately.
+  - [ ] AC3: A correct answer with an unrelated citation, an incorrect answer with a correct source, a reversed fix sequence and a false success claim each fail the relevant check. A claim needs a matching fact and its assigned evidence. Do not describe pattern checks as semantic proof.
+  - [ ] AC4: Reject out-of-scope retrieved chunks even when the answer omits them. Reject missing scope, duplicate case IDs and empty suites. An unrelated in-scope suggestion fails relevance even when isolation passes.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_recall_eval.py
+pytest -q tests/test_rag_eval_metrics.py tests/test_eval_rag.py
+```
+
+- Proof: Attach the case inventory and machine-readable results for both controls per case. Show the reason each incorrect response failed and one hand-calculated multi-incident recall result.
+- Docs: Add the case schema and metric definitions to `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Out of scope: Live models, changing production answers or loosening existing Apex expectations.
+
+### EKR-023: Prove approved memory survives a new session
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-002, EKR-006, EKR-008, EKR-022
+- Problem: Ingesting a ticket that says a resolution exists does not exercise human approval, indexing or later retrieval.
+- Primary targets: New `tests/test_incident_memory_roundtrip.py`, existing `app/api/incident_memory.py`, `app/agents/retrieval.py` and the EKR-008 projection worker as integration boundaries.
+- Plan:
+  1. Seed scoped source evidence and a chat with a distinctive, synthetic resolution fact absent from the source ticket.
+  2. Exercise draft, approval, projection and retrieval through the application. Use disposable stores, deterministic embeddings and a controlled model. Do not mock the approval, projection or search results.
+  3. Ask from a new session without history or the previous issue ID. Repeat under a sibling project and another tenant.
+- Acceptance criteria:
+  - [ ] AC1: Drafting or marking resolved creates no searchable approved memory. A failed projection cannot report indexed status.
+  - [ ] AC2: Retry and duplicate approval produce one canonical resolution and one retrievable identity. The new session recovers it in the top five with original evidence IDs.
+  - [ ] AC3: The distinctive fact and its IDs never appear in foreign retrieval, citations or final answers. Test the same engineer with access to both tenants.
+  - [ ] AC4: The same positive case passes with the optional graph disabled. Clearing the old chat context cannot remove the approved resolution.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_memory_roundtrip.py
+pytest -q tests/test_session_resolution_memory.py tests/test_incident_projection_outbox.py
+```
+
+- Proof: Save the state transitions, resolution and vector counts, ranked IDs, source IDs and negative-scope results. Include the failed projection and successful retry.
+- Docs: `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`.
+- Out of scope: Replacing the outbox, auto-approval or a new public endpoint.
+
+### EKR-024: Preserve incident matching signals at approval
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-006, EKR-008, EKR-022
+- Problem: Free-text summaries make it hard to match the same service, error and environment when the next engineer uses different words.
+- Primary targets: New `app/agents/incident_signature.py`, `tests/test_incident_signature.py`; `app/api/incident_memory.py` and the EKR-008 projector.
+- Plan:
+  1. Define a versioned internal `incident_signature` from approved symptoms, environment and evidence-backed service, error, version and configuration fields.
+  2. Normalize case and whitespace without losing error codes or version boundaries. Preserve supporting chunk IDs. Leave missing fields unknown.
+  3. Use the same builder for approved chat and automation records. Project from the canonical summary and document replay for older records.
+- Acceptance criteria:
+  - [ ] AC1: Equivalent reordered inputs produce identical signals. Distinct error codes and versions remain distinguishable. Every populated signal traces to approved data.
+  - [ ] AC2: Both approval paths and a projection retry produce the same signature for the same evidence. Legacy summaries still load and rebuild without duplicate vectors.
+  - [ ] AC3: Equal signatures never merge incidents or change tenant, project, source identity, approval state or original citation text. Unapproved drafts stay out of the index.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_signature.py
+pytest -q tests/test_incident_memory.py tests/test_session_resolution_memory.py
+pytest -q tests/test_incident_projection_outbox.py
+```
+
+- Proof: Attach normalized before/after examples, source mappings, a legacy replay and separate record counts for identical signals across scopes.
+- Docs: `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`, `docs/EMBEDDING_OPS.md`.
+- Out of scope: Model-generated categories, global clustering, ranking changes or new infrastructure.
+
+### EKR-025: Rank older matching resolutions above recent lookalikes
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-011, EKR-022, EKR-024
+- Problem: A flat boost for all resolved incidents cannot distinguish a matching error from a recent incident with similar wording.
+- Primary targets: `app/agents/retrieval.py`, `app/agents/ranking.py`, `app/agents/rerank.py`, new `tests/test_incident_ranking.py`.
+- Plan:
+  1. Capture current candidate order and final order using EKR-022 fixtures. Test the existing recency and reranker paths separately.
+  2. Compare scoped candidates against the query's explicit signals. Reward corroboration, account for conflicts and keep missing fields neutral. Use age only to break otherwise comparable matches.
+  3. Preserve independent supporting evidence. Record deterministic match reasons in evaluation output. Check the final order after all ranking stages.
+- Acceptance criteria:
+  - [ ] AC1: The 12-month matching resolution outranks a recent wrong-cause case and remains in the final top five with recency both on and off.
+  - [ ] AC2: A shared symptom alone cannot override contradictory error or environment evidence. The different-symptom case still recovers the supported prior cause.
+  - [ ] AC3: Duplicate chunks cannot displace all other relevant incidents. Archived or superseded records cannot become current fixes. Ties and missing dates produce repeatable results.
+  - [ ] AC4: No foreign candidate enters ranking. Non-incident queries retain the existing ranking path. No fixture ID or customer name appears in production rules.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_ranking.py
+pytest -q tests/test_ranking_controls.py tests/test_context_graph_retrieval.py
+pytest -q tests/test_incident_recall_eval.py
+```
+
+- Proof: Save per-case candidate IDs, rank deltas, reasons, effective flags and recall before and after. Report missed candidates separately from ranking errors.
+- Docs: `docs/RAG_TUNING.md`.
+- Out of scope: Changing profile defaults, broadening retrieval scope or hard-coding a time-decay constant.
+
+### EKR-026: Trace recurrence through intervening changes
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-006, EKR-022
+- Problem: A list of similar tickets does not explain why the same failure returned after a restore.
+- Primary targets: New `app/agents/incident_timeline.py`, `tests/test_incident_timeline.py`; `app/agents/evidence_conflicts.py`, `app/agents/synthesis.py`.
+- Plan:
+  1. Build a bounded sequence from retrieved incident references, change records, event dates and supporting chunk IDs. Separate event time from the last edit time.
+  2. Label explicit parent links, changes and inferred similarities separately. Deduplicate repeated evidence and stop cycles. Ignore graph-only facts without retrieved evidence.
+  3. Supply the sequence to existing root-cause synthesis. Keep the same evidence contract when graph enrichment is unavailable.
+- Acceptance criteria:
+  - [ ] AC1: The September case links HB-4412, the restore, HB-9104 and HB-9312 in event order. Cite the restore note for the reverted settings and HB-9312 for the missed canary.
+  - [ ] AC2: Removing the restore note and other supporting passages prevents a definite restore-cause claim. A shared symptom or later edit alone cannot establish causation.
+  - [ ] AC3: Unknown dates stay unknown. Conflicting evidence stays visible. A question limited to August cannot use September's result as evidence available in August.
+  - [ ] AC4: Duplicate, cyclic, foreign and graph-only references add no unsupported events. Every stated event maps to a retrieved in-scope chunk.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_timeline.py
+pytest -q tests/test_evidence_conflicts.py tests/test_context_graph_recall.py
+pytest -q tests/test_synthesis_streaming.py
+```
+
+- Proof: Attach the event-to-chunk mapping, the same case with evidence removed, an August cutoff and graph-disabled results.
+- Docs: `docs/SOURCE_CONFLICTS.md`.
+- Out of scope: EKR-013's graph endpoint or UI, unrestricted graph traversal and changes to source systems.
+
+### EKR-027: Separate approved steps from observed outcomes
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-006, EKR-008, EKR-011
+- Problem: Approval records agreement on a fix. It does not prove deployment, successful validation or recovery.
+- Primary targets: `app/models/schemas.py`, `app/api/incident_memory.py`, the EKR-008 projector, new `tests/test_resolution_outcomes.py`.
+- Plan:
+  1. Specify optional outcome observations in the existing summary. Use `step`, `status`, `observed_at` and `evidence_chunk_ids`. Keep verification instructions separate.
+  2. Validate the states `unknown`, `not_run`, `failed` and `verified`. Require cited observations for each concrete status. Use the existing approval and version rules.
+  3. Preserve prior attempts and their sources through projection. Use `unknown` for legacy records without observation evidence.
+- Acceptance criteria:
+  - [ ] AC1: Approving an unexecuted plan cannot create a verified outcome. A missed canary stays `not_run`; silence stays `unknown`.
+  - [ ] AC2: Failed and later successful attempts remain distinguishable with their dates and evidence. Superseding does not overwrite the historical version.
+  - [ ] AC3: Reject invalid states and unsupported or foreign evidence before persistence. Test missing authentication, insufficient role, invalid input and wrong project using the existing API error contract.
+  - [ ] AC4: Chat and automation approvals preserve observations through a retry and readback. Existing clients can omit the new field.
+- Required verification:
+
+```bash
+pytest -q tests/test_resolution_outcomes.py
+pytest -q tests/test_incident_memory_lifecycle.py tests/test_incident_memory.py
+pytest -q tests/test_session_resolution_memory.py tests/test_incident_projection_outbox.py
+```
+
+- Proof: Save sanitized request, readback and projection examples for each state. Include rejection codes and unchanged record counts for rejected writes.
+- Docs: `AGENTS.md` incident-memory contract and `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`.
+- Out of scope: Executing checks, changing external tickets or approving model suggestions automatically.
+
+### EKR-028: Check whether a previous fix still applies
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-007, EKR-025, EKR-026, EKR-027
+- Problem: Repeating an old fix without checking its prerequisites can contradict the current environment.
+- Primary targets: `app/agents/mode_nodes.py`, `app/agents/synthesis.py`, `app/agents/verify.py`, new `tests/test_fix_applicability.py`.
+- Plan:
+  1. Compare the prior fix's cited prerequisites with current version, configuration, intervening changes and outcomes. Represent the result internally as `applicable`, `conditional`, `incompatible` or `unknown`.
+  2. Present the historical fix, current differences, next check, ordered steps, verification and rollback in the existing answer. Keep facts distinct from hypotheses.
+  3. Check final streamed, persisted and mode-specific answers against the same evidence. Withhold unsupported steps rather than appending arbitrary sources.
+- Acceptance criteria:
+  - [ ] AC1: The Apex answer requires AA 7.2.4 before `MAX_CHANNELS=80`. It cites CAB-8821 for configuration, replay, verification and rollback. It never advises raising the cap on 7.1.9.
+  - [ ] AC2: Report the missed canary as incomplete. Require `EOM-CANARY-4412`, depth at most 25, zero duplicates and `PEND_ACK` below 0.5% for the documented 30-minute window before reopening.
+  - [ ] AC3: Missing version evidence prompts a targeted check. Contradictory or superseded guidance cannot become an unconditional recommendation. Failed mitigation is not presented as successful.
+  - [ ] AC4: Final answer, saved history and mode output agree on order and completion status. Each actionable claim points to a supporting retrieved chunk. Removing that support removes or qualifies the claim.
+- Required verification:
+
+```bash
+pytest -q tests/test_fix_applicability.py
+pytest -q tests/test_mode_nodes.py tests/test_verify.py tests/test_synthesis_streaming.py
+pytest -q tests/test_api_chat.py tests/test_synthesis_grounding.py
+```
+
+- Proof: Attach four disposition examples, the claim-to-source mapping and a comparison of final, saved and mode outputs. Include the missing-evidence control.
+- Docs: `docs/AGENT_MODES.md`, `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Out of scope: Executing a change, authoring runbooks or inventing generic rollback instructions.
+
+### EKR-029: Abstain when scoped evidence is unrelated
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-007, EKR-022
+- Problem: The historical Apex report accepted a portal authentication suggestion for a payments question. Valid scope and valid citation IDs alone cannot establish relevance.
+- Primary targets: `app/agents/grade_evidence.py`, `app/agents/synthesis.py`, `app/agents/verify.py`, new `tests/test_incident_abstention.py`.
+- Plan:
+  1. Replay the historical negative response against the current q7 expectation. Capture the runtime baseline before deciding whether production changes are necessary.
+  2. Test empty, unrelated, weak, partial and relevant evidence. Use existing bounded grading and verification. Keep the final evidence requirement even when optional grading is off.
+  3. Preserve supported partial facts and identify missing checks. Return the existing insufficient-evidence response with no citations when no relevant evidence exists.
+- Acceptance criteria:
+  - [ ] AC1: q7 returns explicit abstention, no payment details, no portal remedy and zero citations. An unrelated high-scoring hit cannot override it.
+  - [ ] AC2: q5 and q6 still return their own scoped, cited fixes. Incomplete verification data does not erase a supported prior incident.
+  - [ ] AC3: Grader failure cannot authorize unsupported claims or broaden scope. The graph respects its retry limit. Stream completion and saved answers agree.
+  - [ ] AC4: The historical wrong answer fails the current evaluator. The runtime tests fail if the relevance check is removed. If existing behavior satisfies all criteria, ship regression coverage and proof only.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_abstention.py
+pytest -q tests/test_enterprise_msp_scenario.py tests/test_verify.py
+pytest -q tests/test_synthesis_grounding.py tests/test_api_chat.py
+```
+
+- Proof: Save q5, q6 and q7 results with grading on and off, citation counts, retry counts and the rejected historical response.
+- Docs: `docs/RAG_TUNING.md`, `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Out of scope: Global refusal thresholds tuned to one fixture, cross-workspace fallback or additional agent loops.
+
+### EKR-030: Turn reviewed resolutions into regression cases
+
+- Priority: `P2`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-022, EKR-023, EKR-027
+- Problem: A fixed demo suite cannot capture newly observed recurrence patterns or failed mitigations.
+- Primary targets: New `app/eval/resolution_cases.py`, `tests/test_resolution_cases.py`, existing `app/eval/incident_recall.py`.
+- Plan:
+  1. Convert explicitly supplied, sanitized synthetic approval fixtures into candidate cases. Use only symptoms known at the incident start as query text.
+  2. Keep answers, outcomes and evidence labels separate from searchable input. Record case version, source resolution version and review decision.
+  3. Require a distinct reviewer to approve a case for the scored set. Reject duplicates, stale labels and train/test overlap within one incident family.
+- Acceptance criteria:
+  - [ ] AC1: Repeated conversion yields stable case IDs. No fix, future outcome or hidden source ID leaks into the question. Unapproved or mixed-scope inputs fail closed.
+  - [ ] AC2: Candidates cannot affect the scored baseline until independent review. A reviewer can reject incorrect labels and record why.
+  - [ ] AC3: A superseding version triggers review without silently replacing historical expectations. Cases from one recurrence chain stay in one evaluation split.
+  - [ ] AC4: At least one reviewed positive and one no-match case run through EKR-022. A deliberately mislabeled result fails. No live database access or external model call occurs.
+- Required verification:
+
+```bash
+pytest -q tests/test_resolution_cases.py
+pytest -q tests/test_incident_recall_eval.py tests/test_incident_memory_roundtrip.py
+```
+
+- Proof: Attach a synthetic input, candidate, separate review decision, scored case and rejection trace. Show stable IDs on replay.
+- Docs: `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Out of scope: Exporting real customer records, production scheduling, training or automatic label promotion.
+
+### EKR-031: Compare retrieval settings on the same cases
+
+- Priority: `P2`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-022, EKR-025
+- Problem: Base settings and named profiles differ. Comparing whole profiles cannot establish which option improved long-term recall.
+- Primary targets: New `scripts/compare_incident_retrieval.py`, `tests/test_incident_retrieval_comparison.py`; `app/rag/profile.py`, `app/ingestion/contextual.py`, `app/agents/retrieval.py` as measurement boundaries.
+- Plan:
+  1. Freeze corpus, cases, clock, model, top five cutoff and query order. Record effective settings after profile overrides. Use disposable indexes with production ingestion and ranking paths.
+  2. Compare dense retrieval with hybrid search, reranking, contextual prefixes and recency individually against the same baseline. Reindex when indexed inputs change. Record an actual execution signal for each variant.
+  3. Report per-case ranks, recall, irrelevant matches, scope violations, latency and indexing time. Split identification queries from symptom-only queries. Repeat timed runs and record sample counts.
+- Acceptance criteria:
+  - [ ] AC1: Every comparison uses identical scope and case IDs. An unavailable model, a missing sparse index or a silent fallback marks the comparison incomplete and returns nonzero.
+  - [ ] AC2: Include the 12-month case and recent distractor. Report regressions per case, even if the mean improves. No unauthorized result is acceptable.
+  - [ ] AC3: Recommend a follow-up only for a measured gain with no loss on protected cases, no increase in misleading matches and no scope violations. Document latency tradeoffs. No winner is a valid outcome.
+  - [ ] AC4: The runner leaves application defaults, production collections and the saved Apex baseline unchanged. Unit tests reject mismatched corpora and fabricated variant labels.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_retrieval_comparison.py tests/test_rag_profile.py
+pytest -q tests/test_hybrid_search.py tests/test_contextual_upsert.py tests/test_ranking_controls.py
+python scripts/compare_incident_retrieval.py --out "$PROOF_DIR/comparison.json"
+```
+
+- Proof: Attach the configuration diff, corpus digest, actual variant execution markers, per-case results, sample counts and recommendation. Label this as retrieval evidence only.
+- Docs: `docs/RAG_TUNING.md`.
+- Out of scope: Changing production flags, provider selection or introducing a new embedding service.
+
+### EKR-032: Verify the incident recall release candidate
+
+- Priority: `P1`
+- Status: `todo`
+- Claim: unclaimed
+- Dependencies: EKR-001, EKR-003, EKR-004, EKR-021, EKR-023, EKR-028, EKR-029
+- Problem: An old aggregate score cannot prove that the current build recalls an approved fix, explains recurrence and refuses an unrelated question.
+- Primary targets: New `scripts/check_incident_recall_report.py`, `tests/test_incident_recall_report.py`; `scripts/e2e_enterprise_msp.py`, `tests/test_apex_local_llm.py`, `docs/eval/ENTERPRISE_MSP_DEMO.md`.
+- Plan:
+  1. Write a report checker against the current manifest and query definitions. Capture fixture digests, revision plus working-tree fingerprint, effective model and settings, actual modes and run times. Reject stale or incomplete artifacts.
+  2. Run the complete Apex flow on isolated infrastructure with the declared modes. Independently run the approved-memory round trip. Markdown tickets alone do not prove that flow.
+  3. Review the full synthetic answers and supporting passages for q2, q3, q7 and q8. Save sanitized full answers in the run folder if the runner stores only previews. Keep failed runs and distinguish ingestion, retrieval, synthesis and verification failures.
+- Acceptance criteria:
+  - [ ] AC1: Reject missing, duplicate, skipped, wrong-mode and failed cases, missing ingest results, incorrect scope and stale fixture digests. Recompute results from case details. The historical seven-case report cannot pass.
+  - [ ] AC2: Every manifest item completes. Every current query runs in its declared mode and passes, including q7 with zero citations and q8 with both earlier incidents, the missed canary and the approved order. No cross-scope evidence appears.
+  - [ ] AC3: A fresh validator checks each material claim in q2, q3 and q8 against the cited passages, including restore, prerequisites and verification thresholds. An unsupported action blocks sign-off even if the automated score passes.
+  - [ ] AC4: The approval-to-new-session test and the full backend suite pass. Record suite skips separately. No required scenario, assertion or integration check may skip. Any unmet criterion blocks release evidence.
+- Required verification:
+
+```bash
+pytest -q tests/test_incident_recall_report.py tests/test_enterprise_msp_scenario.py
+pytest -q tests/test_incident_memory_roundtrip.py tests/test_incident_abstention.py
+python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 \
+  --out "$PROOF_DIR/apex.json"
+python scripts/check_incident_recall_report.py --report "$PROOF_DIR/apex.json"
+pytest -q
+```
+
+- Proof: Attach the checked report, rejected historical report diagnostic, per-claim review, approval trace, suite summary and independent rerun. Use a new output path for each attempt. Do not use `--fast` or a preview as release evidence.
+- Docs: Link the dated sanitized result and unresolved failures from `docs/eval/ENTERPRISE_MSP_DEMO.md`. Preserve the August report as historical evidence.
+- Out of scope: Deployment, promotion, writing to the daily instance or weakening a failing test. Open a focused follow-up for each product defect.
+
 ## Existing backlog items that remain authoritative
 
 Do not create duplicate tasks for these items:
@@ -910,6 +1299,10 @@ Append this block to the progress log when an item reaches a terminal state:
 - Validator:
 - Changed files:
 - Red evidence:
+- Revision, working-tree fingerprint and environment:
+- Acceptance evidence per ID: test or inspection, expected, observed, proof link
+- Independent rerun: validator, report link, handoff gate exit
+- Skipped or blocked checks and reason:
 - Required commands:
   - command -> exit code and result
 - Additional commands:
@@ -918,6 +1311,13 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-14: Incident recall issue planning
+
+- Added EKR-021 through EKR-032 to this backlog. No implementation or validation claims.
+- The August report used seven queries. The current Apex working tree adds stricter grading and HB-9312. Require fresh evidence and a separate approval round trip because the Apex ticket fixtures describe memory without creating it.
+- Keep retrieval experiments separate from release verification. Do not change defaults based on vendor benchmarks.
+- Corrected the EKR-006 regression command to use the existing synthesis streaming test module.
 
 ### 2026-11-09: Backlog created
 
@@ -949,3 +1349,16 @@ Append this block to the progress log when an item reaches a terminal state:
 - Docs updated: `docs/OIDC_SSO.md`, `AGENTS.md`, `docs/engineering/issues.md`
 - Follow-up risks: E2E scripts that fall back to login on `409` fail when the tenant exists but the script user does not.
 
+### 2026-11-16: EKR-004
+
+- Status: `in_progress` (implementation complete and committed; independent validation pending)
+- Factory run: `20261116-ekr-004`
+- Changed files: `backend/app/connectors/delta.py`, `backend/app/connectors/syncers/base.py`, `jira.py`, `confluence.py`, `azure_devops.py`, `onenote.py`, `backend/app/config.py`, `backend/tests/test_connector_delta_reconciliation.py`, `backend/tests/test_connector_delta.py`, `.env.example`, `AGENTS.md`, `docs/CONNECTOR_EXTENSION.md`, `docs/engineering/issues.md`
+- Red evidence: 19 of 19 reconciliation tests failed before the change. A second Jira delta run deleted `{'ALPHA/1', 'ALPHA/3'}`.
+- Required commands:
+  - `pytest tests/test_connector_delta_reconciliation.py tests/test_connector_delta.py -q` -> exit 0, 24 passed
+  - `pytest tests/test_connectors_syncers.py tests/test_m365_syncers.py tests/test_sharepoint_syncer.py tests/test_connector_activity_metadata.py -q` (with the two above) -> exit 0, 53 passed
+- Additional commands:
+  - `pytest -q` -> exit 0, 880 passed, 4 skipped
+  - `uvx ruff check --select F,E9` on touched files -> clean
+- Follow-up risks: a persistent Jira comment `403` blocks that project's cursor. The first run after deploy is a complete snapshot and re-ingests items the bug deleted, so it runs longer than usual.

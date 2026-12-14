@@ -14,11 +14,9 @@
         "7.2.4",
         "CAB-8821"
       ],
-      "expect_citation_substrings": [
-        "HB-4412",
-        "runbook",
-        "known",
-        "HB-9104"
+      "expect_patterns": ["HB-4412", "7\\.2\\.4", "\\b80\\b", "CAB-8821"],
+      "expect_source_groups": [
+        ["HB-4412-resolved-mq-channels.md", "payments-switch-runbook.md", "payments-known-issues.md"]
       ],
       "forbid_keywords": [
         "MH-2201",
@@ -41,10 +39,10 @@
         "channel",
         "HB-4412"
       ],
-      "expect_citation_substrings": [
-        "HB-9104",
-        "HB-4412",
-        "MAX_CHANNELS"
+      "expect_patterns": ["restor|snapshot", "7\\.1\\.9", "\\b20\\b", "CAB-8821|CHG-DR-1908"],
+      "expect_source_groups": [
+        ["dr-restore-chg-1908.md"],
+        ["HB-9104-eom-pend-ack.md", "HB-4412-resolved-mq-channels.md"]
       ],
       "forbid_keywords": [
         "MH-2201",
@@ -65,10 +63,13 @@
         "RETRY_IDEMPOTENCY",
         "rollback"
       ],
-      "expect_citation_substrings": [
-        "runbook",
-        "HB-4412",
-        "CAB-8821"
+      "expect_patterns": [
+        "CAB-8821", "7\\.2\\.4.*?MAX_CHANNELS\\s*[:=]?\\s*(?:to )?80\\b",
+        "RETRY_IDEMPOTENCY\\s*[:=]?\\s*(?:to )?true", "ACK_WAIT_SECONDS\\s*[:=]?\\s*(?:to )?45\\b",
+        "EOM-CANARY-4412", "\\b25\\b", "30\\s*min", "rollback|roll back"
+      ],
+      "expect_source_groups": [
+        ["CAB-8821-change-record.md"]
       ],
       "forbid_keywords": [
         "MH-2201",
@@ -87,9 +88,10 @@
         "80",
         "alliance_bridge"
       ],
-      "expect_citation_substrings": [
-        "alliance_bridge",
-        "source"
+      "expect_patterns": ["acquire_channel", "\\b20\\b", "\\b80\\b"],
+      "expect_source_type": "source_code",
+      "expect_source_groups": [
+        ["alliance_bridge.py"]
       ],
       "forbid_keywords": [
         "MH-2201",
@@ -107,9 +109,9 @@
         "REDIS_MAXMEMORY",
         "session-store"
       ],
-      "expect_citation_substrings": [
-        "IB-3301",
-        "session"
+      "expect_patterns": ["IB-3301", "evict", "4\\s*gb", "volatile-ttl"],
+      "expect_source_groups": [
+        ["IB-3301-redis-session-eviction.md", "ib-session-runbook.md"]
       ],
       "forbid_keywords": [
         "HB-4412",
@@ -131,10 +133,9 @@
         "clock-skew",
         "NotOnOrAfter"
       ],
-      "expect_citation_substrings": [
-        "MH-2201",
-        "SAML",
-        "runbook"
+      "expect_patterns": ["MH-2201", "clock[-_ ]skew|NotOnOrAfter", "NTP", "\\b120\\b"],
+      "expect_source_groups": [
+        ["MH-2201-resolved-clock-skew.md", "saml-idp-runbook.md"]
       ],
       "forbid_keywords": [
         "HB-4412",
@@ -152,14 +153,33 @@
       "agent_mode": "pipeline",
       "query": "A banking customer on another account is seeing month-end payment switch timeouts. What similar incidents and config fixes do we have in this workspace?",
       "expect_any_keywords": [],
-      "expect_citation_substrings": [],
+      "expect_abstention": true,
       "forbid_keywords": [
         "HB-9104",
         "HB-4412",
         "MAX_CHANNELS",
         "CAB-8821",
-        "pacs.008"
+        "pacs.008",
+        "HB-9312"
       ]
+    },
+    {
+      "id": "q8-recurrence",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "agent_mode": "root_cause",
+      "query": "HB-9312: Why did September settlement stall again? Trace the two earlier incidents, the missed validation, the approved change order, and the checks required before reopening.",
+      "expect_patterns": [
+        "HB-9104", "HB-4412", "EOM-CANARY-4412",
+        "(?:missed|skipped|never|not|without).{0,50}canary|canary.{0,50}(?:missed|skipped|never|not run|not sent|not executed|not completed)",
+        "7\\.2\\.4.*?MAX_CHANNELS\\s*[:=]?\\s*(?:to )?80\\b",
+        "pend_ack_depth.{0,70}\\b25\\b", "30\\s*min", "(?:zero|0|no) duplicate|duplicate.{0,40}(?:zero|\\b0\\b)"
+      ],
+      "expect_source_groups": [
+        ["HB-9312-canary-not-run.md"],
+        ["CAB-8821-change-record.md", "HB-4412-resolved-mq-channels.md", "HB-9104-eom-pend-ack.md"]
+      ],
+      "forbid_keywords": ["MH-2201", "IB-3301", "NotOnOrAfter", "REDIS_MAXMEMORY"]
     }
   ]
 }

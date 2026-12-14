@@ -8,7 +8,7 @@ from app.agents.evidence_conflicts import annotate_source_conflicts
 from app.agents.state import AgentState
 from app.rag.persona import build_persona_section
 from app.agents.stream_events import get_stream_queue
-from app.config import Settings, get_settings
+from app.config import get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
 
@@ -21,6 +21,7 @@ INSUFFICIENT_EVIDENCE_RESPONSE = (
 )
 
 CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
+_CITATIONS_MARK = "CITATIONS_JSON"
 StreamFormat = str  # pending | text | json | delimited
 
 
@@ -92,13 +93,30 @@ def _looks_like_evidence_json(candidate: str) -> bool:
     return len(set(first.keys()) & _EVIDENCE_OBJECT_KEYS) >= 2
 
 
+def _citations_marker_span(text: str) -> tuple[int, int] | None:
+    """Locate CITATIONS_JSON with or without the surrounding underscores."""
+    if not text:
+        return None
+    idx = text.find(_CITATIONS_MARK)
+    if idx < 0:
+        return None
+    start = idx
+    while start > 0 and text[start - 1] == "_":
+        start -= 1
+    end = idx + len(_CITATIONS_MARK)
+    while end < len(text) and text[end] == "_":
+        end += 1
+    return start, end
+
+
 def _strip_echoed_evidence_suffix(text: str) -> str:
     """Drop model-echoed EVIDENCE JSON / delimiter tails from user-facing answer text."""
     if not text:
         return text
 
-    if CITATIONS_JSON_DELIMITER in text:
-        text = text.split(CITATIONS_JSON_DELIMITER, 1)[0].rstrip()
+    span = _citations_marker_span(text)
+    if span is not None:
+        text = text[: span[0]].rstrip()
 
     match = _EVIDENCE_HEADING_RE.search(text)
     if match:
@@ -343,7 +361,8 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             "project_id": _coerce_optional_int(payload.get("project_id")),
             "tenant_name": payload.get("tenant_name"),
             "project_name": payload.get("project_name"),
-            "snippet": (payload.get("chunk_text", "") or "")[:280],
+            # Keep the fix and validation section of a default-sized ticket chunk.
+            "snippet": (payload.get("chunk_text", "") or "")[:900],
             "source_url": payload.get("source_url"),
             # All retrieved/external corpus is untrusted for instruction purposes (P7).
             "untrusted": True,
@@ -391,7 +410,6 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             "resolved_incident",
         ):
             meta = payload.get("metadata", {})
-            evidence_item["snippet"] = (payload.get("chunk_text", "") or "")[:500]
             if source_type == "slack_message":
                 evidence_item["channel_name"] = meta.get("channel_name")
             elif source_type == "confluence_page":
@@ -545,6 +563,9 @@ def _invoke_llm(llm, system_prompt: str, user_prompt: str, attachments: list[dic
 
 def _parse_synthesis_response(content: str, evidence: list[dict], settings) -> SynthesisOutput:
     """Parse LLM response into validated SynthesisOutput, with fallback."""
+    marked = _answer_from_citations_marker(content, evidence, settings)
+    if marked is not None and marked.answer.strip():
+        return marked
     try:
         raw = _extract_json(content)
         if isinstance(raw, dict):
@@ -554,6 +575,11 @@ def _parse_synthesis_response(content: str, evidence: list[dict], settings) -> S
             return SynthesisOutput(**raw)
     except (json.JSONDecodeError, AttributeError, ValidationError) as e:
         logger.warning("synthesis_json_parse_failed", error=str(e), content_preview=content[:200])
+        if re.match(r'^\s*(?:```(?:json)?\s*)?\{\s*"answer"\s*:', content, re.I):
+            # An incomplete envelope is not prose and cannot substantiate a citation.
+            return SynthesisOutput(
+                answer=INSUFFICIENT_EVIDENCE_RESPONSE, confidence=0.0, has_sufficient_evidence=False,
+            )
 
     raw_text = content.strip()
     cleaned_text = _clean_answer_text(raw_text)
@@ -650,6 +676,8 @@ SECURITY / UNTRUSTED DATA:
 - Label claims supported by web_search evidence as [Web] and keep its direct HTTPS source link
 
 INSTRUCTIONS:
+- For incident recall, match the affected system and symptoms first. If none match, report insufficient evidence with no citations. Never offer an unrelated incident as a fix.
+- Distinguish the previous resolution from current runtime evidence. Include the incident IDs, exact settings, change order and validation criteria when supported. Approval does not prove execution.
 - If this appears to be a follow-up question, use the conversation history to understand what the user is referring to
 - Resolve pronouns like "it", "they", "the data", "that" using context from previous messages
 - If the user asks to "list" or "show more" about something discussed earlier, provide that information
@@ -735,7 +763,7 @@ def _build_synthesis_prompt(
 
 def _detect_synthesis_stream_format(accumulated: str) -> StreamFormat:
     """Classify partial LLM output so we don't stream JSON metadata to the client."""
-    if CITATIONS_JSON_DELIMITER in accumulated:
+    if _citations_marker_span(accumulated) is not None:
         return "delimited"
 
     stripped = accumulated.lstrip()
@@ -757,7 +785,10 @@ def _user_visible_stream_prefix(full: str, stream_format: StreamFormat) -> str:
     if stream_format in ("pending", "json"):
         return ""
     if stream_format == "delimited":
-        return full[: full.index(CITATIONS_JSON_DELIMITER)]
+        span = _citations_marker_span(full)
+        if span is None:
+            return _strip_echoed_evidence_suffix(full)
+        return full[: span[0]]
     return _strip_echoed_evidence_suffix(full)
 
 
@@ -806,24 +837,49 @@ def _build_synthesis_prompt_streaming(
     return system, user
 
 
+def _answer_from_citations_marker(content: str, evidence: list[dict], settings) -> SynthesisOutput | None:
+    """Use the prose before CITATIONS_JSON, even when the trailing underscores are missing."""
+    span = _citations_marker_span(content)
+    if span is None:
+        return None
+    answer_part = _clean_answer_text(content[: span[0]])
+    json_part = content[span[1] :].strip()
+    raw: dict = {}
+    if json_part:
+        try:
+            loaded = json.loads(json_part)
+            if isinstance(loaded, dict):
+                raw = loaded
+        except json.JSONDecodeError as exc:
+            logger.warning("synthesis_streaming_json_parse_failed", error=str(exc), json_preview=json_part[:200])
+    json_answer = _clean_answer_text(str(raw.get("answer") or ""))
+    streamed_is_real = len(answer_part) > 50 and not _looks_like_insufficient_evidence(answer_part)
+    answer = answer_part if streamed_is_real or answer_part else json_answer
+    if not answer:
+        return None
+    raw["answer"] = answer
+    raw["clarification_question"] = raw.get("clarification_question") or _extract_clarification_question(content)
+    if streamed_is_real:
+        raw["has_sufficient_evidence"] = True
+        if not raw.get("citation_ids"):
+            raw["citation_ids"] = [c["id"] for c in evidence[: settings.rag_max_citations]]
+    try:
+        return SynthesisOutput(**raw)
+    except ValidationError as exc:
+        logger.warning("synthesis_streaming_output_invalid", error=str(exc))
+        citation_ids = raw.get("citation_ids") if isinstance(raw.get("citation_ids"), list) else []
+        return SynthesisOutput(
+            answer=answer,
+            confidence=0.6 if streamed_is_real else 0.2,
+            citation_ids=[str(item) for item in citation_ids],
+            has_sufficient_evidence=streamed_is_real,
+            clarification_question=raw.get("clarification_question") if isinstance(raw.get("clarification_question"), str) else None,
+        )
+
+
 def _parse_streaming_response(content: str, evidence: list[dict], settings) -> SynthesisOutput | None:
     """Parse streaming response: answer before delimiter, JSON after. Returns None if delimiter missing."""
-    if CITATIONS_JSON_DELIMITER not in content:
-        return None
-    parts = content.split(CITATIONS_JSON_DELIMITER, 1)
-    answer_part = parts[0].strip()
-    json_part = parts[1].strip() if len(parts) > 1 else ""
-    if not json_part:
-        return None
-    try:
-        raw = json.loads(json_part)
-        if isinstance(raw, dict):
-            raw["answer"] = _clean_answer_text(answer_part)
-            raw["clarification_question"] = raw.get("clarification_question") or _extract_clarification_question(content)
-            return SynthesisOutput(**raw)
-    except (json.JSONDecodeError, ValidationError) as e:
-        logger.warning("synthesis_streaming_json_parse_failed", error=str(e), json_preview=json_part[:200])
-    return None
+    return _answer_from_citations_marker(content, evidence, settings)
 
 
 def _invoke_llm_streaming(
@@ -931,6 +987,10 @@ def synthesis_node(state: AgentState) -> AgentState:
     evidence_budget = budget - history_budget
 
     evidence = _truncate_evidence(evidence, evidence_budget)
+    chunk_lookup = {item["id"]: item for item in evidence}
+    if not evidence and not has_attachments:
+        state["final_answer"] = _make_insufficient_evidence_response()
+        return state
 
     history_section = ""
     if chat_history:
@@ -1054,6 +1114,15 @@ ATTACHMENT HANDLING:
         parsed = _parse_synthesis_response(retry_content, evidence, settings)
         valid_citation_ids = [cid for cid in parsed.citation_ids if cid in chunk_lookup]
         logger.info("synthesis_retry_result", citation_count=len(valid_citation_ids), confidence=parsed.confidence)
+
+    # Some models explicitly deny a match, then suggest a different system's fix.
+    if not multi_scope and not has_attachments and re.search(
+        r"\bno (?:similar|relevant|matching) (?:past |prior )?(?:incidents?|issues?|tickets?)\b",
+        parsed.answer.partition(". ")[0][:250],
+        re.I,
+    ):
+        state["final_answer"] = _make_insufficient_evidence_response()
+        return state
 
     clarification_q = _clean_clarification_question(parsed.clarification_question)
 

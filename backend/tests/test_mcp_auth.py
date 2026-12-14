@@ -1,5 +1,6 @@
 """TDD: MCP API key auth scoped to tenant (J5) + ingest RBAC (MCP-INGEST-1)."""
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.mcp.auth import authorize_mcp, verify_mcp_tenant_access
+from app.mcp.keys import load_tenant_api_keys
 from app.models.db import ApiKey, Project, Tenant, User, user_tenants
 from app.security.api_keys import generate_api_key
 from app.security.auth import hash_password
@@ -200,3 +202,103 @@ class TestAuthorizeMcp:
                     )
         assert isinstance(result, str)
         assert "project" in result.lower()
+
+
+class TestTenantKeyFile:
+    def test_load_tenant_api_keys_skips_comments_and_blank_lines(self, tmp_path: Path):
+        key_file = tmp_path / "mcp.keys"
+        key_file.write_text(
+            "\n# comment\n1=ctxo_one\n\nnot-a-pair\n2 = ctxo_two \n",
+            encoding="utf-8",
+        )
+        assert load_tenant_api_keys(key_file) == {1: "ctxo_one", 2: "ctxo_two"}
+
+    def test_missing_key_file_is_empty(self, tmp_path: Path):
+        assert load_tenant_api_keys(tmp_path / "missing.keys") == {}
+
+    def test_ingest_uses_key_file_for_requested_tenant(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+        tmp_path: Path,
+    ):
+        user = User(email="file-key@example.com", hashed_password=hash_password("x"))
+        user.tenants.append(test_tenant)
+        db_session.add(user)
+        db_session.flush()
+        _set_role(db_session, user, test_tenant, ROLE_CURATOR)
+        key = _make_key(db_session, tenant=test_tenant, user=user)
+        key_file = tmp_path / "mcp.keys"
+        key_file.write_text(f"{test_tenant.id}={key}\n", encoding="utf-8")
+
+        env = {"CONTEXTO_API_KEYS_FILE": str(key_file)}
+        with patch("app.mcp.auth.SessionLocal", return_value=_no_close_session(db_session)):
+            with patch.dict("os.environ", env, clear=True):
+                result = authorize_mcp(
+                    tenant_id=test_tenant.id,
+                    project_id=test_project.id,
+                    require_ingest=True,
+                )
+        assert not isinstance(result, str)
+        assert result.tenant_id == test_tenant.id
+        assert result.project_id == test_project.id
+        assert result.user_id == user.id
+
+    def test_key_file_wins_over_single_key_for_other_tenant(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+        tmp_path: Path,
+    ):
+        other = Tenant(name="Other MCP Tenant")
+        db_session.add(other)
+        db_session.commit()
+        db_session.refresh(other)
+
+        user = User(email="file-wins@example.com", hashed_password=hash_password("x"))
+        user.tenants.append(test_tenant)
+        user.tenants.append(other)
+        db_session.add(user)
+        db_session.flush()
+        _set_role(db_session, user, test_tenant, ROLE_CURATOR)
+        _set_role(db_session, user, other, ROLE_CURATOR)
+        file_key = _make_key(db_session, tenant=test_tenant, user=user)
+        other_key = _make_key(db_session, tenant=other, user=user)
+        key_file = tmp_path / "mcp.keys"
+        key_file.write_text(f"{test_tenant.id}={file_key}\n", encoding="utf-8")
+
+        env = {
+            "CONTEXTO_API_KEYS_FILE": str(key_file),
+            "CONTEXTO_API_KEY": other_key,
+        }
+        with patch("app.mcp.auth.SessionLocal", return_value=_no_close_session(db_session)):
+            with patch.dict("os.environ", env, clear=True):
+                result = authorize_mcp(
+                    tenant_id=test_tenant.id,
+                    project_id=test_project.id,
+                    require_ingest=True,
+                )
+        assert not isinstance(result, str)
+        assert result.tenant_id == test_tenant.id
+
+    def test_missing_tenant_in_key_file_names_the_tenant(
+        self,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+        tmp_path: Path,
+    ):
+        key_file = tmp_path / "mcp.keys"
+        key_file.write_text("999=ctxo_someoneelse\n", encoding="utf-8")
+        env = {"CONTEXTO_API_KEYS_FILE": str(key_file)}
+        with patch.dict("os.environ", env, clear=True):
+            result = authorize_mcp(
+                tenant_id=test_tenant.id,
+                project_id=test_project.id,
+                require_ingest=True,
+            )
+        assert isinstance(result, str)
+        assert str(test_tenant.id) in result
+        assert "CONTEXTO_API_KEYS_FILE" in result

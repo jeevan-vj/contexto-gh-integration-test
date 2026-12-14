@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from app.agents.grade_evidence import (
     _is_weak_evidence,
     grade_evidence_node,
@@ -36,6 +38,52 @@ class TestIsWeakEvidence:
 
 
 class TestGradeEvidenceNode:
+    @pytest.mark.parametrize(("response", "abstain"), [
+        ('{"sufficient": true, "matching_id": "one", "match_phrase": "worker queue"}', False),
+        ('{"sufficient": true, "matching_id": "one"}', True),
+        ('{"sufficient": true, "matching_id": "one", "match_phrase": "queue timeouts"}', True),
+        ('{"sufficient": true, "matching_id": "one", "match_phrase": "queue stalled"}', True),
+        ('{"sufficient": true, "matching_id": "one", "match_phrase": "queue"}', True),
+        ('{"sufficient": false, "matching_id": null}', True),
+        ('{"sufficient": true, "matching_id": "unknown", "match_phrase": "worker queue"}', True),
+        ('{"sufficient": "false", "matching_id": "one", "match_phrase": "worker queue"}', True),
+        ("invalid response", True),
+        (None, True),
+    ])
+    @patch("app.agents.grade_evidence.get_chat_llm_for_request")
+    def test_scoped_comparison_needs_a_matching_local_incident(self, get_llm, response, abstain):
+        llm = get_llm.return_value
+        if response is None:
+            llm.invoke.side_effect = TimeoutError()
+        else:
+            llm.invoke.return_value.content = response
+        state = grade_evidence_node({
+            "message": "Another customer hit worker queue timeouts. Any similar incidents here?",
+            "tenant_id": 1, "project_id": 2, "agent_mode": "pipeline",
+            "retrieved_chunks": [{"id": "one", "score": 0.8, "payload": {"chunk_text": "Worker queue stalled."}}],
+        })
+        assert state["insufficient_evidence"] is abstain
+        assert route_after_grade(state) == "synthesis"
+        assert llm.invoke.call_count == 1
+
+    @patch("app.agents.grade_evidence.get_chat_llm_for_request")
+    def test_normal_lookup_does_not_add_a_comparison_call(self, get_llm):
+        grade_evidence_node({"message": "Which similar incidents involved a worker queue timeout?", "tenant_id": 1})
+        get_llm.assert_not_called()
+
+    @pytest.mark.parametrize("override", [
+        {"scope_mode": "all_authorized"}, {"attachments": [{"filename": "notes.md"}]},
+        {"web_search_requested": True},
+    ])
+    @patch("app.agents.grade_evidence.get_chat_llm_for_request")
+    def test_comparison_preserves_other_evidence_paths(self, get_llm, override):
+        grade_evidence_node({
+            "message": "Another account has similar problems.", "tenant_id": 1,
+            "retrieved_chunks": [{"id": "one", "payload": {"chunk_text": "Worker queue stalled."}}],
+            **override,
+        })
+        get_llm.assert_not_called()
+
     @patch("app.agents.grade_evidence.get_settings")
     def test_marks_weak_evidence(self, mock_settings):
         mock_settings.return_value = MagicMock(

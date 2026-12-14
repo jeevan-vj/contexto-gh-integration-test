@@ -101,6 +101,18 @@ def _edge(
     )
 
 
+def _resolution_items(meta: dict[str, Any], mode_summary: dict[str, Any], *keys: str) -> list[Any]:
+    """Approved resolution lists on the chunk win over the mode template."""
+    for source in (meta, mode_summary):
+        if not isinstance(source, dict):
+            continue
+        for key in keys:
+            value = source.get(key)
+            if isinstance(value, list) and value:
+                return value
+    return []
+
+
 def _first_metadata(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     for chunk in chunks:
         payload = chunk.get("payload") or {}
@@ -410,7 +422,7 @@ def _project_resolved_incident(store: ContextGraphStore, source: ProjectSource) 
         _edge(inc_id, res_id, "RESOLVED_BY", tenant_id=tenant_id, project_id=project_id, observed_at=observed_at, authority=authority)
     )
 
-    for index, cause in enumerate(mode_summary.get("root_causes") or []):
+    for index, cause in enumerate(_resolution_items(meta, mode_summary, "root_causes")):
         title = cause.get("title") if isinstance(cause, dict) else str(cause)
         cause_id = root_cause_node_id(tenant_id, resolution_id, index)
         store.merge_node(GraphNode(cause_id, ("RootCause",), {**base, "title": title, "ordinal": index}))
@@ -418,7 +430,7 @@ def _project_resolved_incident(store: ContextGraphStore, source: ProjectSource) 
             _edge(res_id, cause_id, "HAS_ROOT_CAUSE", tenant_id=tenant_id, project_id=project_id, observed_at=observed_at, authority=authority)
         )
 
-    actions = mode_summary.get("fix_steps") or mode_summary.get("actions") or []
+    actions = _resolution_items(meta, mode_summary, "fix_steps", "actions")
     for index, action in enumerate(actions):
         title = action.get("title") if isinstance(action, dict) else str(action)
         act_id = action_node_id(tenant_id, resolution_id, index)

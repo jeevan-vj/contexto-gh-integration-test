@@ -61,6 +61,22 @@ OPENAI_EMBEDDING_MODEL=nomic-embed-text
 
 ## MCP in locked-down environments
 
+### Connect another harness
+
+Run the backend virtual environment's Python with arguments `-m app.mcp_server` and the backend directory as its working directory. Use absolute paths. Configure the same database, vector index and embedding model as the target instance. This process calls the graph directly. It does not use `CONTEXTO_BASE_URL`.
+
+Give each external harness one project-scoped `CONTEXTO_API_KEY` through its secret store. Leave `CONTEXTO_API_KEYS_FILE` unset for that process. Set `MCP_REQUIRE_API_KEY=true` explicitly because local development permits unauthenticated reads by default.
+
+- Call `list_projects` with `tenant_id` to check the configured scope.
+- Pass `tenant_id`, `project_id` and `query` to `ask_contexto` for a cited answer or `search_knowledge` for passages.
+- Use `list_documents` and `get_document_content` to inspect a source by name. Treat any `Error:` result as a failed call.
+
+For a harness without MCP support, use [CLI JSON output](CLI.md#use-contexto-from-an-external-harness).
+
+Decision (2026-12-14): `app.mcp_server` sends application logs to standard error in stdio mode. Startup and shutdown logs on standard output broke JSON parsing in a separate client. `tests/test_mcp_stdio.py` checks tool discovery, dispatch and shutdown.
+
+### Configure read access
+
 Enable tenant-scoped MCP auth for read tools:
 
 ```bash
@@ -73,24 +89,42 @@ Optional payload ceiling for Markdown/plain-text ingest (default `500000`):
 MCP_MAX_TEXT_CHARS=500000
 ```
 
-In `.cursor/mcp.json` (or IDE MCP config):
+One tenant uses `CONTEXTO_API_KEY` in the MCP server environment. Do not commit the key.
+
+Several tenants on one machine use a mode `0600` file, default `~/.contexto/mcp.keys`:
+
+```text
+13=ctxo_<harbour-bank-key>
+14=ctxo_<metro-health-key>
+```
+
+`ingest_text` and, when `MCP_REQUIRE_API_KEY=true`, the read tools pick the line for the requested `tenant_id`. A project-scoped key stays bound to that project. `CONTEXTO_API_KEY` is the fallback when the file has no line for that tenant.
+
+Create the file with one tenant-wide curator key per tenant:
+
+```bash
+backend/.venv/bin/python3 backend/scripts/bootstrap_cursor_mcp_keys.py
+```
+
+The script reads `DATABASE_URL` from `~/.contexto/prod/.env` before it opens the database. It writes `~/.contexto/mcp.keys` and does not print the secrets.
+
+Local Cursor starts MCP through `backend/scripts/run_contexto_mcp.sh`. That script points `DATABASE_URL` and `QDRANT_URL` at the daily instance, then sets `CONTEXTO_API_KEYS_FILE`. `.cursor/mcp.json` calls the script and does not contain passwords or keys.
 
 ```json
 {
   "mcpServers": {
     "contexto": {
-      "command": "python",
-      "args": ["-m", "app.mcp_server"],
-      "cwd": "./backend",
-      "env": {
-        "CONTEXTO_API_KEY": "ctxo_<your-tenant-key>"
-      }
+      "command": "backend/scripts/run_contexto_mcp.sh",
+      "args": [],
+      "cwd": "./backend"
     }
   }
 }
 ```
 
-Tools pass `tenant_id` that must match the API key’s tenant. Project-scoped keys are bound to their project.
+Reload the Contexto MCP server in Cursor after changing the script or the key file. A server process that is already running keeps its old environment.
+
+Decision (2026-11-12): `.cursor/mcp.json` stays free of secrets because it is tracked. The checkout `backend/.env` password does not authenticate to the daily Postgres on port 5432, so the launcher exports `DATABASE_URL` and `QDRANT_URL` from `~/.contexto/prod/.env`. Each API key remains tenant-scoped. The key file maps `tenant_id` to a key instead of widening one key across tenants.
 
 ### MCP ingest from Cursor (MCP-INGEST-1)
 
@@ -98,15 +132,15 @@ Contexto MCP is **stdio-local** and accepts **Markdown/plain text only** for wri
 
 **Workflow:**
 
-1. Create a tenant API key as a **curator or admin** (`POST /api/tenants/{id}/api-keys`).
-2. Set `CONTEXTO_API_KEY` in the MCP server env (see above).
+1. Create a tenant API key as a **curator or admin** (`POST /api/tenants/{id}/api-keys`), or run `backend/scripts/bootstrap_cursor_mcp_keys.py` for a local key file.
+2. Set `CONTEXTO_API_KEY`, or `CONTEXTO_API_KEYS_FILE`, in the MCP server environment (see above).
 3. In Cursor, convert a local PDF/Word/etc. document to Markdown (Cursor-side extraction).
 4. Call MCP tool `ingest_text` with `tenant_id`, `project_id`, stable `source_name`, and the Markdown `content`.
 5. Verify with `list_documents`, `search_knowledge`, or `ask_contexto`.
 
 **Trust boundary:**
 
-- `ingest_text` always requires a valid API key (even when `MCP_REQUIRE_API_KEY=false` for reads).
+- `ingest_text` always requires a valid API key (even when `MCP_REQUIRE_API_KEY=false` for reads). On a multi-tenant workstation the key comes from `CONTEXTO_API_KEYS_FILE`.
 - Key owner must have curator/admin role on the tenant.
 - Re-ingesting the same `source_name` for the same tenant/project replaces the prior indexed revision.
 - Prefer connectors/REST multipart for large binaries and systems-of-record sync.

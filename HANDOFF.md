@@ -1,74 +1,80 @@
 # Project Status
 
-Current branch: `main` (STAB-010 uncommitted; factory notes still dirty and out of this slice)
+Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlier sessions is still dirty)
 
-Current milestone: STAB-010 frontend route protection
+Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 
-Completion percentage: unit-tested
-
----
-
-## Completed (this slice)
-
-- Anonymous `/dashboard` visits redirect to `/login?next=` when the `contexto_session` cookie is missing.
-- `apiFetch` throws `ApiError`. HTTP 401 clears local auth. HTTP 403 does not.
-- Sign-out clears the JWT, workspace scope, and the session cookie.
-- Login shows FastAPI `detail` as text.
-- Spec status: `docs/STABILITY_HARDENING_BACKLOG.md` (STAB-010). Roadmap row: `docs/RAG_AND_JAN_IMPROVEMENT_ROADMAP.md`.
+Completion percentage: EKR-001 and EKR-004 implemented and unit-tested; EKR-002, EKR-003, EKR-005 planned
 
 ---
 
-## Verification (2026-10-20)
+## Completed (this session)
+
+- **P0 plan** for EKR-001 to EKR-005, with decisions and extra scope written into `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`.
+- **EKR-001**: self-registration can no longer join an existing tenant (`409 Tenant name already exists`). Docs updated.
+- **EKR-004**: Jira/Confluence delta syncs no longer delete unchanged evidence. Per-scope cursors, reconciliation only after a complete listing, periodic snapshot (`CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS`, default 24). Azure DevOps and OneNote reconcile only what they listed. See `docs/CONNECTOR_EXTENSION.md` Decision 3a.
+
+---
+
+## Verification (2026-11-16)
 
 **Passed**
 
-- `cd frontend && npm run test` → **80 passed** (29 files), including the STAB-010 auth tests
-- `cd frontend && npx tsc --noEmit --pretty false --incremental false` → exit 0
-- `curl -sI http://127.0.0.1:3100/dashboard` → `307` `location: /login?next=%2Fdashboard`
-- Same request with `Cookie: contexto_session=1` → `200`
+- `pytest tests/test_api_auth.py -q` -> 14 passed
+- `pytest tests/test_connector_delta_reconciliation.py tests/test_connector_delta.py -q` -> 24 passed (all 19 reconciliation tests failed first)
+- Connector regression set -> 53 passed
+- `pytest -q` (backend) -> 880 passed, 4 skipped
+- `uvx ruff check --select F,E9` on touched files -> clean
 
 **Not run**
 
-- Playwright click-through of a failed login
-- Daily instance on `:3000` (that process is not this checkout)
+- Independent validator session for EKR-001 and EKR-004
+- Live Jira/Confluence sync against a real instance
+- Daily instance on `:3000`
 
 ---
 
 ## Outstanding tasks
 
-1. Commit STAB-010 when asked.
-2. Next P1: STAB-011 chat streaming and session failure visibility. Do not change SSE inside STAB-010.
-3. Existing browsers must sign in once so the session cookie is written.
-4. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays off until a fresh `--live-neo4j` A/B.
-5. MEM-3 SoR write-back remains P2 backlog.
+1. Run an independent validator for EKR-001 and EKR-004, then mark them `done` in the backlog.
+2. EKR-005: repository-qualified `source_key` for source code (plan in backlog; also fix synthesis `repo` read and `_derive_repo_name`).
+3. EKR-002: shared `require_project_in_tenant`, `404` for foreign projects, checks on all ingest/session/connector/chat-session writes, background rechecks.
+4. EKR-003: `chat_attachments` table (migration `0006`), ID-based authorization, containment guards, cleanup on session delete. Depends on EKR-002.
 
 ---
 
 ## Important decisions
 
-- The session cookie is a presence flag (`contexto_session=1`), not a copy of the JWT. The API still requires the bearer token.
-- 401 clears local auth. 403 is a permission error and keeps the session.
-- `next` after login is limited to paths that start with `/dashboard`.
+- ADR-0001 boundary unchanged. Role "bots" were discussed and deferred: personas over the existing constrained graph, after EKR-006/EKR-011.
+- EKR-004: one cursor per Jira project / Confluence space; reconcile only a scope fetched without a cursor that finished cleanly.
+- EKR-002: foreign project returns `404`.
+- EKR-003: legacy URL-only attachments render in history but are refused as new input.
+
+---
+
+## Current risks
+
+- First sync after deploying EKR-004 is a complete snapshot per instance. It re-ingests items the old bug deleted and runs longer.
+- A Jira project whose comment endpoint returns a persistent `403` now fails every run and holds its cursor.
+- `/api/chat` still reads attachments across tenants until EKR-003 lands.
 
 ---
 
 ## Important files
 
-- `frontend/src/lib/api-client.ts`
-- `frontend/src/lib/api-error.ts`
-- `frontend/src/lib/auth.ts`
-- `frontend/middleware.ts`
-- `frontend/src/app/dashboard/layout.tsx`
-- `frontend/src/app/login/page.tsx`
+- `backend/app/connectors/delta.py`, `backend/app/connectors/syncers/base.py`
+- `backend/app/connectors/syncers/{jira,confluence,azure_devops,onenote}.py`
+- `backend/tests/test_connector_delta_reconciliation.py`
+- `backend/app/api/auth.py`, `backend/app/security/membership.py`
 
 ---
 
 ## Database changes
 
-- None
+- None. `ConnectorInstance.sync_cursor` JSON gains `scope_cursors` and `last_full_snapshot_at` for Jira/Confluence.
 
 ---
 
 ## Next recommended prompt
 
-Implement STAB-011 only: make unknown SSE events, JSON-wrapped thread answers, and upload/session failures visible. Do not change route protection, CI, connectors, or `RAG_CONTEXT_GRAPH_ENABLED`.
+Implement EKR-005 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. Claim it, write failing tests in `backend/tests/test_source_identity.py` first, and do not touch connector reconciliation (EKR-004) or scope validation (EKR-002).

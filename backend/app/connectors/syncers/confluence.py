@@ -51,42 +51,26 @@ class ConfluenceSyncer(BaseSyncer):
             self._report_progress("No spaces configured", 0)
             return SyncResult()
 
-        run_started_at = datetime.utcnow()
-        cursor = self._get_delta_cursor()
         base_url = self._base_url()
-        result = SyncResult()
-        total = len(spaces)
-        max_updated_at = cursor
-
         async with httpx.AsyncClient(timeout=60) as client:
-            for idx, space_key in enumerate(spaces, 1):
-                try:
-                    self._report_progress(
-                        f"Syncing space {space_key} ({idx}/{total})...",
-                        result.items_synced,
-                    )
-                    n, space_max_updated = await self._sync_space(
-                        client=client,
-                        base_url=base_url,
-                        space_key=space_key,
-                        updated_since=cursor,
-                        seen_at=run_started_at,
-                    )
-                    result.items_synced += n
-                    if space_max_updated and (max_updated_at is None or space_max_updated > max_updated_at):
-                        max_updated_at = space_max_updated
-                except Exception as exc:
-                    msg = f"{space_key}: {exc}"
-                    logger.exception("confluence_sync_space_error", space_key=space_key)
-                    result.errors.append(msg)
-                    self._report_progress(f"Error on {space_key}: {str(exc)[:80]}", result.items_synced)
 
-        removed = await self._reconcile_deletes(run_started_at=run_started_at, source_type="confluence_page")
-        if removed:
-            self._report_progress(f"Removed {removed} deleted Confluence pages", result.items_synced)
-        await self._save_delta_cursor(max_updated_at or run_started_at)
-        self._report_progress("Sync complete", result.items_synced)
-        return result
+            async def sync_space(
+                space_key: str, updated_since: datetime | None, seen_at: datetime
+            ) -> tuple[int, datetime | None]:
+                return await self._sync_space(
+                    client=client,
+                    base_url=base_url,
+                    space_key=space_key,
+                    updated_since=updated_since,
+                    seen_at=seen_at,
+                )
+
+            return await self._run_scoped_delta_sync(
+                scopes=[str(space) for space in spaces],
+                source_type="confluence_page",
+                scope_label="space",
+                sync_scope=sync_space,
+            )
 
     async def sync_incremental(self, event_type: str, payload: dict[str, Any]) -> SyncResult:
         result = SyncResult()

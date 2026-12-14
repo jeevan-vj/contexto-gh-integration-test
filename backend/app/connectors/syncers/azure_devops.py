@@ -69,6 +69,7 @@ class AzureDevOpsSyncer(BaseSyncer):
         cursor = self._get_delta_cursor()
         max_updated_at = cursor
         result = SyncResult()
+        completed_projects: list[str] = []
 
         async with httpx.AsyncClient(timeout=60) as client:
             for idx, project in enumerate(projects, start=1):
@@ -103,13 +104,20 @@ class AzureDevOpsSyncer(BaseSyncer):
                         n = await self._sync_repos(project)
                         result.items_synced += n
 
+                    completed_projects.append(project)
                 except Exception as exc:
                     logger.exception("azure_devops_project_sync_error", project=project)
                     result.errors.append(f"{project}: {exc}")
 
+        # Only a cursor-less run lists every item, and only for projects that finished.
         if cursor is None:
-            await self._reconcile_deletes(run_started_at=run_started_at, source_type="ado_work_item")
-            await self._reconcile_deletes(run_started_at=run_started_at, source_type="ado_wiki")
+            for project in completed_projects:
+                for source_type in ("ado_work_item", "ado_wiki"):
+                    await self._reconcile_deletes(
+                        run_started_at=run_started_at,
+                        source_type=source_type,
+                        source_name_prefix=f"{project}/",
+                    )
 
         await self._save_delta_cursor(max_updated_at or run_started_at)
         self._report_progress("Sync complete", result.items_synced)

@@ -1152,6 +1152,105 @@ Keep the vitest coverage for `apiFetch` 401/403, the session cookie, login error
 
 ## Issue
 
+Saved chat answer became a verifier tombstone while the screen kept the raw stream
+
+### Symptoms
+
+- Harbour Bank sessions 79 and 82 showed a usable streamed answer, then `GET /api/sessions/{id}/messages` stored only `[Unsupported claim removed: I don't have enough information...]`.
+- The bubble also showed `___CITATIONS_JSON` without the trailing underscores.
+- Approving HB-9104 wrote the generic fix-plan template (`redeploy previous snapshot`) onto the context graph, not the approved steps.
+- Root-cause cards copied raw markdown headings from citation snippets.
+
+### Root Cause
+
+llama3 often emits `CITATIONS_JSON` without the closing `___`. The parser missed that marker, treated the trailing JSON as the answer, and replaced an empty `answer` field with the insufficient-evidence sentence. The verifier then deleted that sentence and left only the tombstone. The UI built the bubble from streamed tokens and ignored the saved text. Projection read `mode_summary.fix_steps` ahead of the approved lists on the resolution chunk.
+
+### Solution
+
+- Treat `CITATIONS_JSON` with or without surrounding underscores as the delimiter in synthesis parsing, stream filtering, and `normalizeAssistantAnswer`.
+- Keep the prose before the marker when the JSON `answer` is empty, and mark that answer as sufficient evidence.
+- Do not append the tombstone when a claim does not match, when other lines remain, or when the claim is the insufficient-evidence refusal. A one-line false claim still becomes the tombstone.
+- SSE `done` includes `answer`. The chat hook renders that text, so the bubble matches the saved message.
+- Context-graph projection prefers non-empty `root_causes` / `fix_steps` on the chunk over `mode_summary`.
+- Root-cause hypotheses take the first sentence and skip a short heading. Fix-plan uses numbered steps from the answer. The default rollback no longer says to restore the previous snapshot.
+
+### Verification
+
+- `pytest tests/test_verify.py tests/test_synthesis_streaming.py tests/test_mode_nodes.py tests/test_context_graph_store.py tests/test_api_chat.py`
+- `npx vitest run src/lib/assistant-answer.test.ts`
+- Daily `:3000` / `:8000` still runs the previous release. These fixes are in the checkout until that process is promoted.
+
+### Prevention
+
+- Keep a regression for the truncated delimiter and for a multi-line answer that must survive a refusal-shaped unsupported claim.
+- Do not project mode-template steps when the approved resolution lists are present.
+
+### Related Files
+
+- `backend/app/agents/synthesis.py`
+- `backend/app/agents/verify.py`
+- `backend/app/agents/mode_nodes.py`
+- `backend/app/context_graph/projection.py`
+- `backend/app/api/chat.py`
+- `frontend/src/lib/assistant-answer.ts`
+- `frontend/src/hooks/use-chat-stream.ts`
+
+### Date
+
+2026-11-12
+
+## Issue
+
+Cursor MCP could not read or ingest the daily knowledge base
+
+### Symptoms
+
+- `list_projects` from the Cursor Contexto MCP server failed with `password authentication failed for user "contexto"` on `127.0.0.1:5432`.
+- `ingest_text` could not run. `CONTEXTO_API_KEY` was unset, and `api_keys` had no rows.
+
+### Root Cause
+
+`.cursor/mcp.json` set only `QDRANT_URL`. The MCP process loaded `backend/.env`, whose `DATABASE_URL` password does not match `~/.contexto/prod/.env`. Ingest also requires a curator or admin API key, and none existed.
+
+### Investigation
+
+- Called the live MCP `list_projects` tool and captured the Postgres authentication error.
+- Compared the checkout and daily `DATABASE_URL` values without printing them. Host, port, and user matched. The passwords did not.
+- Counted `api_keys` on the daily database. The count was zero.
+
+### Solution
+
+- `backend/scripts/run_contexto_mcp.sh` exports the daily `DATABASE_URL` and `QDRANT_URL`, then starts `python -m app.mcp_server`.
+- `CONTEXTO_API_KEYS_FILE` (default `~/.contexto/mcp.keys`, mode `0600`) holds one tenant-scoped curator key per tenant. `backend/scripts/bootstrap_cursor_mcp_keys.py` creates those keys.
+- `authorize_mcp` uses the file line for the requested tenant and falls back to `CONTEXTO_API_KEY`.
+- `.cursor/mcp.json` calls the launcher and does not store secrets.
+
+### Verification
+
+- `pytest tests/test_mcp_auth.py tests/test_mcp_ingest.py`: 29 passed.
+- Against the daily instance: `list_projects` for tenant 1 returned Smoke Project. Ingest into tenant 1 project 11 as `cursor-mcp-probe.md` completed (job 133, 1 chunk). `get_document_content` and `search_knowledge` both returned the probe marker. The chunks and job row were deleted afterward. Ingest authorization succeeded for Harbour Bank projects 16 and 17 with no write. The launcher process stayed up waiting on stdio.
+
+### Prevention
+
+- Do not put `DATABASE_URL`, `QDRANT_URL` passwords, or `ctxo_` keys in `.cursor/mcp.json`.
+- After changing the launcher or `~/.contexto/mcp.keys`, reload the MCP server. An already running process keeps the old environment.
+- Keep API keys tenant-scoped. Add a line to the key file for a new tenant. Do not let one key authorize a tenant it was not issued for.
+
+### Related Files
+
+- `backend/app/mcp/auth.py`
+- `backend/app/mcp/keys.py`
+- `backend/scripts/run_contexto_mcp.sh`
+- `backend/scripts/bootstrap_cursor_mcp_keys.py`
+- `.cursor/mcp.json`
+- `docs/AIR_GAPPED_DEPLOYMENT.md`
+
+### Date
+
+2026-11-12
+
+## Issue
+
 Self-registration joined existing tenants by name (EKR-001)
 
 ### Symptoms
@@ -1194,3 +1293,90 @@ Self-registration joined existing tenants by name (EKR-001)
 ### Date
 
 2026-11-16
+
+## Issue
+
+Jira and Confluence incremental syncs deleted unchanged evidence (EKR-004)
+
+### Symptoms
+
+- After the first sync, Jira issues and Confluence pages that had not changed disappeared from retrieval.
+- A failed project or space lost all of its indexed items, and its later updates were skipped.
+
+### Root Cause
+
+- `JiraSyncer.sync` and `ConfluenceSyncer.sync` queried `updated >= cursor` (JQL) or `lastmodified >= cursor` (CQL), then called `_reconcile_deletes` with no condition. Reconciliation deletes every ledger row not touched in the run. A delta query touches only changed items, so every unchanged item was deleted from Qdrant and the ledger.
+- The cursor was shared across projects and saved even when a project failed.
+
+### Investigation
+
+- Read `backend/app/connectors/syncers/base.py`, `delta.py`, `jira.py`, and `confluence.py`. Listed every caller of `_reconcile_deletes`: Jira, Confluence, Azure DevOps (cursor-less runs, errors ignored), and OneNote (all sections, including skipped ones).
+- A real-ledger test reproduced the loss: a second Jira run that returned one changed issue deleted the other two (`{'ALPHA/1', 'ALPHA/3'}`).
+
+### Solution
+
+- Added `BaseSyncer._run_scoped_delta_sync` with one cursor per scope stored as `scope_cursors` in `ConnectorInstance.sync_cursor`.
+- Reconciliation runs only for a scope fetched without a cursor that finished cleanly, filtered by the literal `source_name` prefix (`startswith(..., autoescape=True)`, so `_` in keys is not a wildcard).
+- A complete snapshot runs every `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS` (default 24, per-instance `full_reconcile_interval_hours`). It also removes scopes dropped from config when no scope failed.
+- Empty-text items touch their ledger row. A failed Jira comment fetch fails the project.
+- Azure DevOps and OneNote reconcile only the projects or sections they listed.
+
+### Verification
+
+- `pytest tests/test_connector_delta_reconciliation.py tests/test_connector_delta.py -q`: 24 passed. All 19 reconciliation tests failed before the change.
+- `pytest -q` (backend): 880 passed, 4 skipped.
+
+### Prevention
+
+- Treat `_reconcile_deletes` as valid only after a complete listing. Pass `source_name_prefix`.
+- Existing instances have no `last_full_snapshot_at`, so their first run after deploy is a complete snapshot. Items the bug deleted have no ledger row, so that run re-ingests them.
+- A Jira project whose comment endpoint returns a persistent `403` now fails every run and its cursor never advances. Check `completed_with_errors` sync logs for this.
+
+### Related Files
+
+- `backend/app/connectors/delta.py`
+- `backend/app/connectors/syncers/base.py`
+- `backend/app/connectors/syncers/jira.py`
+- `backend/app/connectors/syncers/confluence.py`
+- `backend/app/connectors/syncers/azure_devops.py`
+- `backend/app/connectors/syncers/onenote.py`
+- `backend/tests/test_connector_delta_reconciliation.py`
+- `docs/CONNECTOR_EXTENSION.md`
+
+### Date
+
+2026-11-16
+
+## External harnesses received logs and provisional answers
+
+### Symptoms
+
+An MCP client reported invalid JSON at startup and shutdown. The CLI returned draft text when the backend supplied a different final answer.
+
+### Root cause
+
+The MCP process wrote logs to the protocol stream. The CLI and Apex evaluator preferred token events over `done.answer`. The evaluator also counted citation text as answer content.
+
+### Investigation
+
+A separate stdio client discovered six tools but failed on shutdown. A synthetic chat stream reproduced the CLI mismatch. The recorded Apex run credited an unrelated portal fix for a banking question.
+
+### Solution
+
+Route MCP logs to standard error. Require a completed stream for buffered output. Check answer facts independently from citation identity and scope. Reject broken answer envelopes and explicit opening statements of no matching incidents in scoped synthesis without attachments.
+
+### Verification
+
+The stdio client completed discovery, tool dispatch and shutdown. The installed CLI returned the final text and citation from a local test server. See [Apex model checks](../eval/ENTERPRISE_MSP_DEMO.md#run-the-local-model-check) for the separate model quality gate.
+
+### Prevention
+
+Keep process-level tests alongside direct function tests. Do not infer answer quality from protocol success.
+
+### Related files
+
+`backend/app/mcp_server.py`, `cli/src/contexto_cli/main.py`, `backend/scripts/e2e_enterprise_msp.py`, `backend/app/agents/synthesis.py`
+
+### Date
+
+2026-12-14

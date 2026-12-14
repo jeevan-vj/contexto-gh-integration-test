@@ -36,42 +36,26 @@ class JiraSyncer(BaseSyncer):
             self._report_progress("No projects configured", 0)
             return SyncResult()
 
-        run_started_at = datetime.utcnow()
-        cursor = self._get_delta_cursor()
         base_url = self._base_url()
-        result = SyncResult()
-        total = len(projects)
-        max_updated_at = cursor
-
         async with httpx.AsyncClient(timeout=60) as client:
-            for idx, project_key in enumerate(projects, 1):
-                try:
-                    self._report_progress(
-                        f"Syncing project {project_key} ({idx}/{total})...",
-                        result.items_synced,
-                    )
-                    n, project_max_updated = await self._sync_project(
-                        client=client,
-                        base_url=base_url,
-                        project_key=project_key,
-                        updated_since=cursor,
-                        seen_at=run_started_at,
-                    )
-                    result.items_synced += n
-                    if project_max_updated and (max_updated_at is None or project_max_updated > max_updated_at):
-                        max_updated_at = project_max_updated
-                except Exception as exc:
-                    msg = f"{project_key}: {exc}"
-                    logger.exception("jira_sync_project_error", project_key=project_key)
-                    result.errors.append(msg)
-                    self._report_progress(f"Error on {project_key}: {str(exc)[:80]}", result.items_synced)
 
-        removed = await self._reconcile_deletes(run_started_at=run_started_at, source_type="jira_issue")
-        if removed:
-            self._report_progress(f"Removed {removed} deleted Jira issues", result.items_synced)
-        await self._save_delta_cursor(max_updated_at or run_started_at)
-        self._report_progress("Sync complete", result.items_synced)
-        return result
+            async def sync_project(
+                project_key: str, updated_since: datetime | None, seen_at: datetime
+            ) -> tuple[int, datetime | None]:
+                return await self._sync_project(
+                    client=client,
+                    base_url=base_url,
+                    project_key=project_key,
+                    updated_since=updated_since,
+                    seen_at=seen_at,
+                )
+
+            return await self._run_scoped_delta_sync(
+                scopes=[str(project) for project in projects],
+                source_type="jira_issue",
+                scope_label="project",
+                sync_scope=sync_project,
+            )
 
     async def sync_incremental(self, event_type: str, payload: dict[str, Any]) -> SyncResult:
         result = SyncResult()
@@ -179,7 +163,9 @@ class JiraSyncer(BaseSyncer):
             headers=self._headers(),
         )
         if resp.status_code != 200:
-            return ""
+            # Fail the project rather than re-ingest the issue without its comments.
+            resp.raise_for_status()
+            raise RuntimeError(f"Jira comment fetch for {issue_key} returned {resp.status_code}")
         data = resp.json()
         comments = data.get("comments", [])
         parts: list[str] = []

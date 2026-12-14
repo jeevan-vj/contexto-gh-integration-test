@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 from app.agents.state import AgentState
-from app.agents.verify import route_after_verify, verify_node
+from app.agents.verify import _strip_unsupported_claims, route_after_verify, verify_node
 
 
 class TestVerifyNode:
@@ -87,6 +87,34 @@ class TestVerifyNode:
         assert result["verification_needs_retry"] is False
         assert "Unsupported claim removed" in result["final_answer"]["answer"]
         assert result["final_answer"]["confidence"] < 0.8
+
+
+class TestStripUnsupportedClaims:
+    def test_keeps_substantive_answer_when_claim_is_a_refusal(self):
+        answer = (
+            "Deploy Alliance Access 7.2.4 before raising MAX_CHANNELS.\n"
+            "Set MAX_CHANNELS=80, RETRY_IDEMPOTENCY=true, and ACK_WAIT_SECONDS=45."
+        )
+        claim = (
+            "I don't have enough information in the knowledge base to answer this question. "
+            "Please try rephrasing your question or contact support for further assistance."
+        )
+        result = _strip_unsupported_claims(answer, [claim])
+        assert result == answer
+        assert "Unsupported claim removed" not in result
+
+    def test_leaves_answer_unchanged_when_claim_is_absent(self):
+        answer = "Deploy 7.2.4 first.\nThen set MAX_CHANNELS=80."
+        result = _strip_unsupported_claims(answer, ["The bridge uses OAuth."])
+        assert result == answer
+
+    def test_drops_only_the_unsupported_line(self):
+        answer = "Deploy 7.2.4 first.\nOAuth uses API keys only.\nSet MAX_CHANNELS=80."
+        result = _strip_unsupported_claims(answer, ["OAuth uses API keys only."])
+        assert "Deploy 7.2.4 first." in result
+        assert "Set MAX_CHANNELS=80." in result
+        assert "OAuth uses API keys only." not in result
+        assert "Unsupported claim removed" not in result
 
 
 class TestRouteAfterVerify:

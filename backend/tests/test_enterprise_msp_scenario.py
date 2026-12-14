@@ -9,6 +9,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from app.agents.mode_nodes import triage_node
+from app.agents.synthesis import (
+    INSUFFICIENT_EVIDENCE_RESPONSE,
+    _build_citations_from_ids,
+    _build_evidence_with_ids,
+    synthesis_node,
+)
+from app.agents.verify import _build_verify_prompt
+from app.config import get_settings
+from app.ingestion.common import chunk_text
+from scripts import e2e_enterprise_msp as msp
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +46,7 @@ REQUIRED_QUERY_IDS = {
     "q5-ib-isolation",
     "q6-health-isolation",
     "q7-cross-tenant-forbid",
+    "q8-recurrence",
 }
 
 
@@ -156,3 +172,138 @@ class TestEnterpriseMspFixturePack:
         assert "manifest.json" in source
         assert "user[\"email\"]" in source
         assert "forbid_keywords" in source
+
+
+def _grade(case_id, answer, *sources):
+    case = next(q for q in _expected()["queries"] if q["id"] == case_id)
+    return msp.evaluate_query(case, {"ok": True, "answer": answer, "citations": list(sources)})
+
+
+def test_require_actual_sources_and_answer_facts_independently():
+    ticket = {"source_name": "HB-4412-resolved-mq-channels.md"}
+    answer = "HB-4412 resolved MQ exhaustion with AA 7.2.4 and MAX_CHANNELS=80 under CAB-8821."
+    assert _grade("q1-similar-p1", answer, ticket)["passed"]
+    assert not _grade("q1-similar-p1", answer)["citation_pass"]
+    assert not _grade("q1-similar-p1", answer, {"source_name": "other.md", "snippet": answer})["citation_pass"]
+    assert not _grade("q1-similar-p1", "HB-4412", {**ticket, "snippet": answer})["keyword_pass"]
+    assert not _grade("q1-similar-p1", answer, {**ticket, "snippet": "MH-2201"})["isolation_pass"]
+
+
+def test_unrelated_question_requires_explicit_abstention():
+    case_id = "q7-cross-tenant-forbid"
+    assert _grade(case_id, INSUFFICIENT_EVIDENCE_RESPONSE)["passed"]
+    assert not _grade(case_id, "Try a portal SAML fix.")["passed"]
+    assert not _grade(case_id, INSUFFICIENT_EVIDENCE_RESPONSE, {"source_name": "portal.md"})["passed"]
+
+
+def test_recurrence_needs_child_and_prior_evidence_and_missed_canary():
+    child = {"source_name": "HB-9312-canary-not-run.md"}
+    change = {"source_name": "CAB-8821-change-record.md"}
+    answer = (
+        "HB-9312 follows HB-9104 and HB-4412. The canary was never sent. "
+        "Deploy 7.2.4 before MAX_CHANNELS=80. Run EOM-CANARY-4412. "
+        "Keep pend_ack_depth at or below 25 for 30 minutes and zero duplicates before reopening."
+    )
+    assert _grade("q8-recurrence", answer, child, change)["passed"]
+    assert not _grade("q8-recurrence", answer, child)["passed"]
+    assert not _grade("q8-recurrence", answer.replace("never sent", "successful"), child, change)["passed"]
+
+
+@pytest.mark.parametrize("end", [None, "", "Final finding"])
+def test_msp_scores_only_completed_streams_and_checks_citation_scope(end):
+    events = [
+        {"type": "token", "payload": {"text": "draft"}},
+        {"type": "citation", "payload": {"tenant_id": 3, "project_id": 9, "source_name": "other.md"}},
+    ]
+    if end is not None:
+        events.append({"type": "done", "payload": {"answer": end}})
+    client = Mock()
+    client.post.return_value.status_code = 200
+    client.post.return_value.text = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+    result = msp.chat_sse(client, "http://localhost", "test", 3, 8, "What fixed it?", "pipeline", None)
+    assert result["ok"] is bool(end)
+    if end:
+        assert result["answer"] == end
+        assert not msp.evaluate_query(_expected()["queries"][0], result)["isolation_pass"]
+
+
+def test_failed_case_or_ingest_fails_the_run():
+    assert msp.run_passed(18, 18, 8, 8)
+    assert msp.run_passed(0, 0, 8, 8)
+    assert not msp.run_passed(18, 18, 7, 8)
+    assert not msp.run_passed(17, 18, 8, 8)
+    assert not msp.run_passed(0, 0, 0, 0)
+
+
+def test_only_completed_ingest_jobs_count_towards_the_gate():
+    assert msp.ingest_completed({"status": 200, "body": {"status": "completed"}})
+    for status in ("queued", "running", "timeout", "failed", "error", None):
+        assert not msp.ingest_completed({"status": 200, "body": {"status": status}})
+
+
+@pytest.mark.parametrize("case", [q for q in _expected()["queries"] if q["agent_mode"] == "triage"],
+                         ids=lambda q: q["id"])
+def test_symptom_based_recall_reaches_retrieval_before_clarification(case):
+    state = triage_node({"agent_mode": "triage", "message": case["query"], "tenant_id": 1, "project_id": 2})
+    assert not state["needs_clarification"]
+
+
+def test_vague_recall_still_needs_clarification():
+    state = triage_node({"agent_mode": "triage", "message": "Any similar incidents?", "tenant_id": 1})
+    assert state["needs_clarification"]
+
+
+@pytest.mark.parametrize(("ticket_path", "fix"), [
+    ("harbour-bank/payments-switch/tickets/HB-4412-resolved-mq-channels.md", "MAX_CHANNELS=80"),
+    ("harbour-bank/internet-banking/tickets/IB-3301-redis-session-eviction.md", "volatile-ttl"),
+    ("metro-health/patient-portal/tickets/MH-2201-resolved-clock-skew.md", "SAML_CLOCK_SKEW_SECONDS=120"),
+])
+def test_previous_fix_reaches_synthesis_and_verification(ticket_path, fix):
+    ticket = SCENARIO / ticket_path
+    chunk = next(text for text in chunk_text(ticket.read_text()) if fix in text)
+    evidence, lookup = _build_evidence_with_ids([{
+        "id": "old", "payload": {"source_name": ticket.name, "source_type": "document", "chunk_text": chunk},
+    }])
+    assert fix in evidence[0]["snippet"]
+    citations = _build_citations_from_ids(["old"], lookup, max_citations=1)
+    assert fix in _build_verify_prompt("Restore the approved value.", citations)
+
+
+def test_citations_cannot_name_evidence_cut_by_prompt_budget(monkeypatch):
+    monkeypatch.setattr(get_settings(), "rag_max_prompt_chars", 1100)
+    llm = Mock()
+    llm.invoke.return_value.content = json.dumps({
+        "answer": "Use the approved change.", "citation_ids": ["shown", "hidden"],
+    })
+    monkeypatch.setattr("app.agents.synthesis.get_chat_llm_for_request", lambda *a, **kw: llm)
+    result = synthesis_node({
+        "message": "Which change applies?", "tenant_id": 1,
+        "retrieved_chunks": [
+            {"id": name, "payload": {"source_name": name, "chunk_text": "x" * 260}}
+            for name in ["shown", "hidden"]
+        ],
+    })
+    assert [c["source_name"] for c in result["final_answer"]["citations"]] == ["shown"]
+
+
+@pytest.mark.parametrize("response", [
+    json.dumps({
+        "answer": "There are no similar incidents in this workspace. However, try the portal fix.",
+        "citation_ids": ["portal"], "has_sufficient_evidence": True,
+    }),
+    'There are no relevant incidents. Try increasing the time limit on the other system.\n'
+    '___CITATIONS_JSON___\n{"citation_ids":["portal"]}',
+    '{"answer": "An incomplete model envelope must never become cited guidance for an engineer.',
+])
+def test_no_match_or_malformed_envelope_cannot_recommend_unrelated_fix(monkeypatch, response):
+    llm = Mock()
+    llm.invoke.return_value.content = response
+    monkeypatch.setattr("app.agents.synthesis.get_chat_llm_for_request", lambda *a, **kw: llm)
+    result = synthesis_node({
+        "message": "What similar incidents explain payment timeouts?", "tenant_id": 2, "project_id": 3,
+        "retrieved_chunks": [{"id": "portal", "payload": {
+            "source_name": "portal.md", "chunk_text": "Restore time synchronisation on the portal.",
+        }}],
+    })
+    assert result["final_answer"]["answer"] == INSUFFICIENT_EVIDENCE_RESPONSE
+    assert not result["final_answer"]["citations"]

@@ -33,13 +33,21 @@ Safety invariants remain unchanged:
 - Tavily search is single-pass, preserves KB evidence, and is excluded from strict policy mode
 - synthesis remains the final answer generator
 
+## Scoped comparisons (2026-12-14)
+
+`grade_evidence.py` checks explicit comparisons to another customer, account, client, workspace or tenant. For example, an engineer can ask whether another client's symptoms match a local incident. Retrieval stays within the selected scope.
+
+With candidate evidence, the grader makes one model call even if general grading is off. It requires an affirmative decision, a matching excerpt ID and a phrase of at least two words in both the question and that excerpt. It examines up to six excerpts. Missing support, invalid output and provider errors lead to insufficient evidence. No comparison retry or external search follows.
+
+This conservative check can miss paraphrases. It checks relevance, not access. Requests with attachments, explicit web search or `all_authorized` keep their existing paths.
+
 ## Mode behavior summary
 
 | Mode | Primary behavior | Acceptance output |
 |------|------------------|-------------------|
 | `pipeline` | Standard grounded Q&A | Normal answer + citations |
 | `research` | Enables deeper planner/tools/grade/verify behavior | Enhanced evidence loop |
-| `triage` | Structured clarifying questions before deep retrieval | 3-5 targeted follow-ups |
+| `triage` | Retrieve for explicit historical incident lookups that meet the minimum word count. Ask for missing diagnostic details on other incomplete requests. | Cited answer, insufficient evidence or targeted follow-ups |
 | `root_cause` | Hypothesis generation with supporting context | `root_causes[]` |
 | `fix_plan` | Actionable remediation plan | `fix_steps`, `risk_level`, `rollback_plan`, `test_plan` |
 | `knowledge_gap` | Missing-knowledge backlog from weak grounding | `missing_topics`, `candidate_sources`, `ingestion_tasks` |
@@ -52,7 +60,7 @@ Safety invariants remain unchanged:
 Existing event types are unchanged; payloads now include mode metadata:
 
 - `agent_step`: includes `mode` and `step_kind`
-- `done`: includes `agent_mode`, optional `mode_summary`, and additive
+- `done`: includes the final `answer`, `agent_mode`, optional `mode_summary`, and additive
   `web_search_used`, `web_search_result_count`, and `web_search_degraded` fields
 
 Backward compatibility:

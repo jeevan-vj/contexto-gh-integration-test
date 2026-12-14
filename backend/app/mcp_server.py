@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
+import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -321,7 +322,8 @@ async def ingest_text(
 
     Cursor (or other MCP clients) should convert PDF/Word/etc. to Markdown
     locally, then call this tool with the text. Contexto never reads client
-    filesystem paths. Requires CONTEXTO_API_KEY owned by a curator/admin.
+    filesystem paths. Requires CONTEXTO_API_KEY, or a line for this tenant in
+    CONTEXTO_API_KEYS_FILE, owned by a curator/admin.
 
     Re-ingesting the same source_name for the same tenant/project replaces the
     prior indexed revision.
@@ -550,4 +552,7 @@ def _format_rag_answer(final_answer: dict) -> str:
 
 if __name__ == "__main__":
     transport = sys.argv[1] if len(sys.argv) > 1 else "stdio"
+    if transport == "stdio":
+        # The client parses every stdout line as JSON-RPC, including during shutdown.
+        structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     mcp.run(transport=transport)

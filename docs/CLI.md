@@ -9,14 +9,28 @@ cd cli
 python -m pip install -e .
 ```
 
-## Quick start
+## Use Contexto from an external harness
+
+Use `contexto ask --json` when the caller needs Contexto to retrieve and reason over project evidence. Use [Model Context Protocol (MCP)](AIR_GAPPED_DEPLOYMENT.md) `search_knowledge` when the caller runs its own reasoning.
+
+Set `CONTEXTO_BASE_URL`, `CONTEXTO_TENANT_ID` and `CONTEXTO_PROJECT_ID` in the calling process. Supply `CONTEXTO_API_KEY` through its secret store. Use a project-scoped key for unattended jobs. The checkout API listens on port `8100`; the daily instance uses `8000`.
+
+Pass the incident by standard input and parse standard output only on exit code zero:
+
+```bash
+printf '%s\n' 'Settlement is stuck in PEND_ACK. What fixed similar incidents?' | contexto ask --json -m triage
+```
+
+Keep `citations` with the answer. Treat an uncited answer as a clarification or missing evidence, not a verified fix. The CLI does not ingest text. Use MCP `ingest_text` with a curator or admin key for that operation.
+
+## Start the client
 
 ```bash
 # Start backend quickly (from repo root)
 bash backend/scripts/start_backend_local.sh --with-infra --install
 
-contexto config set base_url http://localhost:8000
-contexto config set api_key ctxo_your_key
+contexto config set base_url http://127.0.0.1:8100
+contexto login
 contexto config set tenant_id 1
 contexto config set project_id 2
 
@@ -87,6 +101,10 @@ Environment overrides:
 - `doctor failed (401/403)`: verify key/token and tenant scope.
 - `No auth configured`: run `contexto login` or set `CONTEXTO_API_KEY`.
 - Empty or weak answers: check data ingestion for the tenant/project and run `contexto doctor`.
+
+## Final answers for automation (2026-12-14)
+
+`cli/src/contexto_cli/main.py` now reads `done.answer` for `--json` and `--no-stream`. Previously, provisional tokens could replace the final answer after verification. Buffer these modes until `done`. Reject interrupted streams and empty final answers. Use accumulated tokens only when an older server omits the answer field from `done`. Interactive streaming still displays provisional text.
 
 ## Decision log entry (2026-08-06)
 

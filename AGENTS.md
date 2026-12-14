@@ -298,7 +298,7 @@ See [`docs/CLI.md`](docs/CLI.md) for full usage.
 Entry: `python -m app.mcp_server` (see `.cursor/mcp.json`, [`docs/AIR_GAPPED_DEPLOYMENT.md`](docs/AIR_GAPPED_DEPLOYMENT.md)).
 
 **Read tools:** `search_knowledge`, `ask_contexto`, `list_projects`, `list_documents`, `get_document_content`  
-**Write tool (MCP-INGEST-1):** `ingest_text(tenant_id, project_id, source_name, content, source_url="")` — Markdown/plain text only; always requires `CONTEXTO_API_KEY` owned by curator/admin; project-scoped keys enforced; no client paths / URL fetch / binary upload.
+**Write tool (MCP-INGEST-1):** `ingest_text(tenant_id, project_id, source_name, content, source_url="")`. Markdown or plain text only. Requires `CONTEXTO_API_KEY`, or a matching `tenant_id=ctxo_...` line in `CONTEXTO_API_KEYS_FILE` (local default `~/.contexto/mcp.keys`), owned by a curator or admin. Project-scoped keys stay bound to that project. No client paths, URL fetch, or binary upload. Local Cursor starts the server with `backend/scripts/run_contexto_mcp.sh`, which loads the daily `DATABASE_URL` and `QDRANT_URL` from `~/.contexto/prod/.env`. Reload the MCP server after changing that script or the key file.
 
 Shared text path: [`backend/app/ingestion/text.py`](backend/app/ingestion/text.py) + job orchestration [`backend/app/ingestion/text_job.py`](backend/app/ingestion/text_job.py) (also used by connector `_ingest_text`).
 
@@ -630,6 +630,7 @@ Primary extension guide:
 - **Tasks**: `sync_connector_instance`, `sync_connector_incremental`, `check_and_sync_connectors`
 - **Per-repo**: GitHub enqueues one Celery task per repo for parallelism and finer retries
 - **Scheduled**: Celery Beat runs `check_and_sync_connectors` every `SYNC_INTERVAL_HOURS` (default 6h)
+- **Delta vs snapshot (EKR-004)**: Jira/Confluence keep one cursor per project/space and delete unseen items only after a complete listing of that scope. A full snapshot runs every `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS` (default 24h). See `docs/CONNECTOR_EXTENSION.md` Decision 3a.
 - **Retries**: Tasks use exponential backoff (max 5 retries, backoff up to 600s)
 - **Docker**: `docker-compose up` starts `redis`, `celery-worker`, `celery-beat` alongside backend
 

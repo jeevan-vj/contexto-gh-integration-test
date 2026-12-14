@@ -2,11 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
 
 from app.models.db import ConnectorInstance, ConnectorSyncItem, SessionLocal
+
+
+@dataclass(frozen=True)
+class ScopedSyncState:
+    """Per-scope cursors (Jira project, Confluence space) plus the last complete snapshot time."""
+
+    scope_cursors: dict[str, datetime] = field(default_factory=dict)
+    last_full_snapshot_at: datetime | None = None
 
 
 def compute_hash(text: str) -> str:
@@ -21,20 +30,72 @@ def _normalize_datetime(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC).replace(tzinfo=None)
 
 
-def get_cursor(instance: ConnectorInstance) -> datetime | None:
-    if not instance.sync_cursor:
+def _parse_datetime(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
         return None
+    try:
+        return _normalize_datetime(datetime.fromisoformat(value.replace("Z", "+00:00")))
+    except ValueError:
+        return None
+
+
+def _format_datetime(value: datetime) -> str:
+    normalized = _normalize_datetime(value) or value
+    return normalized.replace(tzinfo=UTC).isoformat()
+
+
+def _load_cursor_payload(instance: ConnectorInstance) -> dict:
+    if not instance.sync_cursor:
+        return {}
     try:
         payload = json.loads(instance.sync_cursor)
     except (json.JSONDecodeError, TypeError):
-        return None
-    last_synced_at = payload.get("last_synced_at")
-    if not isinstance(last_synced_at, str) or not last_synced_at:
-        return None
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def get_cursor(instance: ConnectorInstance) -> datetime | None:
+    return _parse_datetime(_load_cursor_payload(instance).get("last_synced_at"))
+
+
+def get_scoped_sync_state(instance: ConnectorInstance) -> ScopedSyncState:
+    payload = _load_cursor_payload(instance)
+    raw_cursors = payload.get("scope_cursors")
+    scope_cursors: dict[str, datetime] = {}
+    if isinstance(raw_cursors, dict):
+        for scope, raw in raw_cursors.items():
+            parsed = _parse_datetime(raw)
+            if parsed is not None:
+                scope_cursors[str(scope)] = parsed
+    return ScopedSyncState(
+        scope_cursors=scope_cursors,
+        last_full_snapshot_at=_parse_datetime(payload.get("last_full_snapshot_at")),
+    )
+
+
+def save_scoped_sync_state(
+    instance_id: int,
+    *,
+    scope_cursors: dict[str, datetime],
+    last_full_snapshot_at: datetime | None,
+) -> None:
+    payload: dict[str, object] = {
+        "scope_cursors": {scope: _format_datetime(value) for scope, value in scope_cursors.items()},
+    }
+    if scope_cursors:
+        payload["last_synced_at"] = _format_datetime(max(scope_cursors.values()))
+    if last_full_snapshot_at is not None:
+        payload["last_full_snapshot_at"] = _format_datetime(last_full_snapshot_at)
+
+    db = SessionLocal()
     try:
-        return datetime.fromisoformat(last_synced_at.replace("Z", "+00:00")).astimezone(UTC).replace(tzinfo=None)
-    except ValueError:
-        return None
+        inst = db.scalar(select(ConnectorInstance).where(ConnectorInstance.id == instance_id))
+        if not inst:
+            return
+        inst.sync_cursor = json.dumps(payload)
+        db.commit()
+    finally:
+        db.close()
 
 
 def save_cursor(instance_id: int, cursor_dt: datetime) -> None:
@@ -141,6 +202,7 @@ def list_unseen(
     connector_instance_id: int,
     run_started_at: datetime,
     source_type: str | None = None,
+    source_name_prefix: str | None = None,
 ) -> list[ConnectorSyncItem]:
     db = SessionLocal()
     try:
@@ -151,7 +213,9 @@ def list_unseen(
         )
         if source_type:
             stmt = stmt.where(ConnectorSyncItem.source_type == source_type)
-        return list(db.scalars(stmt).all())
+        if source_name_prefix:
+            stmt = stmt.where(ConnectorSyncItem.source_name.startswith(source_name_prefix, autoescape=True))
+        return list(db.scalars(stmt.order_by(ConnectorSyncItem.source_name)).all())
     finally:
         db.close()
 

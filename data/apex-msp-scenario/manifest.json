@@ -48,6 +48,24 @@
       "kind": "document",
       "tenant_key": "harbour-bank",
       "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/CAB-8821-change-record.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/dr-restore-chg-1908.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/alliance-bridge-config-catalog.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
       "path": "data/apex-msp-scenario/harbour-bank/payments-switch/knowledge/payments-known-issues.md"
     },
     {
@@ -67,6 +85,12 @@
       "tenant_key": "harbour-bank",
       "project_key": "payments-switch",
       "path": "data/apex-msp-scenario/harbour-bank/payments-switch/tickets/HB-9104-eom-pend-ack.md"
+    },
+    {
+      "kind": "document",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "path": "data/apex-msp-scenario/harbour-bank/payments-switch/tickets/HB-9312-canary-not-run.md"
     },
     {
       "kind": "document",

@@ -120,6 +120,28 @@ This section captures the **current architecture decisions**, the concrete imple
 - Prevent each provider from re-implementing hash/cursor/deletion logic differently.
 - Keep provider syncers focused on provider APIs and document rendering only.
 
+### Decision 3a: Separate delta sync from snapshot reconciliation (EKR-004, 2026-11-16)
+
+**Problem**
+- Jira and Confluence fetched only items updated since one shared cursor, then called `_reconcile_deletes` on every run. Each incremental sync deleted the vectors and ledger rows of every unchanged issue and page.
+- A failed project or space still ran deletion and still advanced the shared cursor, so its items were removed and its later changes were skipped.
+
+**Decision**
+- `BaseSyncer._run_scoped_delta_sync(scopes, source_type, scope_label, sync_scope)` drives Jira (projects) and Confluence (spaces).
+- Each scope has its own cursor in `ConnectorInstance.sync_cursor`: `{"scope_cursors": {...}, "last_full_snapshot_at": ..., "last_synced_at": ...}`. Read and write it with `get_scoped_sync_state` and `save_scoped_sync_state` in `backend/app/connectors/delta.py`.
+- A scope fetched without a cursor that finishes cleanly is a complete listing. Only then are its unseen items deleted, filtered by the literal `source_name` prefix `f"{scope}/"`.
+- A failed scope keeps its items and its cursor. The next run retries it from its own cursor.
+- A scope added to config has no cursor, so it gets a full listing.
+- A complete snapshot runs when `last_full_snapshot_at` is missing or older than `config["full_reconcile_interval_hours"]` (default `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS=24`; `0` means every run). A snapshot with no errors also deletes items of scopes removed from config.
+- `_ingest_if_changed` touches the ledger row when the text is empty, so a blank item is not treated as deleted.
+- A failed Jira comment fetch raises and fails the project. It no longer re-ingests the issue without comments.
+- Azure DevOps reconciles only on a cursor-less run and only for projects that finished. OneNote reconciles only the sections it listed.
+
+**Rules for new syncers**
+- Call `_reconcile_deletes` only after a complete listing of the items it covers. Pass `source_name_prefix` to limit it to that listing.
+- Build `source_name` as `f"{scope}/{id}"` when you use `_run_scoped_delta_sync`.
+- Do not advance a cursor past a scope that failed.
+
 ### Decision 4: Polling-only diffs first, webhooks optional later
 
 **Decision**
@@ -242,7 +264,8 @@ This section captures the **current architecture decisions**, the concrete imple
 - For poll-based providers:
   - use cursor where API supports updated-since
   - hash-skip unchanged content
-  - reconcile deletions explicitly when running full inventory passes
+  - reconcile deletions only after a complete listing, scoped by `source_name_prefix` (see Decision 3a)
+  - process provider tombstones when the API returns them (SharePoint drive delta, Teams `deletedDateTime`)
 - Keep source identity stable (`source_name`) so dedup/deletes remain correct.
 - Teams/OneNote instances must keep `config.auth_mode == "delegated"` so Graph uses the OAuth user token for `/me` discovery and sync.
 - Any new source type must be added in:

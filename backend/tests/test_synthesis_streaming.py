@@ -9,6 +9,7 @@ from app.agents.synthesis import (
     _detect_synthesis_stream_format,
     _extract_answer_from_json_response,
     _invoke_llm_streaming,
+    _parse_streaming_response,
     _streamable_synthesis_delta,
 )
 
@@ -113,6 +114,56 @@ class TestInvokeLlmStreaming:
             tokens.append(item)
 
         assert "".join(tokens) == f"{answer}\n"
+
+    def test_truncated_delimiter_is_not_streamed(self):
+        answer = "Deploy Alliance Access 7.2.4 before any channel increase."
+        marker = "___CITATIONS_JSON"
+        tail = json.dumps({"citation_ids": ["a"], "confidence": 0.8, "has_sufficient_evidence": True})
+
+        llm = MagicMock()
+        llm.stream.return_value = [
+            MagicMock(content=answer + "\n"),
+            MagicMock(content=marker + "\n" + tail),
+        ]
+
+        token_queue: Queue = Queue()
+        settings = MagicMock(llm_provider="ollama")
+        content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
+
+        tokens: list[str] = []
+        while True:
+            item = token_queue.get()
+            if item is None:
+                break
+            tokens.append(item)
+
+        visible = "".join(tokens)
+        assert "7.2.4" in visible
+        assert "CITATIONS_JSON" not in visible
+        parsed = _parse_streaming_response(
+            content,
+            [{"id": "a"}],
+            MagicMock(rag_max_citations=4),
+        )
+        assert parsed is not None
+        assert "7.2.4" in parsed.answer
+        assert "CITATIONS_JSON" not in parsed.answer
+        assert parsed.has_sufficient_evidence is True
+
+    def test_truncated_delimiter_keeps_prose_when_json_answer_is_empty(self):
+        answer = (
+            "Deploy Alliance Access 7.2.4 before raising MAX_CHANNELS. "
+            "Then set MAX_CHANNELS=80 and ACK_WAIT_SECONDS=45."
+        )
+        content = answer + "\n___CITATIONS_JSON\n" + json.dumps(
+            {"answer": "", "citation_ids": ["cab"], "confidence": 0.4, "has_sufficient_evidence": False}
+        )
+        parsed = _parse_streaming_response(content, [{"id": "cab"}], MagicMock(rag_max_citations=4))
+        assert parsed is not None
+        assert "ACK_WAIT_SECONDS=45" in parsed.answer
+        assert "don't have enough information" not in parsed.answer.lower()
+        assert parsed.has_sufficient_evidence is True
+        assert parsed.citation_ids == ["cab"]
 
 
 class TestCleanAnswerTextEvidenceEcho:

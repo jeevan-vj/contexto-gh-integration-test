@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 
 from app.config import get_settings
+from app.mcp.keys import api_key_for_tenant
 from app.models.db import SessionLocal
 from app.security.api_keys import lookup_api_key
 from app.security.membership import load_tenant_roles
@@ -42,7 +43,9 @@ def authorize_mcp(
     """Authorize an MCP call and return effective scope or an ``Error:`` string.
 
     - Read tools: when ``MCP_REQUIRE_API_KEY`` is false, access is open (local dev).
-    - Write/ingest tools: always require ``CONTEXTO_API_KEY`` + curator/admin role.
+    - Write/ingest tools: always require an API key owned by a curator/admin.
+    - ``CONTEXTO_API_KEYS_FILE`` supplies one key per tenant. ``CONTEXTO_API_KEY``
+      is the fallback when that file has no line for the requested tenant.
     - Project-scoped API keys are bound to that project (caller mismatch denied;
       omitted ``project_id`` is auto-bound to the key's project).
     """
@@ -57,8 +60,13 @@ def authorize_mcp(
             api_key_id=0,
         )
 
-    api_key = os.environ.get("CONTEXTO_API_KEY", "").strip()
+    api_key = api_key_for_tenant(tenant_id)
     if not api_key:
+        if os.environ.get("CONTEXTO_API_KEYS_FILE", "").strip():
+            return (
+                f"Error: no API key configured for tenant {tenant_id}. "
+                "Add a tenant line to CONTEXTO_API_KEYS_FILE or set CONTEXTO_API_KEY."
+            )
         return "Error: CONTEXTO_API_KEY environment variable is required for MCP access."
 
     db = SessionLocal()

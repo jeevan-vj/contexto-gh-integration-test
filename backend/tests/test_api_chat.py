@@ -440,6 +440,7 @@ class TestChatEndpoint:
         assert step_data["payload"]["step_kind"] == "verification"
         done_data = json.loads(done_events[0].replace("data: ", ""))
         assert done_data["payload"]["confidence"] == 0.85
+        assert done_data["payload"]["answer"] == "First Second Third"
         assert "node_timings" in done_data["payload"]
         assert done_data["payload"]["verification"]["faithfulness"] == 0.88
         assert done_data["payload"]["agent_steps"][0]["step"] == "verify"

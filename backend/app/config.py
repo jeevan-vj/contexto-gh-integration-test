@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     use_celery: bool = True
     sync_interval_hours: int = 6
     sync_scheduled_enabled: bool = True
+    # Jira/Confluence: hours between complete snapshots that reconcile upstream deletions.
+    # Override per instance with config["full_reconcile_interval_hours"]; 0 = every run.
+    connector_full_reconcile_interval_hours: int = 24
 
     # Feature flags
     app_env: Literal["local", "staging", "production"] = "local"

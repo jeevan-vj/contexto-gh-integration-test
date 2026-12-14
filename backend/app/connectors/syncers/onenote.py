@@ -12,14 +12,13 @@ from typing import Any
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.connectors.delta import get_item_hash, purge_item, record_item, touch_item
+from app.connectors.delta import get_item_hash, record_item, touch_item
 from app.connectors.graph.auth import acquire_graph_token_for_instance
 from app.connectors.graph.client import GraphClient
 from app.connectors.syncers.base import BaseSyncer, SyncResult
 from app.indexing.cocoindex_pilot import CanonicalSourceRecord, index_canonical_record
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
-from app.vectordb.delete import delete_chunks_by_source
 
 logger = get_logger(__name__)
 
@@ -63,6 +62,7 @@ class OneNoteSyncer(BaseSyncer):
         checkpoints = dict(self._checkpoint_state().get("section_checkpoints") or {})
         run_started_at = datetime.utcnow()
         result = SyncResult()
+        listed_sections: list[str] = []
 
         for entry in sections:
             owner = str(entry.get("owner") or "me")
@@ -85,14 +85,19 @@ class OneNoteSyncer(BaseSyncer):
                 result.items_synced += count
                 if latest:
                     checkpoints[key] = latest
+                listed_sections.append(key)
             except Exception as exc:
                 logger.exception("onenote_section_sync_error", section=key)
                 result.errors.append(f"{key}: {exc}")
 
         if not result.errors:
-            removed = await self._reconcile_deletes(run_started_at=run_started_at, source_type="onenote_page")
-            result.items_synced += 0
-            _ = removed
+            # Every page in a listed section is touched, so reconcile per listed section only.
+            for key in listed_sections:
+                await self._reconcile_deletes(
+                    run_started_at=run_started_at,
+                    source_type="onenote_page",
+                    source_name_prefix=f"{key}/",
+                )
             await asyncio.to_thread(
                 self._save_checkpoint_state,
                 {"section_checkpoints": checkpoints, "last_synced_at": run_started_at.isoformat()},

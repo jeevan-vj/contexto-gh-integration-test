@@ -46,6 +46,24 @@ class TestModeOutputs:
         assert result["mode_summary"]["root_causes"]
         assert "root_causes" in result["final_answer"]
 
+    def test_root_cause_hypothesis_is_a_sentence_not_a_markdown_dump(self):
+        state: AgentState = {
+            "agent_mode": "root_cause",
+            "final_answer": {
+                "answer": "Investigating",
+                "citations": [
+                    {
+                        "source_name": "dr-restore-chg-1908.md",
+                        "snippet": "## Direct cause\nThe DR snapshot restored 7.1.9 and MAX_CHANNELS=20. That is the outage.",
+                    }
+                ],
+            },
+        }
+        result = root_cause_node(state)
+        hypothesis = result["mode_summary"]["root_causes"][0]["hypothesis"]
+        assert hypothesis == "The DR snapshot restored 7.1.9 and MAX_CHANNELS=20."
+        assert not hypothesis.startswith("#")
+
     def test_fix_plan_output_contains_required_fields(self):
         state: AgentState = {"agent_mode": "fix_plan", "final_answer": {"answer": "Done", "citations": []}}
         result = fix_plan_node(state)
@@ -54,6 +72,26 @@ class TestModeOutputs:
         assert "risk_level" in summary
         assert "rollback_plan" in summary
         assert "test_plan" in summary
+        assert "previous snapshot" not in summary["rollback_plan"].lower()
+
+    def test_fix_plan_uses_concrete_answer_steps(self):
+        state: AgentState = {
+            "agent_mode": "fix_plan",
+            "final_answer": {
+                "answer": (
+                    "1. Deploy Alliance Access 7.2.4 before raising channels.\n"
+                    "2. Set MAX_CHANNELS=80, RETRY_IDEMPOTENCY=true, and ACK_WAIT_SECONDS=45.\n"
+                    "3. Run canary EOM-CANARY-4412 and hold pend_ack_depth at or below 25."
+                ),
+                "citations": [],
+            },
+        }
+        result = fix_plan_node(state)
+        steps = result["mode_summary"]["fix_steps"]
+        assert steps[0].startswith("Deploy Alliance Access 7.2.4")
+        assert "MAX_CHANNELS=80" in steps[1]
+        assert "EOM-CANARY-4412" in steps[2]
+        assert "previous snapshot" not in result["mode_summary"]["rollback_plan"].lower()
 
     @patch("app.agents.mode_nodes.get_settings")
     def test_knowledge_gap_output_contains_backlog_fields(self, mock_get_settings):

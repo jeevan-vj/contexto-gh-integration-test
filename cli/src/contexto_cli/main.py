@@ -103,6 +103,7 @@ def ask_command(
         body["project_id"] = runtime.project_id
 
     answer_parts: list[str] = []
+    final_answer: str | None = None
     citations: list[dict] = []
     mode_summary: dict | None = None
     resolved_mode = mode or runtime.default_mode
@@ -134,6 +135,9 @@ def ask_command(
                             citations.append(payload)
                     elif event_type == "done":
                         if isinstance(payload, dict):
+                            # Only older servers omit the final answer. Never revive a rejected draft.
+                            value = payload.get("answer", "".join(answer_parts))
+                            final_answer = value.strip() if isinstance(value, str) else ""
                             resolved_mode = str(payload.get("agent_mode") or resolved_mode)
                             raw_mode_summary = payload.get("mode_summary")
                             if isinstance(raw_mode_summary, dict):
@@ -146,12 +150,15 @@ def ask_command(
         typer.echo("error: request cancelled", err=True)
         raise typer.Exit(code=API_ERROR)
 
-    answer = "".join(answer_parts).strip()
+    if final_answer is None or (not final_answer and (json_output or not stream)):
+        typer.echo("error: stream ended without a final answer", err=True)
+        raise typer.Exit(code=API_ERROR)
+
     if json_output:
         typer.echo(
             json.dumps(
                 {
-                    "answer": answer,
+                    "answer": final_answer,
                     "citations": citations,
                     "agent_mode": resolved_mode,
                     "mode_summary": mode_summary,
@@ -162,10 +169,10 @@ def ask_command(
         )
         return
 
-    if stream:
+    if stream and answer_parts:
         typer.echo("")
     else:
-        typer.echo(answer)
+        typer.echo(final_answer)
 
     if citations:
         typer.echo("Sources:", err=True)

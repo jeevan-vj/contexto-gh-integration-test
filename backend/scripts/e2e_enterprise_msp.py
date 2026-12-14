@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import sys
 import time
 import zipfile
@@ -273,13 +274,14 @@ def chat_sse(
         }
 
     answer_parts: list[str] = []
+    final_answer: str | None = None
     citations: list[dict[str, Any]] = []
     errors: list[str] = []
     for line in r.text.split("\n"):
-        if not line.startswith("data: "):
+        if not line.startswith("data:"):
             continue
         try:
-            event = json.loads(line[6:])
+            event = json.loads(line[5:])
         except json.JSONDecodeError:
             continue
         etype = event.get("type")
@@ -289,40 +291,58 @@ def chat_sse(
         elif etype == "citation":
             citations.append(event_payload)
         elif etype == "done":
-            if event_payload.get("answer") and not answer_parts:
-                answer_parts.append(str(event_payload["answer"]))
+            value = event_payload.get("answer", "".join(answer_parts))
+            final_answer = value.strip() if isinstance(value, str) else ""
         elif etype == "error":
             errors.append(str(event_payload.get("message") or event_payload))
 
-    answer = "".join(answer_parts).strip()
+    if not final_answer:
+        errors.append("Missing or empty final answer")
     return {
-        "ok": not errors and bool(answer),
+        "ok": not errors,
         "http_status": 200,
         "error": "; ".join(errors) if errors else None,
-        "answer": answer,
+        "answer": final_answer or "",
         "citations": citations,
+        "tenant_id": tenant_id,
+        "project_id": project_id,
     }
 
 
 def evaluate_query(case: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    answer = (result.get("answer") or "").lower()
-    citation_blob = " ".join(
-        f"{c.get('source_name', '')} {c.get('snippet', '')} {c.get('source_type', '')}".lower()
-        for c in result.get("citations") or []
-    )
-    haystack = f"{answer} {citation_blob}"
+    answer = re.sub(r"\s+", " ", (result.get("answer") or "").replace("`", "").replace("**", "")).strip()
+    citations = result.get("citations") or []
     keywords = case.get("expect_any_keywords") or []
-    keyword_hits = [k for k in keywords if k.lower() in haystack]
-    cit_needles = case.get("expect_citation_substrings") or []
-    citation_hits = [n for n in cit_needles if n.lower() in haystack]
+    keyword_hits = [k for k in keywords if k.lower() in answer.lower()]
+    missing_patterns = [p for p in case.get("expect_patterns", []) if not re.search(p, answer, re.I)]
+    keyword_pass = bool(answer) and not missing_patterns and (not keywords or bool(keyword_hits))
+
+    sources = {
+        Path(c.get("file_path") or c.get("source_name") or "").name
+        for c in citations
+        if not case.get("expect_source_type") or c.get("source_type") == case["expect_source_type"]
+    }
+    groups = case.get("expect_source_groups", [])
+    citation_hits = sorted({name for group in groups for name in group if name in sources})
+    citation_pass = bool(groups) and all(sources.intersection(group) for group in groups)
+    if case.get("expect_abstention"):
+        keyword_pass = bool(re.fullmatch(
+            r"(?:I don't have enough information in the knowledge base to answer this question\."
+            r"(?: Please try rephrasing your question or contact support for further assistance\.)?"
+            r"|(?:No relevant|Insufficient) evidence(?: found)?\.?)", answer, re.I,
+        ))
+        citation_pass = not citations
+
+    haystack = f"{answer} {json.dumps(citations, ensure_ascii=False)}".lower()
     forbid = case.get("forbid_keywords") or []
     forbid_hits = [k for k in forbid if k.lower() in haystack]
-
-    keyword_pass = bool(keyword_hits) if keywords else bool(result.get("answer"))
-    citation_pass = True if not cit_needles else bool(citation_hits) or (
-        bool(result.get("citations")) and keyword_pass
+    scope_matches = all(
+        str(c.get(key)) == str(result[key])
+        for c in citations
+        for key in ("tenant_id", "project_id")
+        if key in result
     )
-    isolation_pass = not forbid_hits
+    isolation_pass = scope_matches and not forbid_hits
     overall = bool(result.get("ok")) and keyword_pass and citation_pass and isolation_pass
     return {
         "id": case["id"],
@@ -332,13 +352,23 @@ def evaluate_query(case: dict[str, Any], result: dict[str, Any]) -> dict[str, An
         "citation_pass": citation_pass,
         "isolation_pass": isolation_pass,
         "keyword_hits": keyword_hits,
+        "missing_patterns": missing_patterns,
         "citation_hits": citation_hits,
+        "scope_matches": scope_matches,
         "forbid_hits": forbid_hits,
         "citation_count": len(result.get("citations") or []),
         "answer_preview": (result.get("answer") or "")[:400],
         "error": result.get("error"),
         "http_status": result.get("http_status"),
     }
+
+
+def ingest_completed(item: dict[str, Any]) -> bool:
+    return item.get("status") == 200 and (item.get("body") or {}).get("status") == "completed"
+
+
+def run_passed(ingest_ok: int, ingest_total: int, query_ok: int, query_total: int) -> bool:
+    return ingest_ok == ingest_total and query_ok == query_total and (ingest_total + query_total > 0)
 
 
 def resolve_scope(
@@ -424,8 +454,7 @@ def main() -> int:
                 result["tenant_key"] = row["tenant_key"]
                 result["project_key"] = row["project_key"]
                 report["ingest"].append(result)
-                job_status = (result.get("body") or {}).get("status")
-                if result["status"] == 200 and job_status != "failed":
+                if ingest_completed(result):
                     _ok(f"{kind} {path.name} ({row['tenant_key']}/{row['project_key']})")
                 else:
                     _fail(f"{kind} {path.name}: {result['status']} {result['body']}")
@@ -453,7 +482,7 @@ def main() -> int:
                 mode,
                 args.model_id,
             )
-            ev = evaluate_query(case, result)
+            ev = evaluate_query({**case, "agent_mode": mode}, result)
             report["queries"].append({**ev, "query": case["query"], "raw_citations": result.get("citations")})
             if ev["passed"]:
                 _ok(f"PASS keywords={ev['keyword_hits']} isolation={ev['isolation_pass']}")
@@ -463,11 +492,7 @@ def main() -> int:
                     f"forbid={ev['forbid_hits']} err={ev['error']} preview={ev['answer_preview'][:160]!r}"
                 )
 
-    ingest_ok = sum(
-        1
-        for item in report["ingest"]
-        if item.get("status") == 200 and (item.get("body") or {}).get("status") != "failed"
-    )
+    ingest_ok = sum(ingest_completed(item) for item in report["ingest"])
     ingest_total = len(report["ingest"])
     q_ok = sum(1 for query in report["queries"] if query.get("passed"))
     q_total = len(report["queries"])
@@ -488,10 +513,7 @@ def main() -> int:
     print(f"  Isolation: {isolation_ok}/{q_total}")
     print(f"  Report: {args.out}")
     print(f"  UI: {args.base_url.replace(':8000', ':3000').replace(':8100', ':3100')}")
-    print(f"  Login: {user['email']} / {user['password']}")
-    if q_total == 0:
-        return 0 if ingest_ok == ingest_total or args.skip_ingest else 1
-    return 0 if q_ok >= max(1, (q_total + 1) // 2) else 1
+    return 0 if run_passed(ingest_ok, ingest_total, q_ok, q_total) else 1
 
 
 if __name__ == "__main__":

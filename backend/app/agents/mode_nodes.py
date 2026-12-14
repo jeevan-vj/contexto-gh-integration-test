@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from langgraph.config import get_config
 
 from app.agents.modes import AgentMode, get_agent_mode_from_state
@@ -48,6 +50,15 @@ def triage_node(state: AgentState) -> AgentState:
     words = [word for word in message.split() if word]
     missing_fields: list[str] = []
     lowered = message.lower()
+    # A historical lookup can retrieve the missing version and environment itself.
+    if len(words) >= settings.triage_min_question_words and re.search(
+        r"\b(?:similar|prior|previous|past|related)(?: past)? (?:incidents?|issues?|tickets?|outages?)\b",
+        lowered,
+    ):
+        state["needs_clarification"] = False
+        state["mode_summary"] = {"missing_fields": [], "next_questions": []}
+        _emit_step(state, "triage", "Searching for prior resolutions")
+        return state
     if len(words) < settings.triage_min_question_words:
         missing_fields.append("issue summary")
     if not any(char.isdigit() for char in message):
@@ -116,6 +127,41 @@ def mode_passthrough_node(state: AgentState) -> AgentState:
     return state
 
 
+_HEADING_PREFIX = re.compile(r"^#{1,6}\s*")
+_STEP_LINE = re.compile(r"^(?:\d+[\).]|[-*])\s+(\S.{11,})$")
+_DEFAULT_ROLLBACK = (
+    "Revert only the change applied in this plan. "
+    "Do not restore an older snapshot unless that snapshot is the approved fix."
+)
+
+
+def _hypothesis_from_snippet(snippet: str) -> str:
+    lines: list[str] = []
+    for line in snippet.splitlines():
+        cleaned = line.replace("**", "").replace("`", "")
+        cleaned = _HEADING_PREFIX.sub("", cleaned).strip()
+        if cleaned:
+            lines.append(cleaned)
+    if len(lines) > 1 and not re.search(r"[.!?]$", lines[0]) and len(lines[0]) < 40:
+        lines = lines[1:]
+    text = re.sub(r"\s+", " ", " ".join(lines)).strip()
+    if not text:
+        return "Potential dependency or configuration issue"
+    sentence = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    if len(sentence) > 160:
+        return sentence[:157].rstrip() + "..."
+    return sentence
+
+
+def _steps_from_answer(answer: str) -> list[str]:
+    steps: list[str] = []
+    for line in answer.splitlines():
+        match = _STEP_LINE.match(line.strip())
+        if match:
+            steps.append(match.group(1).strip())
+    return steps[:6]
+
+
 def root_cause_node(state: AgentState) -> AgentState:
     final_answer = dict(state.get("final_answer") or {})
     citations = final_answer.get("citations") or []
@@ -124,7 +170,7 @@ def root_cause_node(state: AgentState) -> AgentState:
         snippet = str(citation.get("snippet", "")).strip()
         root_causes.append(
             {
-                "hypothesis": snippet[:120] or "Potential dependency/configuration issue",
+                "hypothesis": _hypothesis_from_snippet(snippet),
                 "confidence": 0.55,
                 "supporting_sources": [citation.get("source_name")],
                 "contradicting_sources": [],
@@ -150,7 +196,7 @@ def root_cause_node(state: AgentState) -> AgentState:
 
 def fix_plan_node(state: AgentState) -> AgentState:
     final_answer = dict(state.get("final_answer") or {})
-    fix_steps = [
+    fix_steps = _steps_from_answer(str(final_answer.get("answer") or "")) or [
         "Confirm scope and blast radius using tenant/project-filtered logs and citations.",
         "Apply the smallest reversible change to address the likely root cause.",
         "Run targeted validation checks on impacted flows and monitoring dashboards.",
@@ -159,7 +205,7 @@ def fix_plan_node(state: AgentState) -> AgentState:
     mode_summary = {
         "fix_steps": fix_steps,
         "risk_level": "medium",
-        "rollback_plan": "Revert the applied change and redeploy previous stable build/config snapshot.",
+        "rollback_plan": _DEFAULT_ROLLBACK,
         "test_plan": [
             "Re-run failing user path and key happy-path flows.",
             "Validate no regressions on adjacent services.",
