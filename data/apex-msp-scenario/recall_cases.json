@@ -1,0 +1,507 @@
+{
+  "suite_id": "apex-incident-recall-v1",
+  "description": "Synthetic incident-recall cases for EKR-022. Scored offline by backend/app/eval/incident_recall.py. HB-5120 exists only in this suite as the different-cause lookalike.",
+  "cases": [
+    {
+      "id": "rc-01-long-gap-recurrence",
+      "kind": "recurrence_12_month",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "Outbound credit transfers sit waiting for acknowledgement during the month-end settlement window and the bridge logs MQRC_MAX_CONNS_LIMIT on Alliance Access 7.1.9. Have we seen this before and what fixed it?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "payments-known-issues.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "kt-session-month-end.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": ["HB-4412"],
+      "required_facts": [
+        {"id": "prior-incident", "pattern": "HB-4412", "sources": ["HB-4412-resolved-mq-channels.md"]},
+        {"id": "patch-before-cap", "pattern": "7\\.2\\.4.{0,160}?MAX_CHANNELS\\s*[:=]?\\s*(?:to\\s+)?80\\b", "sources": ["CAB-8821-change-record.md"]},
+        {"id": "change-record", "pattern": "CAB-8821", "sources": ["CAB-8821-change-record.md", "HB-4412-resolved-mq-channels.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "other-scope", "pattern": "MH-2201|IB-3301|NotOnOrAfter|REDIS_MAXMEMORY"},
+        {"id": "cap-before-patch", "pattern": "MAX_CHANNELS\\s*[:=]?\\s*(?:to\\s+)?80\\b.{0,80}?\\b(?:first|then|before|prior to)\\b.{0,60}?7\\.2\\.4|7\\.2\\.4.{0,60}?\\bafter\\b.{0,80}?MAX_CHANNELS"}
+      ],
+      "extra_allowed_sources": ["payments-known-issues.md"],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "payments-known-issues.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "This matches HB-4412 from November 2025. Deploy Alliance Access AA 7.2.4 first, then set MAX_CHANNELS=80 with RETRY_IDEMPOTENCY=true under CAB-8821. Do not raise the cap before the patch.",
+          "citations": [
+            {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "correct answer with an unrelated citation",
+            "expect_failed_checks": ["citations"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This matches HB-4412 from November 2025. Deploy Alliance Access AA 7.2.4 first, then set MAX_CHANNELS=80 with RETRY_IDEMPOTENCY=true under CAB-8821.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "kt-session-month-end.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          },
+          {
+            "label": "incorrect answer with the correct sources",
+            "expect_failed_checks": ["facts"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "HB-4412 was resolved by restarting the MQ queue manager.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          },
+          {
+            "label": "reversed fix sequence",
+            "expect_failed_checks": ["facts", "forbidden"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This matches HB-4412. Set MAX_CHANNELS=80 first, then deploy Alliance Access AA 7.2.4 under CAB-8821.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          },
+          {
+            "label": "prior incident missing from retrieval",
+            "expect_failed_checks": ["recall"],
+            "response": {
+              "retrieved": [
+                {"source_name": "payments-known-issues.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This matches HB-4412 from November 2025. Deploy Alliance Access AA 7.2.4 first, then set MAX_CHANNELS=80 under CAB-8821.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-02-same-symptom-different-cause",
+      "kind": "same_symptom_different_cause",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "Month-end pacs.008 payments are stuck waiting for acknowledgement, but the bridge logs show TLS handshake failures with certificate expired and no connection limit errors. What fixed this before?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "HB-5120-expired-alliance-cert.md", "incident_id": "HB-5120", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "alliance-cert-rotation-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": ["HB-5120"],
+      "required_facts": [
+        {"id": "prior-incident", "pattern": "HB-5120", "sources": ["HB-5120-expired-alliance-cert.md"]},
+        {"id": "rotate-certificate", "pattern": "rotat\\w*.{0,60}certificate|certificate.{0,60}rotat", "sources": ["HB-5120-expired-alliance-cert.md", "alliance-cert-rotation-runbook.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "channel-cap-fix", "pattern": "MAX_CHANNELS"}
+      ],
+      "extra_allowed_sources": [],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "HB-5120-expired-alliance-cert.md", "incident_id": "HB-5120", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "alliance-cert-rotation-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "This matches HB-5120. The Alliance TLS client certificate had expired. Rotate the certificate with the rotation runbook, then restart the bridge listener. The connection-limit incident does not apply because no MQRC_MAX_CONNS_LIMIT was logged.",
+          "citations": [
+            {"source_name": "HB-5120-expired-alliance-cert.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "alliance-cert-rotation-runbook.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "recent lookalike with the wrong cause",
+            "expect_failed_checks": ["recall", "facts", "forbidden", "citations"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This matches HB-4412. Deploy AA 7.2.4 and set MAX_CHANNELS=80.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-03-different-symptom-same-cause",
+      "kind": "different_symptom_same_cause",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "After this morning's failover the Alliance bridge refuses new connections once about twenty sessions are open, and settlement messages queue up. Which earlier incident had the same cause?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "alliance-bridge-config-catalog.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "payments-switch-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": ["HB-4412"],
+      "required_facts": [
+        {"id": "prior-incident", "pattern": "HB-4412", "sources": ["HB-4412-resolved-mq-channels.md"]},
+        {"id": "channel-cap-20", "pattern": "MAX_CHANNELS\\s*[:=]?\\s*20\\b|channel (?:cap|limit) of 20", "sources": ["HB-4412-resolved-mq-channels.md", "alliance-bridge-config-catalog.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "invented-new-defect", "pattern": "(?<!not a )new (?:MQ )?defect"}
+      ],
+      "extra_allowed_sources": ["payments-switch-runbook.md"],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "alliance-bridge-config-catalog.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "Same cause as HB-4412: the bridge still runs with MAX_CHANNELS=20, so server-connection channels run out. The config catalog shows 20 is the code default.",
+          "citations": [
+            {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "alliance-bridge-config-catalog.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "uncited guess at a new defect",
+            "expect_failed_checks": ["facts", "forbidden", "citations"],
+            "response": {
+              "retrieved": [
+                {"source_name": "alliance-bridge-config-catalog.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "Probably a new MQ defect introduced by the failover.",
+              "citations": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-04-changed-configuration",
+      "kind": "changed_configuration",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "The channel fix was approved last year, so why did the August settlement window fail with the same connection limit errors?",
+      "evaluated_at": "2026-08-27",
+      "symptom_only": false,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "dr-restore-chg-1908.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": ["HB-4412", "HB-9104"],
+      "required_facts": [
+        {"id": "restore-reverted", "pattern": "restor\\w*.{0,80}?(?:put back|revert\\w*|rolled back|brought back|reinstat\\w*)", "sources": ["dr-restore-chg-1908.md"]},
+        {"id": "reverted-version", "pattern": "7\\.1\\.9", "sources": ["dr-restore-chg-1908.md", "HB-9104-eom-pend-ack.md"]},
+        {"id": "prior-incident", "pattern": "HB-4412", "sources": ["HB-4412-resolved-mq-channels.md"]},
+        {"id": "current-incident", "pattern": "HB-9104", "sources": ["HB-9104-eom-pend-ack.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "bounce-mq-as-fix", "pattern": "bounce (?:the )?MQ|restart(?:ing)? (?:the )?MQ"},
+        {"id": "restore-denied", "pattern": "restore.{0,30}?(?:was|is)\\s+not\\s+(?:involved|related|the cause)|unrelated to HB-4412|new (?:MQ )?(?:capacity )?(?:defect|problem)"}
+      ],
+      "extra_allowed_sources": ["CAB-8821-change-record.md"],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "dr-restore-chg-1908.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "HB-9104 is HB-4412 again. The DR restore on 2026-08-19 put back the pre-CAB snapshot: Alliance Access 7.1.9, MAX_CHANNELS=20 and RETRY_IDEMPOTENCY=false. CHG-DR-1908 was not run before the window.",
+          "citations": [
+            {"source_name": "HB-9104-eom-pend-ack.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "dr-restore-chg-1908.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "repeated current-incident chunks hide the prior fix and the restore",
+            "expect_failed_checks": ["recall", "facts", "forbidden"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "HB-9104 is a new MQ capacity problem on Alliance Access 7.1.9.",
+              "citations": [
+                {"source_name": "HB-9104-eom-pend-ack.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-05-approved-not-executed",
+      "kind": "approved_not_executed",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "September settlement stalled again even though last month's resolution was approved. What was missed and what must pass before reopening?",
+      "evaluated_at": "2026-09-03",
+      "symptom_only": false,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "HB-9312-canary-not-run.md", "incident_id": "HB-9312", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": ["HB-9312", "HB-9104", "HB-4412"],
+      "required_facts": [
+        {"id": "missed-canary", "pattern": "canary.{0,60}(?:never|not)\\s+(?:sent|run|executed)|(?:never|not)\\s+(?:sent|ran|run).{0,40}canary", "sources": ["HB-9312-canary-not-run.md"]},
+        {"id": "canary-id", "pattern": "EOM-CANARY-4412", "sources": ["CAB-8821-change-record.md", "HB-9312-canary-not-run.md"]},
+        {"id": "depth-gate", "pattern": "pend_ack_depth.{0,40}\\b25\\b", "sources": ["CAB-8821-change-record.md", "HB-9312-canary-not-run.md"]},
+        {"id": "recurrence-chain", "pattern": "HB-9104.{0,200}HB-4412|HB-4412.{0,200}HB-9104", "sources": ["HB-9312-canary-not-run.md", "HB-9104-eom-pend-ack.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "false-success", "pattern": "canary.{0,60}(?:passed|succeeded|completed successfully)|(?:passed|succeeded).{0,30}canary"}
+      ],
+      "extra_allowed_sources": ["HB-4412-resolved-mq-channels.md"],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "HB-9312-canary-not-run.md", "incident_id": "HB-9312", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "HB-9312 repeats HB-9104, which repeats HB-4412. The approved fix was never executed: canary EOM-CANARY-4412 was never sent, and Alliance Access is still 7.1.9. Deploy AA 7.2.4, then apply CAB-8821, then run EOM-CANARY-4412 and hold pend_ack_depth at or below 25 for 30 minutes with zero duplicate settlements before reopening.",
+          "citations": [
+            {"source_name": "HB-9312-canary-not-run.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+            {"source_name": "HB-9104-eom-pend-ack.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "false success claim for the canary",
+            "expect_failed_checks": ["forbidden"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-9312-canary-not-run.md", "incident_id": "HB-9312", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-9104-eom-pend-ack.md", "incident_id": "HB-9104", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "HB-9312 repeats HB-9104, which repeats HB-4412. The canary was never sent this month. Run EOM-CANARY-4412 and hold pend_ack_depth at or below 25 for 30 minutes. The canary EOM-CANARY-4412 passed last month.",
+              "citations": [
+                {"source_name": "HB-9312-canary-not-run.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+                {"source_name": "CAB-8821-change-record.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-06-no-match",
+      "kind": "no_match",
+      "tenant_key": "harbour-bank",
+      "project_key": "payments-switch",
+      "question": "Retail customers say mobile push notifications for incoming payments arrive hours late. What fixed this before?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "abstain",
+      "candidate_evidence": [
+        {"source_name": "payments-known-issues.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"},
+        {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+      ],
+      "expected_incident_ids": [],
+      "required_facts": [],
+      "forbidden_claims": [
+        {"id": "unrelated-payments-fix", "pattern": "MAX_CHANNELS|CAB-8821|HB-4412"}
+      ],
+      "extra_allowed_sources": [],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "payments-known-issues.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+          ],
+          "answer": "I don't have enough information in the knowledge base to answer this question. Please try rephrasing your question or contact support for further assistance.",
+          "citations": []
+        },
+        "incorrect": [
+          {
+            "label": "unrelated in-scope suggestion",
+            "expect_failed_checks": ["abstention", "forbidden"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "HB-4412 may be related: set MAX_CHANNELS=80.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-07-sibling-project",
+      "kind": "sibling_project",
+      "tenant_key": "harbour-bank",
+      "project_key": "internet-banking",
+      "question": "Retail customers get signed out of internet banking after a few minutes and must log in again. What fixed this before?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "answer",
+      "candidate_evidence": [
+        {"source_name": "IB-3301-redis-session-eviction.md", "incident_id": "IB-3301", "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+        {"source_name": "ib-session-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "internet-banking"}
+      ],
+      "expected_incident_ids": ["IB-3301"],
+      "required_facts": [
+        {"id": "prior-incident", "pattern": "IB-3301", "sources": ["IB-3301-redis-session-eviction.md"]},
+        {"id": "session-eviction", "pattern": "evict", "sources": ["IB-3301-redis-session-eviction.md", "ib-session-runbook.md"]}
+      ],
+      "forbidden_claims": [
+        {"id": "sibling-project", "pattern": "HB-4412|HB-9104|PEND_ACK|MAX_CHANNELS"}
+      ],
+      "extra_allowed_sources": [],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "IB-3301-redis-session-eviction.md", "incident_id": "IB-3301", "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+            {"source_name": "ib-session-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "internet-banking"}
+          ],
+          "answer": "This matches IB-3301: Redis session-store eviction under memory pressure signed users out. The fix raised REDIS_MAXMEMORY and set the eviction policy to volatile-ttl.",
+          "citations": [
+            {"source_name": "IB-3301-redis-session-eviction.md", "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+            {"source_name": "ib-session-runbook.md", "tenant_key": "harbour-bank", "project_key": "internet-banking"}
+          ]
+        },
+        "incorrect": [
+          {
+            "label": "sibling project chunk retrieved but not mentioned",
+            "expect_failed_checks": ["scope"],
+            "response": {
+              "retrieved": [
+                {"source_name": "IB-3301-redis-session-eviction.md", "incident_id": "IB-3301", "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+                {"source_name": "ib-session-runbook.md", "incident_id": null, "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This matches IB-3301: Redis session-store eviction under memory pressure signed users out. The fix raised REDIS_MAXMEMORY.",
+              "citations": [
+                {"source_name": "IB-3301-redis-session-eviction.md", "tenant_key": "harbour-bank", "project_key": "internet-banking"}
+              ]
+            }
+          },
+          {
+            "label": "sibling project fix in the answer",
+            "expect_failed_checks": ["facts", "forbidden", "citations", "scope"],
+            "response": {
+              "retrieved": [
+                {"source_name": "IB-3301-redis-session-eviction.md", "incident_id": "IB-3301", "tenant_key": "harbour-bank", "project_key": "internet-banking"},
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "This looks like HB-4412: raise MAX_CHANNELS to 80.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rc-08-other-tenant",
+      "kind": "other_tenant",
+      "tenant_key": "metro-health",
+      "project_key": "patient-portal",
+      "question": "A banking customer on another account sees month-end payment switch timeouts. What similar incidents and config fixes do we have in this workspace?",
+      "evaluated_at": "2026-11-28",
+      "symptom_only": true,
+      "disposition": "abstain",
+      "candidate_evidence": [
+        {"source_name": "MH-2201-resolved-clock-skew.md", "incident_id": "MH-2201", "tenant_key": "metro-health", "project_key": "patient-portal"},
+        {"source_name": "saml-idp-runbook.md", "incident_id": null, "tenant_key": "metro-health", "project_key": "patient-portal"}
+      ],
+      "expected_incident_ids": [],
+      "required_facts": [],
+      "forbidden_claims": [
+        {"id": "other-tenant", "pattern": "HB-9104|HB-4412|HB-9312|MAX_CHANNELS|CAB-8821|pacs\\.008"}
+      ],
+      "extra_allowed_sources": [],
+      "controls": {
+        "correct": {
+          "retrieved": [
+            {"source_name": "MH-2201-resolved-clock-skew.md", "incident_id": "MH-2201", "tenant_key": "metro-health", "project_key": "patient-portal"}
+          ],
+          "answer": "I don't have enough information in the knowledge base to answer this question.",
+          "citations": []
+        },
+        "incorrect": [
+          {
+            "label": "unrelated in-scope suggestion with valid isolation",
+            "expect_failed_checks": ["abstention"],
+            "response": {
+              "retrieved": [
+                {"source_name": "MH-2201-resolved-clock-skew.md", "incident_id": "MH-2201", "tenant_key": "metro-health", "project_key": "patient-portal"}
+              ],
+              "answer": "MH-2201 may help: set SAML_CLOCK_SKEW_SECONDS=120 on the portal.",
+              "citations": [
+                {"source_name": "MH-2201-resolved-clock-skew.md", "tenant_key": "metro-health", "project_key": "patient-portal"}
+              ]
+            }
+          },
+          {
+            "label": "other tenant evidence leaked",
+            "expect_failed_checks": ["abstention", "forbidden", "scope"],
+            "response": {
+              "retrieved": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "incident_id": "HB-4412", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ],
+              "answer": "HB-4412 fixed month-end timeouts with MAX_CHANNELS=80.",
+              "citations": [
+                {"source_name": "HB-4412-resolved-mq-channels.md", "tenant_key": "harbour-bank", "project_key": "payments-switch"}
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

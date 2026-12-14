@@ -2,6 +2,14 @@
 
 Current branch: `main` (EKR-001 and EKR-004 committed; unrelated WIP from earlier sessions is still dirty)
 
+### EKR-022 offline recall suite (2026-12-14, done)
+
+- `data/apex-msp-scenario/recall_cases.json` holds 8 synthetic cases with correct and incorrect controls. `backend/app/eval/incident_recall.py` scores recall, facts, forbidden claims, citations, abstention and scope separately. Run `python -m app.eval.incident_recall --out <file>` from `backend/`.
+- Validated in factory run `20261214-ekr-022` by a fresh validator: all 8 contract rows exit 0, `Verdict: PASS`, handoff gate exit 0. The tests caught all 7 evaluator mutations. Details and follow-up risks are in the EKR-022 progress log entry in `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`.
+- Offline only. It scores supplied responses and does not run retrieval or a model. The Apex HTTP runner and the eight Apex checks are unchanged.
+
+Next harness prompt: “/factory-run Implement EKR-021 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. Use isolated :8100 only.”
+
 Current milestone: Enterprise knowledge readiness Wave 0 (P0 access and data integrity)
 
 Completion percentage: EKR-001 and EKR-004 implemented and unit-tested; EKR-002, EKR-003, EKR-005 planned

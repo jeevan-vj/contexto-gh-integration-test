@@ -105,7 +105,7 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] EKR-019: Make Alembic the production schema owner
 - [ ] EKR-020: Add off-host backup and restore validation
 - [ ] [EKR-021: Wait for Apex ingestion to finish](#ekr-021-wait-for-apex-ingestion-to-finish)
-- [ ] [EKR-022: Measure recurrence and misleading matches](#ekr-022-measure-recurrence-and-misleading-matches)
+- [x] [EKR-022: Measure recurrence and misleading matches](#ekr-022-measure-recurrence-and-misleading-matches)
 - [ ] [EKR-023: Prove approved memory survives a new session](#ekr-023-prove-approved-memory-survives-a-new-session)
 - [ ] [EKR-024: Preserve incident matching signals at approval](#ekr-024-preserve-incident-matching-signals-at-approval)
 - [ ] [EKR-025: Rank older matching resolutions above recent lookalikes](#ekr-025-rank-older-matching-resolutions-above-recent-lookalikes)
@@ -960,8 +960,8 @@ python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 \
 ### EKR-022: Measure recurrence and misleading matches
 
 - Priority: `P1`
-- Status: `todo`
-- Claim: unclaimed
+- Status: `done` (validated 2026-12-14, see progress log)
+- Claim: `20261214-ekr-022`
 - Dependencies: none
 - Problem: A correct source name does not prove that the answer identified the prior fix. A valid tenant match does not establish relevance.
 - Primary targets: New `data/apex-msp-scenario/recall_cases.json`, `app/eval/incident_recall.py`, `tests/test_incident_recall_eval.py`. Keep the existing Apex runner independent.
@@ -970,10 +970,10 @@ python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 \
   2. Write paired correct and deliberately wrong responses for each case. Score ranked evidence, final answer, supporting citations, abstention and scope separately.
   3. Emit per-case reasons and denominators. Keep labels out of the query and indexed text. Use a fixed clock and run offline.
 - Acceptance criteria:
-  - [ ] AC1: Cover a 12-month recurrence, same symptom with a different cause, different symptoms with one cause, changed configuration, approved but unexecuted work, no match, a sibling project and another tenant. Include at least one symptom-only query without ticket IDs.
-  - [ ] AC2: Report distinct expected incident IDs recovered in the top five divided by expected IDs. Repeated chunks cannot inflate recall. Exclude no-match cases from this denominator and score abstention separately.
-  - [ ] AC3: A correct answer with an unrelated citation, an incorrect answer with a correct source, a reversed fix sequence and a false success claim each fail the relevant check. A claim needs a matching fact and its assigned evidence. Do not describe pattern checks as semantic proof.
-  - [ ] AC4: Reject out-of-scope retrieved chunks even when the answer omits them. Reject missing scope, duplicate case IDs and empty suites. An unrelated in-scope suggestion fails relevance even when isolation passes.
+  - [x] AC1: Cover a 12-month recurrence, same symptom with a different cause, different symptoms with one cause, changed configuration, approved but unexecuted work, no match, a sibling project and another tenant. Include at least one symptom-only query without ticket IDs.
+  - [x] AC2: Report distinct expected incident IDs recovered in the top five divided by expected IDs. Repeated chunks cannot inflate recall. Exclude no-match cases from this denominator and score abstention separately.
+  - [x] AC3: A correct answer with an unrelated citation, an incorrect answer with a correct source, a reversed fix sequence and a false success claim each fail the relevant check. A claim needs a matching fact and its assigned evidence. Do not describe pattern checks as semantic proof.
+  - [x] AC4: Reject out-of-scope retrieved chunks even when the answer omits them. Reject missing scope, duplicate case IDs and empty suites. An unrelated in-scope suggestion fails relevance even when isolation passes.
 - Required verification:
 
 ```bash
@@ -1311,6 +1311,38 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-14: EKR-022
+
+- Status: `done`
+- Factory run: `20261214-ekr-022`
+- Implementer: parent agent. Reviewer: fresh Task. Validator: fresh Task.
+- Changed files: `data/apex-msp-scenario/recall_cases.json` (new), `backend/app/eval/incident_recall.py` (new), `backend/tests/test_incident_recall_eval.py` (new, 33 tests), `docs/eval/ENTERPRISE_MSP_DEMO.md`
+- Red evidence: `proof/red/pytest-red.txt` (import error, exit 2). Fix loop 1: `proof/red/fix-loop-1-red.txt` (4 failed).
+- Revision, working-tree fingerprint and environment: validated on HEAD `1f6a2047` plus the uncommitted slice, committed afterwards. File hashes in `proof/validator/environment.txt`. Python 3.14.3.
+- Acceptance evidence per ID:
+  - AC1: 8 cases, one per required kind, with symptom-only questions. `proof/validator/EKR-022-AC1.txt`, 4 passed.
+  - AC2: distinct top-5 recall, hand-calculated 0.5 with HB-9104 repeated and HB-4412 at rank 6. No-match excluded. `EKR-022-AC2.txt`, 4 passed.
+  - AC3: unrelated citation, wrong answer with the correct source, two reversed-order phrasings, denied restore and false success each fail. `EKR-022-AC3.txt`, 10 passed.
+  - AC4: out-of-scope retrieved chunk, missing scope, duplicate IDs, empty suite and an uncited in-scope suggestion are rejected. `EKR-022-AC4.txt`, 13 passed.
+  - Controls: `proof/validator/controls.json`, `ok: true`, 8/8 correct controls, 13 incorrect controls fail exactly their declared checks.
+- Independent rerun: `validation-report.md` `Verdict: PASS`. Handoff gate exit 0.
+- Skipped or blocked checks and reason: none. Offline only, so no live model or :8100 run applies.
+- Required commands:
+  - `pytest -q tests/test_incident_recall_eval.py` -> exit 0, 33 passed
+  - `pytest -q tests/test_rag_eval_metrics.py tests/test_eval_rag.py tests/test_incident_recall_eval.py` -> exit 0, 53 passed
+  - `python -m app.eval.incident_recall --out "$PROOF_DIR/controls.json"` -> exit 0
+- Additional commands:
+  - `uvx ruff check` on the module and tests -> clean. `ruff` is not installed in `backend/.venv`.
+  - Mutation checks: `proof/green/mutations.txt`. The tests caught all 7 evaluator mutations.
+- Problems found and fixed:
+  - The first mutation pass let an uncited in-scope suggestion count as abstention. Added a test.
+  - Review found two wrong answers that passed every check: "deploy 7.2.4 only after raising MAX_CHANNELS to 80" (rc-01), and a denied DR restore (rc-04). Added `cap-before-patch` and `restore-denied` forbidden claims and tightened `restore-reverted`.
+  - `-k "recall"` matched the module name and selected every test. The contract now uses `TestRecall`.
+- Docs updated: `docs/eval/ENTERPRISE_MSP_DEMO.md` section "Score incident recall offline (EKR-022)".
+- Follow-up risks:
+  - Fact and forbidden checks are regex proxies, so a reworded wrong claim can pass. The rc-01 `patch-before-cap` fact still matches a reversed order. Only the forbidden claim catches it.
+  - Citations are not cross-checked against `retrieved`. Recall trusts each item's `incident_id`. Suite validation can raise `KeyError` or `re.PatternError` instead of `ValueError`. These are listed under Optional in `review-report.md`.
 
 ### 2026-12-14: Incident recall issue planning
 

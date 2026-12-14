@@ -45,6 +45,48 @@ Keep the quality gate open. Review these failures before relying on payment guid
 - Q3 retrieved the change record but did not cite it or include rollback.
 - Q8 omitted the queue-depth gate and asserted duplicate settlements without support.
 
+## Score incident recall offline (EKR-022)
+
+Use the offline recall suite to check whether an evaluator rejects misleading responses before you score a live run. It needs no running instance, index or model. Run from `backend/`:
+
+```bash
+pytest -q tests/test_incident_recall_eval.py
+python -m app.eval.incident_recall --out /tmp/recall-controls.json
+```
+
+The command exits nonzero if any correct control fails, or if any incorrect control does not fail exactly the checks it declares.
+
+### Case schema
+
+`data/apex-msp-scenario/recall_cases.json` holds 8 synthetic cases, one per required kind: `recurrence_12_month`, `same_symptom_different_cause`, `different_symptom_same_cause`, `changed_configuration`, `approved_not_executed`, `no_match`, `sibling_project` and `other_tenant`. `HB-5120` (expired certificate) exists only in this suite as the different-cause lookalike. Each case has these fields:
+
+- **`tenant_key` / `project_key`**: the scope every retrieved item and citation must match
+- **`question`, `evaluated_at`, `symptom_only`**: the question must not contain an expected incident ID. A `symptom_only` question contains no ticket IDs.
+- **`disposition`**: `answer` or `abstain`
+- **`candidate_evidence`**: the in-scope sources the case may draw on, with optional `incident_id`
+- **`expected_incident_ids`**: prior incidents that retrieval must recover
+- **`required_facts`**: `id`, a regex `pattern` and the `sources` that support it
+- **`forbidden_claims`**: regex patterns the answer must not match
+- **`extra_allowed_sources`**: citations that are acceptable without supporting a required fact
+- **`controls`**: one `correct` response and one or more `incorrect` responses with `expect_failed_checks`
+
+A response holds ranked `retrieved` items, a final `answer` and `citations`. Loading fails on an empty suite, duplicate IDs, missing scope, unknown or missing kinds, label leaks, or fact sources missing from candidate evidence.
+
+### Metrics
+
+`app/eval/incident_recall.py` scores each check independently:
+
+- **`recall`**: distinct expected incident IDs among the top 5 in-scope retrieved items, divided by expected IDs. Repeated chunks count once. No-match cases report `null` and are excluded from the summary denominator.
+- **`facts`**: every required pattern matches the final answer, and at least one of its assigned sources is cited
+- **`citations`**: at least one citation, and every citation supports a required fact or appears in `extra_allowed_sources`
+- **`forbidden`**: no forbidden pattern matches the answer
+- **`abstention`**: abstain cases return the insufficient-evidence response with zero citations. Answer cases must not abstain.
+- **`scope`**: every retrieved item and citation carries the case tenant and project. A missing key fails.
+
+Fact and forbidden checks are regex proxies over the answer text. They catch the phrasings in the suite tests: a reversed patch and cap order, a missing threshold, a denied restore and a false success claim. A reworded wrong claim can still pass, and a correct answer that quotes a forbidden phrase to rule it out can fail. They do not prove semantic entailment, so review the cited passages before trusting a live result.
+
+The top 5 counts retrieved positions, not distinct sources. Five repeated chunks ahead of an expected incident give recall 0 for that incident. Recall trusts the `incident_id` on each retrieved item, and citations are not cross-checked against `retrieved`.
+
 ## Login (daily UI)
 
 If the dashboard already shows **User Profile** with empty workspaces, open **http://127.0.0.1:3000/login** (the current daily release has no Sign out control). After this slice is promoted, use **Sign out** in the sidebar footer.
