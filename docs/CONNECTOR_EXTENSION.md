@@ -454,6 +454,44 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - Confluence webhooks still do nothing; changes arrive on the next scheduled sync.
 - Page IDs that are not numeric (not produced by Confluence) are skipped by `confirm_missing` with a warning and kept.
 
+## GitHub connector end-to-end check (2026-12-15)
+
+`backend/scripts/e2e_connector_github.py` runs the framework against a real repository on the dev stack: the :8100 API, a dev Celery worker and beat, dev Postgres :5433 and dev Qdrant :6334. It refuses to run against other ports. It reads the expected documents from the GitHub API before syncing, then checks the API, the database, Qdrant (over REST, independent of `app.vectordb`), a scoped chat answer, and optionally the worker log.
+
+```bash
+# dev worker and beat must run current code (start-dev.sh, or restart them)
+cd backend && GITHUB_E2E_TOKEN="$(gh auth token)" python scripts/e2e_connector_github.py \
+  --worker-log /tmp/contexto-dev-worker.log   # with the env from start-dev.sh
+```
+
+It creates a throwaway tenant and project through the API and seeds the OAuth instance row directly with `encrypt_auth_data`, because `POST /api/connectors/instances` accepts only token and API-key connectors. Unless you pass `--keep`, it deletes the tenant, project and points at the end.
+
+### Result against `jeevan-vj/kids-chess-teacher`
+
+38 of 38 checks pass, with one gap. Source types: repository, issues, pull_requests, commits, readme.
+
+- One attempt per trigger, `completed`; `docs_fetched=3` (two commits and the README document); one batch queued and indexed; no `connector_sync_errors`; staged batches deleted.
+- Qdrant holds exactly the expected source names: `README.md` (`source_code`, from the clone; `index.html` is skipped because `.html` is not in `SUPPORTED_EXTENSIONS`), two `{repo}/commit/{sha}` points and `{repo}/README.md` (`document`). No issue or PR points. Every point carries the E2E tenant and project. No point for the repo exists in another tenant.
+- A scoped chat answer cites `{repo}/README.md` and covers coordinates A1 to H8.
+- A second sync leaves chunk counts identical. Each connector task ID reaches the worker once.
+- `DELETE /api/connectors/instances/{id}` removes the instance, attempts, errors and batches.
+
+### Gap: deleting an instance leaves its evidence
+
+After the delete, all 4 points stay in Qdrant and stay retrievable in that project. `delete_instance` in `backend/app/api/connectors.py` only deletes the row, and the cascades cover Postgres only. A user who removes a connector to withdraw a source still gets citations from it. Not fixed in this check.
+
+### Payload contract the check pins
+
+- Code chunks from the clone carry top-level `repo` and `repo_provider="github.com"` (`GITHUB_PROVIDER` in `app/indexing/source_identity.py`). `delete_chunks_by_repo` and source identity filter on these.
+- Documents staged through the framework (commits, issues, PRs, README, docs) carry `repo` and `connector_instance_id` under `payload.metadata`, not at the top level, because `ingest_text_content` nests connector metadata. Readers (`synthesis.py`, `context_graph`) fall back to `metadata.repo`. A Qdrant filter on top-level `repo` misses these points.
+- The legacy adapter writes no `connector_sync_items` rows for GitHub, so a re-sync re-embeds every document. Counts stay stable because upserts replace by source identity.
+
+### Problems found while running it
+
+- The dev database was at Alembic `0005` while the code needed `0008`, and the dev worker was started before CF-2, so it did not know the connector queues. Run `alembic upgrade head` and restart the worker and beat after pulling connector framework changes. See `docs/engineering/issues.md`.
+- The first draft of the check expected top-level `repo` on staged documents and `repo_provider="github"`. The code was right in both cases; the check now asserts the contract above.
+- Celery's banner shows every queue as `exchange=celery key=celery`. A fan-out to all five queues was a plausible risk, but the worker-log check saw each task ID once.
+
 ---
 
 ## Practical extension template (recommended)

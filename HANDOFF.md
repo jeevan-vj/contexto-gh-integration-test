@@ -2,7 +2,13 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
-## Connector framework CF-6 (2026-12-15, uncommitted)
+## GitHub connector end-to-end check (2026-12-15, uncommitted)
+
+- `backend/scripts/e2e_connector_github.py`: real sync of `jeevan-vj/kids-chess-teacher` on the dev stack with expectations read from the GitHub API first. 38 of 38 checks pass: completed attempts, exact source names in Qdrant, tenant and project payload, no cross-tenant points, a cited chat answer, stable counts on re-sync, single task delivery, Postgres cascades on delete.
+- Gap, not fixed: deleting a connector instance leaves its Qdrant points retrievable. Details and the payload contract: `docs/CONNECTOR_EXTENSION.md` "GitHub connector end-to-end check".
+- Dev stack changes: dev DB upgraded from `0005` to `0008`; the dev worker and beat run from agent background shells, logging to `/tmp/contexto-dev-worker.log` and `/tmp/contexto-dev-beat.log`. They stop when the agent session ends; restart with `./start-dev.sh`.
+
+## Connector framework CF-6 (2026-12-15, commit `743d4cd`)
 
 - Native `ConfluenceConnector` (`backend/app/connectors/native/confluence.py`): per-space cursors (legacy cursors reused), checkpoints on the provider's relative `_links.next` path (foreign links rejected), slim page-ID listing for pruning with moved and trashed pages counted as missing. Jira moved to `POST /rest/api/3/search/jql` (`page_token` checkpoint). Shared Atlassian code in `native/atlassian.py`. Legacy Confluence syncer is a webhook stub; `BaseSyncer._run_scoped_delta_sync` removed. New setting `CONNECTOR_CONFLUENCE_REQUESTS_PER_SECOND`. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework native Confluence and Jira enhanced search".
 - Verification: backend suite 1287 passed, 12 skipped; ruff and import contracts pass. Not run: live Confluence or Jira Cloud site.
