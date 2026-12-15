@@ -23,7 +23,7 @@ globs: backend/**/*.py
 - Always filter by `tenant_id` for multi-tenant queries
 - Use Alembic for migrations
 - Prefer `db.scalar()` over `db.execute().scalar()`
-- `create_all()` does NOT add columns to existing tables — use `_ensure_*` backfill in `init_db()`
+- Schema changes need an Alembic revision plus a `docs/migrations.md` entry. Add an `_ensure_*` backfill in `init_db()` only for local DBs that skip Alembic (`create_all()` never adds columns)
 - Background tasks must use their own `SessionLocal()` and close in `finally`
 - Throttle frequent DB writes (e.g. progress callbacks) to avoid connection pool exhaustion
 

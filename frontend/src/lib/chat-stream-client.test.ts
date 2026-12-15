@@ -54,6 +54,15 @@ describe("chat-stream-client", () => {
     });
   });
 
+  it("dispatches answer_reset events", () => {
+    const onAnswerReset = vi.fn();
+    processSseBuffer(
+      'data: {"type":"answer_reset","payload":{"reason":"verify_retry","pass":1}}\n\n',
+      { onAnswerReset }
+    );
+    expect(onAnswerReset).toHaveBeenCalledWith({ reason: "verify_retry", pass: 1 });
+  });
+
   it("keeps the chunk id on citation events", () => {
     const onCitation = vi.fn();
     processSseBuffer(

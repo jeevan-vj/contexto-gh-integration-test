@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import queue
 from typing import Any
 
@@ -26,6 +27,13 @@ STATUS_MESSAGES: dict[str, str] = {
     "onboarding_tutor": "Preparing onboarding lesson…",
     "clarify": "Preparing clarification…",
 }
+
+
+class _StreamEnd:
+    """Only the chat route's graph runner puts STREAM_END on the queue; graph nodes never do."""
+
+
+STREAM_END = _StreamEnd()
 
 
 def get_stream_queue(config: dict | None) -> queue.Queue | None:
@@ -71,6 +79,12 @@ def emit_agent_step(
     )
 
 
+def emit_answer_reset(stream_queue: queue.Queue | None, pass_number: int) -> None:
+    if stream_queue is None:
+        return
+    stream_queue.put({"event": "answer_reset", "reason": "verify_retry", "pass": pass_number})
+
+
 def is_status_event(item: Any) -> bool:
     return isinstance(item, dict) and item.get("event") == "status"
 
@@ -79,7 +93,13 @@ def is_agent_step_event(item: Any) -> bool:
     return isinstance(item, dict) and item.get("event") == "agent_step"
 
 
-def format_sse(event_type: str, payload: dict) -> bytes:
-    import json  # noqa: PLC0415
+def is_answer_reset_event(item: Any) -> bool:
+    return isinstance(item, dict) and item.get("event") == "answer_reset"
 
+
+def is_stream_end(item: Any) -> bool:
+    return item is STREAM_END
+
+
+def format_sse(event_type: str, payload: dict) -> bytes:
     return f"data: {json.dumps({'type': event_type, 'payload': payload})}\n\n".encode("utf-8")

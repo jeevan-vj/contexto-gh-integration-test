@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.evidence_conflicts import annotate_source_conflicts
 from app.agents.state import AgentState
-from app.agents.stream_events import get_stream_queue
+from app.agents.stream_events import emit_answer_reset, get_stream_queue
 from app.config import get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
@@ -793,8 +793,28 @@ def _user_visible_stream_prefix(full: str, stream_format: StreamFormat) -> str:
     return _strip_echoed_evidence_suffix(full)
 
 
-def _streamable_synthesis_delta(full: str, streamed_len: int, stream_format: StreamFormat) -> str:
+def _hold_back_partial_marker(text: str) -> str:
+    """Withhold a trailing fragment that the next chunk could complete into the citations marker."""
+    cut = len(text)
+    for size in range(min(len(text), len(_CITATIONS_MARK)), 0, -1):
+        if text.endswith(_CITATIONS_MARK[:size]):
+            cut -= size
+            break
+    while cut > 0 and text[cut - 1] == "_":
+        cut -= 1
+    return text[:cut]
+
+
+def _streamable_synthesis_delta(
+    full: str,
+    streamed_len: int,
+    stream_format: StreamFormat,
+    *,
+    final: bool = False,
+) -> str:
     visible = _user_visible_stream_prefix(full, stream_format)
+    if stream_format == "text" and not final:
+        visible = _hold_back_partial_marker(visible)
     if streamed_len >= len(visible):
         return ""
     return visible[streamed_len:]
@@ -883,6 +903,13 @@ def _parse_streaming_response(content: str, evidence: list[dict], settings) -> S
     return _answer_from_citations_marker(content, evidence, settings)
 
 
+def _emit_answer_reset_for_retry(state: AgentState, token_queue) -> None:
+    """Tell the client to discard streamed text before a verify-retry synthesis pass."""
+    verify_pass = int(state.get("verify_pass") or 0)
+    if verify_pass > 0:
+        emit_answer_reset(token_queue, verify_pass)
+
+
 def _invoke_llm_streaming(
     llm,
     system_prompt: str,
@@ -918,11 +945,9 @@ def _invoke_llm_streaming(
             if answer:
                 token_queue.put(answer)
         else:
-            trailing = _streamable_synthesis_delta(full, streamed_len, stream_format)
+            trailing = _streamable_synthesis_delta(full, streamed_len, stream_format, final=True)
             if trailing:
                 token_queue.put(trailing)
-
-        token_queue.put(None)
 
     return full if isinstance(full, str) else str(full)
 
@@ -1055,6 +1080,7 @@ ATTACHMENT HANDLING:
             persona_section=persona_section,
             multi_scope=multi_scope,
         )
+        _emit_answer_reset_for_retry(state, token_queue)
         content = _invoke_llm_streaming(
             llm, system_prompt, user_prompt, attachments, settings, token_queue
         )

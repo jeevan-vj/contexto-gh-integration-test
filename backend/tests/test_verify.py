@@ -61,6 +61,35 @@ class TestVerifyNode:
 
     @patch("app.agents.verify.get_chat_llm_for_request")
     @patch("app.agents.verify.get_settings")
+    def test_object_unsupported_claim_is_text(self, mock_get_settings, mock_get_chat_llm):
+        mock_get_settings.return_value = MagicMock(
+            rag_verify_enabled=True,
+            rag_verify_faithfulness_threshold=0.7,
+            rag_max_verify_passes=2,
+        )
+        llm = MagicMock()
+        mock_get_chat_llm.return_value = llm
+        llm.invoke.return_value = MagicMock(
+            content='{"faithfulness": 0.2, "supported": [], "unsupported": [{"claim": "Window is 30 seconds."}]}'
+        )
+        state: AgentState = {
+            "message": "What window was approved?",
+            "model_id": None,
+            "verify_pass": 0,
+            "final_answer": {
+                "answer": "Window is 30 seconds.",
+                "confidence": 0.9,
+                "citations": [{"source_name": "known-issues.md", "snippet": "window 300"}],
+            },
+        }
+
+        result = verify_node(state)
+
+        assert result["verification"]["unsupported_claims"] == ["Window is 30 seconds."]
+        assert "Window is 30 seconds" in (result.get("rewritten_query") or "")
+
+    @patch("app.agents.verify.get_chat_llm_for_request")
+    @patch("app.agents.verify.get_settings")
     def test_strips_unsupported_claims_when_retry_budget_exhausted(self, mock_get_settings, mock_get_chat_llm):
         mock_get_settings.return_value = MagicMock(
             rag_verify_enabled=True,

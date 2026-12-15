@@ -2,6 +2,13 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
+## Consultancy demo walk (2026-12-15, uncommitted)
+
+- Dev-only Northline / Alder Civic engagement is the incident-memory verification. Rerun from `docs/eval/CONSULTANCY_DEMO.md`. `python scripts/seed_consultancy_demo.py --check` (through `dev-env.sh`) asserts the index and does not write. `--expect-approval` asserts the NL-3104 resolution and its graph link. Live run on 2026-12-15: `ok true`, tenant 13, project 14, `graph_resolved_by true`. Rules: `backend/tests/test_consultancy_demo_check.py` (7 passed).
+- First chat (`llama3.2:1b`, Pipeline) cited NL-2208, CHG-441, and KI-017. Human approval saved NL-3104 into incident memory. A later chat cited `resolved_incident_2` and related it to the March change. Neo4j has NL-3104 `RESOLVED_BY` the approval. The context graph badge did not show, and the small model did not restate window 420.
+- Verifier no longer crashes when an unsupported claim is an object (`_claim_text` in `app/agents/verify.py`). That was not the live failure: `gpt-4o-mini` 429s on this API key, and `qwen3.5` / `llama3` hung. Details: `docs/engineering/issues.md`.
+- Verification: `pytest tests/test_verify.py` 10 passed; ruff on `app/agents/verify.py`, `tests/test_verify.py`, and `scripts/seed_consultancy_demo.py`. Not run: full backend suite. No commit.
+
 ## Connector delete purges evidence (2026-12-15, uncommitted)
 
 - `DELETE /api/connectors/instances/{id}` removes the instance's Qdrant points (`metadata.connector_instance_id`, tenant and project scoped) before the row; 503 and the row kept if Qdrant fails. GitHub and Azure DevOps code chunks now carry the instance id. No schema change. Details and limits: `docs/CONNECTOR_EXTENSION.md` "Fixed: deleting an instance left its evidence".
@@ -30,28 +37,31 @@ Current branch: `main`. The checkout contains unrelated staged and unstaged work
 
 - Beat `check_for_pruning` every 300s enqueues `prune_connector_instance` on `connector_prune`. Prunes hold the instance lock as `prune` sync logs, record why they skipped, and retry after 1 hour. Index workers no longer prune; the Celery-off inline path still does. Prune and webhook rows no longer affect resume, backoff or cancel. No schema change. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework prune task".
 - Verification: backend suite 1237 passed, 12 skipped; ruff and import contracts pass. Not run: live Beat and worker with Redis.
-
 ## Connector framework CF-3 (2026-12-15, commit `2720994`)
 
 - Beat `check_for_connector_runs` every 60s with per-instance `should_sync` (refresh, jitter, failure backoff), a Redis lock and fences. Stop signal on `sync_logs.cancel_requested_at` with `POST /api/connectors/instances/{id}/sync/cancel`; canceled attempts keep their checkpoint. Five connector queues. Frontend stop button and `canceled` status. Fixed a hang when a legacy slice closed with a full queue. Alembic `0008_sync_cancel_requested`. Details and risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework scheduler and stop signal".
 - Verification: backend suite 1213 passed, 12 skipped; ruff and import contracts pass; Alembic 0008 up, down, up on scratch SQLite; frontend vitest 99 passed, `tsc --noEmit` clean. Not run: live Celery Beat and worker with Redis, browser check of the stop button.
-
 ## Connector framework CF-2 (2026-12-15, commit `0cb1f58`)
 
 - Fetch and index are separate stages. With Celery on, batches go to `connector_doc_batches` and `index_connector_batch` on the `connector_index` queue; the last index task finalizes the attempt. Inline indexing remains for `USE_CELERY=false`. Backpressure, tenant re-check per batch, retry exhaustion that drops the checkpoint, and a stall guard against worker-slot deadlock. Alembic `0007_connector_doc_batches`. Details: `docs/CONNECTOR_EXTENSION.md` "Connector framework index queue".
 - Verification: batch and task suites 20 passed (3 runs); backend suite 1172 passed, 12 skipped; ruff and import contracts pass; Alembic 0007 up, down, up on scratch SQLite. Not run: live Celery worker with Redis.
-
 ## Connector framework CF-1 (2026-12-15, commit `360dec7`)
 
 - Onyx-style runtime in `backend/app/connectors/framework/` (ADR-0005, `docs/CONNECTOR_FRAMEWORK_SPEC.md`). Full syncs from Celery and the API fallback now run `run_connector_sync()`: checkpointed attempts in `sync_logs`, staged cursors applied on completion, failures in `connector_sync_errors`. Jira is native (`app/connectors/native/jira.py`) with slim-listing pruning confirmed per issue. Other syncers run through `LegacySyncerConnector`. GitHub repos are checkpoint units, which fixes the per-repo lock conflict. Alembic `0006_connector_framework`.
 - Verification: framework and native Jira suites 73 passed; backend suite 1152 passed, 12 skipped; ruff and import contracts pass; Alembic 0006 upgrade and downgrade on scratch SQLite. Not run: live Jira, Celery worker, frontend.
 - Details and known risks: `docs/CONNECTOR_EXTENSION.md` "Connector framework runtime".
 
-## Static guardrails slice (2026-12-15, uncommitted)
+## Static guardrails slice (2026-12-15, commits `228f900`, `da1fcd8`)
 
 - Ruff and import-linter now run in CI and in `backend/tests/test_static_contracts.py`. Config, baseline and problems found: `docs/AI_DEVELOPMENT_WORKFLOW.md` entry "2026-12-15: Deterministic guardrails before rule text".
 - Verification: `ruff check app tests` passed; `lint-imports` 3 contracts kept; backend `pytest -m "not neo4j and not integration"` 1036 passed, 8 skipped. CI itself not run (no push).
 - Next: move the six baselined Qdrant callers behind `app/vectordb` with a required tenant scope type, then make the EKR-022 recall suite and two-tenant isolation check CI gates.
+
+## Property-based tests slice (2026-12-15, uncommitted)
+
+- Hypothesis suite in `backend/tests/properties/` found and fixed two bugs: `|` in repo names collided source keys (now 422 / `ValueError`), and a split citations marker leaked into the live stream (now held back). See `docs/engineering/issues.md` and the decision log entry in `docs/AI_DEVELOPMENT_WORKFLOW.md`.
+- Verification: ruff and import contracts pass; `HYPOTHESIS_PROFILE=ci` backend suite 1053 passed, 8 skipped; `deep` profile 15 properties at 2,000 examples passed. CI not run.
+- Next: stateful property for connector delta reconciliation; fast-check for frontend SSE parsing.
 
 ## Contexto harness (2026-12-14)
 

@@ -80,10 +80,22 @@ def _append_agent_step(state: AgentState, step: str, detail: str, data: dict | N
     state["agent_steps"] = steps
 
 
+def _claim_text(claim: object) -> str:
+    if isinstance(claim, str):
+        return claim.strip()
+    if isinstance(claim, dict):
+        for key in ("claim", "text", "statement"):
+            value = claim.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return json.dumps(claim, sort_keys=True)
+    return str(claim).strip()
+
+
 def _build_retry_query(state: AgentState, unsupported_claims: list[str]) -> str | None:
     if not unsupported_claims:
         return None
-    claims = "; ".join(claim.strip() for claim in unsupported_claims[:2] if claim.strip())
+    claims = "; ".join(text for claim in unsupported_claims[:2] if (text := _claim_text(claim)))
     if not claims:
         return None
     return f"{state.get('message', '')} {claims}".strip()
@@ -106,7 +118,7 @@ def _strip_unsupported_claims(answer: str, unsupported_claims: list[str]) -> str
     if not answer.strip() or not unsupported_claims:
         return answer
 
-    claims = [claim.strip() for claim in unsupported_claims if claim.strip() and not _is_refusal_claim(claim)]
+    claims = [text for claim in unsupported_claims if (text := _claim_text(claim)) and not _is_refusal_claim(text)]
     if not claims:
         return answer
 
@@ -147,7 +159,11 @@ def _call_verify_llm(state: AgentState, settings) -> dict:
     return {
         "faithfulness": max(0.0, min(1.0, faithfulness)),
         "supported_claims": raw.get("supported") if isinstance(raw.get("supported"), list) else [],
-        "unsupported_claims": raw.get("unsupported") if isinstance(raw.get("unsupported"), list) else [],
+        "unsupported_claims": [
+            text
+            for item in (raw.get("unsupported") if isinstance(raw.get("unsupported"), list) else [])
+            if (text := _claim_text(item))
+        ],
     }
 
 

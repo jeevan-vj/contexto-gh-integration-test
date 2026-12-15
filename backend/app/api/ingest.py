@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.config import get_settings
 from app.errors import ContextoError
+from app.indexing.source_identity import validate_source_key_component
 from app.ingestion.async_ingest import should_queue_async_ingest
 from app.ingestion.documents import ingest_document_file
 from app.ingestion.email import ingest_email_file
@@ -33,6 +34,14 @@ from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
 from app.storage import get_storage_provider
 from app.storage.path_safety import UnsafePathError, safe_extractall
+
+
+def _require_valid_repo_identity(repo_name: str, repo_provider: str | None = None) -> None:
+    try:
+        validate_source_key_component("repo_name", repo_name)
+        validate_source_key_component("repo_provider", repo_provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _require_ingest_role(tenant_id: int, current_user: dict) -> None:
@@ -218,6 +227,7 @@ def ingest_source_code(
 ) -> IngestionStatusOut:
     structlog.contextvars.bind_contextvars(user_id=current_user["id"], tenant_id=tenant_id, project_id=project_id)
     _require_ingest_role(tenant_id, current_user)
+    _require_valid_repo_identity(repo_name)
 
     filename = file.filename or "source.zip"
     if not filename.endswith(".zip"):
@@ -310,6 +320,7 @@ def ingest_source_code_git(
 
     repo_name = payload.repo_name.strip() or _derive_repo_name(repo_url)
     repo_provider = _derive_repo_provider(repo_url)
+    _require_valid_repo_identity(repo_name, repo_provider)
 
     job = IngestionJob(
         tenant_id=payload.tenant_id,

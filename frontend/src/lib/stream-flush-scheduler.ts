@@ -79,6 +79,10 @@ export function createStreamFlushScheduler(onFlush: (delta: StreamFlushDelta) =>
       flush();
     },
 
+    dropPendingTokens(): void {
+      pending = { ...pending, tokens: undefined };
+    },
+
     cancel(): void {
       if (frameHandle !== null) {
         cancelFrame(frameHandle);

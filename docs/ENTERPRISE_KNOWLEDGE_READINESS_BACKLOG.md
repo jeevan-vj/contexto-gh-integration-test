@@ -475,7 +475,7 @@ pytest tests/test_vector_search.py -q
 ```
 
 - Docs:
-  - Add the endpoint contract to `AGENTS.md`.
+  - Add the endpoint contract to `docs/API.md`.
   - Update the API domain documentation.
 - Out of scope: LLM synthesis and web search
 

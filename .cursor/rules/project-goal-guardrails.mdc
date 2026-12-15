@@ -5,66 +5,13 @@ alwaysApply: true
 
 # Project Goal Guardrails
 
-Use this goal statement for product and implementation decisions:
+The goal, scope guardrails and graph contract live in `AGENTS.md` ("Scope guardrails", "Graph contract"). Do not restate them here.
 
-> Contexto is the institutional memory layer for engineering and support teams. It remembers how problems were resolved, understands what changed, and delivers evidence-backed guidance when they happen again.
+Before proposing a feature or architecture change, answer in the spec:
 
-Confluence stores what people wrote. Jira records what people did. GitHub records what changed. Contexto should connect those records to explain what happened and what to do next.
+1. Which of recall, ingestion fidelity, grounded guidance, isolation or source-of-record integration does it improve?
+2. Does it replace a system of record (Jira/ADO, Confluence/SharePoint, GitHub/Azure Repos, Slack/Teams, Cursor)? If yes, stop.
+3. Would it still work with citations or tenant filters removed? If yes, the design is wrong.
+4. Does any agent or tool loop bypass `retrieve` or tenant scoping? If yes, it needs an ADR.
 
-## End Goal (Do Not Drift)
-
-When a production issue hits a customer/project, an engineer asks Contexto and immediately gets:
-
-- similar past incidents and what resolved them,
-- what changed since the previous fix and whether the evidence supports using it again,
-- relevant ticket/doc/code/chat evidence,
-- grounded triage / RCA / fix-plan / incident-command guidance,
-- citations to original sources,
-
-without rebuilding context from scratch.
-
-**Value loop:** ingest/sync → remember (tenant/project-scoped) → retrieve similar evidence → synthesize cited guidance → expose via UI/API/CLI/MCP.
-
-**Product spine (not the LLM):** retrieval quality, ingestion identity/sync fidelity, tenant/project isolation, and citation-backed grounding. The model reasons over that memory; it is not the product.
-
-**Agentic means:** constrained LangGraph control flow (`Gatekeeper → Clarify | Retrieve → Synthesis`), not free-form multi-agent autonomy. Modes change the synthesis contract; they do not expand Contexto into a chatbot/workflow suite.
-
-Canonical narrative: `AGENTS.md` (“End Goal (North Star)”), `docs/PROBLEM_STATEMENT.md`, ADR-0001, ADR-0002.
-
-## Prioritize Work That Supports The Goal
-
-- Improve recall of prior customer/project issues and their resolutions.
-- Improve ingestion and synchronization from authoritative tools (tickets, docs, code, chat artifacts) — including stable source identity, dedup, and reconciliation.
-- Improve grounded incident support outputs (triage, root cause, fix plan, incident commander).
-- Improve tenant/project isolation, access control, and citation quality.
-- Improve integrations and trigger paths that let teams use Contexto from existing tools (callable memory, not UI-only).
-
-## Out Of Scope By Default
-
-Do not propose or implement features that primarily turn Contexto into:
-
-- a generic ticket tracker or workflow manager,
-- a generic chat platform,
-- a source-code editing tool that competes with Cursor,
-- a docs/wiki authoring platform,
-- a standalone team messaging system,
-- a broad project management suite unrelated to incident memory and resolution recall,
-- reference-app feature-count parity (Onyx/Jan inform direction; do not chase parity — ADR-0002).
-
-## System Boundary Rule
-
-Treat these as systems of record and integrate with them rather than replacing them:
-
-- Jira and Azure DevOps for tickets/workflow.
-- Confluence and SharePoint for authored knowledge.
-- GitHub and Azure Repos for source code.
-- Slack and Teams for collaboration.
-- Cursor for coding and implementation execution.
-
-## Anti-Drift Checks (Required Before Proposing Work)
-
-1. Does this improve memory, retrieval, grounded incident guidance, isolation, or SoR integration?
-2. Does this replace a system of record instead of integrating with it? → reject.
-3. Does this treat “more agents / more chat UI / more workflow” as progress without better recall or citations? → reject.
-4. Would the design still “work” with citations or tenant filters removed? → reject; grounding and isolation are invariants.
-5. Does an agent/tool loop bypass Retrieve or tenant scoping? → reject unless an ADR explicitly changes the graph contract.
+Canonical sources: `docs/PROBLEM_STATEMENT.md`, ADR-0001, ADR-0002.

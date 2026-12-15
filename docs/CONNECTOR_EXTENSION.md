@@ -195,6 +195,7 @@ This section captures the **current architecture decisions**, the concrete imple
 - `_derive_repo_name` returns the owner-qualified path (`acme/api`, `group/sub/project`, `org/proj/repo` with Azure `_git/` removed). The git-URL job `source_name` changes accordingly.
 - `delete_chunks_by_repo(repo_provider=...)` deletes only that provider's points plus points written before `repo_provider`. The GitHub and Azure DevOps syncers pass `GITHUB_PROVIDER` / `AZURE_DEVOPS_PROVIDER` from `source_identity.py` to both the delete and the ingest. Without this, owner-qualified git-URL names made a GitHub resync of `acme/payments` delete a GitLab `acme/payments` in the same project.
 - Not changed: source code is not in the connector delta ledger (repos are replaced through `delete_chunks_by_repo`), and `should_project_source` excludes `source_code`, so neither needed a new identity.
+- 2026-12-15: `repo` and `repo_provider` must not contain `|` (`SOURCE_KEY_SEPARATOR`). A property test found `repo='acme/api|v2', path='src/x.py'` and `repo='acme/api', path='v2|src/x.py'` producing the same key, and so the same point IDs. `build_source_key` raises `ValueError`; `POST /api/ingest/source-code` and `/source-code-git` return 422 (the git path also catches `%7C` in the URL). Paths may still contain `|`, and existing keys are unchanged. GitHub and Azure DevOps repo names cannot contain `|`. Guard: `backend/tests/properties/test_source_identity_properties.py`.
 
 **Follow-ups (recorded, not done)**
 - KG extraction and `search_chunks_by_source` (MCP `get_document_content`, `rag/knowledge_tools.py`) still key on `source_name`, so two repos sharing a path return interleaved chunks within one project. Synthesis dedups relevant files by `file_path` alone. The legacy delete-before path skips KG cleanup for source code.
@@ -293,7 +294,7 @@ This section captures the **current architecture decisions**, the concrete imple
   - reconcile deletions only after a complete listing, scoped by `source_name_prefix` (see Decision 3a)
   - process provider tombstones when the API returns them (SharePoint drive delta, Teams `deletedDateTime`)
 - Keep source identity stable (`source_name`) so dedup/deletes remain correct.
-- Source code identity is `source_key = provider|repo|relative_path` (Decision 7). Pass `repo` and `repo_provider` for every repository-scoped ingest.
+- Source code identity is `source_key = provider|repo|relative_path` (Decision 7). Pass `repo` and `repo_provider` for every repository-scoped ingest. Neither may contain `|`.
 - Teams/OneNote instances must keep `config.auth_mode == "delegated"` so Graph uses the OAuth user token for `/me` discovery and sync.
 - Any new source type must be added in:
   - `Citation.source_type` (`backend/app/models/schemas.py`)

@@ -196,3 +196,35 @@ Do not push unless explicitly requested.
 **Constraints to preserve:**
 - Do not add files to the `TID251` baseline or new `# noqa: PLC0415` without a circular-import or optional-dependency reason.
 - When a rule duplicates a check, delete the rule text and point to the check.
+
+### 2026-12-15: Property-based tests for invariants
+
+**Impacted components:** `backend/tests/properties/`, `backend/pyproject.toml` (`hypothesis` dev dependency), `.github/workflows/ci.yml` (`HYPOTHESIS_PROFILE=ci`), `.cursor/skills/factory-planner/SKILL.md` and `_templates/validation-contract.md` (`PROPERTY` row), `backend/app/indexing/source_identity.py`, `backend/app/api/ingest.py`, `backend/app/agents/synthesis.py`.
+
+**Decision:** State invariants as Hypothesis properties rather than hand-picked examples: source-key and point-ID injectivity, tenant filter and balancing never widen access, `resolve_tenant_project` stays inside the principal's scope, and streamed text is independent of chunk boundaries. Profiles: `dev` (100 examples), `ci` (200, derandomized so failures reproduce), `deep` (2,000).
+
+**Problems found:** two real bugs on first run, recorded in `docs/engineering/issues.md` (source-key collision via `|`; partial citations marker leaked to the live stream).
+
+**Constraints to preserve:**
+- Properties assert invariants, not the current output. Do not weaken a strategy to make a failing property pass; fix the code or record why the input is impossible.
+- Keep API tests example-based. Hypothesis and function-scoped DB fixtures do not mix.
+- Not yet covered: connector delta reconciliation as a stateful property, frontend `processSseBuffer` / `splitIncrementalMarkdown` with fast-check, and session approval's cited-subset-of-retrieved rule.
+
+### 2026-12-15: AGENTS.md cut to judgement-only guidance
+
+**Impacted components:** `AGENTS.md` (730 to about 110 lines), new `docs/API.md`, `docs/engineering/issues.md` ("Troubleshooting quick reference"), `docs/CHAT_STREAMING_HARDENING_BACKLOG.md` ("Frontend streaming reference"), `.env.example`, `.cursor/rules/{project-goal-guardrails,documentation-quality,backend}.mdc`, `backend/pyproject.toml`, `backend/app/api/chat.py`, `backend/tests/test_static_contracts.py`, new `backend/tests/test_source_type_contract.py`.
+
+**Decision:** AGENTS.md keeps only what needs judgement: scope guardrails, graph contract, environment/port safety, tenancy, ingestion identity, incident-memory and schema invariants. Reference material moved to domain docs. Rules that tooling can check became checks:
+- Ruff `TID251` bans importing `app.agents.stream_events.STREAM_END`; `chat.py` carries the only `# noqa: TID251` in `app/`, and a test asserts that.
+- A test asserts the `TID251` per-file-ignores never grow past the six-file Qdrant baseline.
+- `test_source_type_contract.py` asserts the backend `Citation.source_type` literal equals the frontend union and every connector source type gets a non-default synthesis evidence label.
+
+**Problems found:**
+- AGENTS.md contradicted the code: registry listed 6 connectors (10 exist), the graph diagram omitted triage, planner, agent_tools, rerank, grade and web_search, `ACCESS_TOKEN_EXPIRE_MINUTES` is really `JWT_EXPIRES_MINUTES`, "all endpoints need JWT" ignored webhooks/OAuth/API keys/health, and troubleshooting sent agents to production port 8000.
+- AGENTS.md and `backend.mdc` said to add `_ensure_*` backfills while `docs/migrations.md` uses Alembic for deltas.
+- Rules pointed to a root `README.md` that does not exist.
+- A per-file ignore for `STREAM_END` in `chat.py` would also have silenced the Qdrant ban there. Line-level `noqa` scopes it to one import.
+
+**Constraints to preserve:**
+- Do not re-grow AGENTS.md with route lists, env blocks or troubleshooting. Put them in `docs/API.md`, `.env.example` or `docs/engineering/issues.md`.
+- Never use a per-file `TID251` ignore to allow one banned symbol; the code shares one ban list.

@@ -12,6 +12,7 @@ from app.agents.synthesis import (
     _parse_streaming_response,
     _streamable_synthesis_delta,
 )
+from tests.streaming_helpers import drain_queue
 
 
 class TestSynthesisStreamFormat:
@@ -65,6 +66,17 @@ class TestExtractAnswerFromJsonResponse:
 
 
 class TestInvokeLlmStreaming:
+    def test_invoke_llm_streaming_does_not_emit_end_sentinel(self):
+        llm = MagicMock()
+        llm.stream.return_value = [MagicMock(content="Restart the worker.")]
+
+        token_queue: Queue = Queue()
+        _invoke_llm_streaming(llm, "system", "user", [], MagicMock(llm_provider="ollama"), token_queue)
+
+        items = drain_queue(token_queue)
+        assert None not in items
+        assert "".join(items) == "Restart the worker."
+
     def test_json_response_streams_answer_only(self):
         payload = {
             "answer": "Formatted answer for the user.",
@@ -80,12 +92,7 @@ class TestInvokeLlmStreaming:
         settings = MagicMock(llm_provider="ollama")
         content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
-        tokens: list[str] = []
-        while True:
-            item = token_queue.get()
-            if item is None:
-                break
-            tokens.append(item)
+        tokens: list[str] = drain_queue(token_queue)
 
         assert content == json.dumps(payload)
         assert tokens == ["Formatted answer for the user."]
@@ -106,12 +113,7 @@ class TestInvokeLlmStreaming:
         settings = MagicMock(llm_provider="ollama")
         content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
-        tokens: list[str] = []
-        while True:
-            item = token_queue.get()
-            if item is None:
-                break
-            tokens.append(item)
+        tokens: list[str] = drain_queue(token_queue)
 
         assert content == full
         assert "".join(tokens) == f"{answer}\n"
@@ -131,12 +133,7 @@ class TestInvokeLlmStreaming:
         settings = MagicMock(llm_provider="ollama")
         content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
-        tokens: list[str] = []
-        while True:
-            item = token_queue.get()
-            if item is None:
-                break
-            tokens.append(item)
+        tokens: list[str] = drain_queue(token_queue)
 
         visible = "".join(tokens)
         assert "7.2.4" in visible
@@ -251,12 +248,7 @@ class TestInvokeLlmStreamingEvidenceEcho:
         settings = MagicMock(llm_provider="ollama")
         content = _invoke_llm_streaming(llm, "system", "user", [], settings, token_queue)
 
-        tokens: list[str] = []
-        while True:
-            item = token_queue.get()
-            if item is None:
-                break
-            tokens.append(item)
+        tokens: list[str] = drain_queue(token_queue)
 
         streamed = "".join(tokens)
         assert content == full

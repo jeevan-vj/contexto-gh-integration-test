@@ -1,4 +1,4 @@
-import type { AgentStep, Citation, DonePayload, StreamEvent } from "@/types";
+import type { AgentStep, AnswerResetPayload, Citation, DonePayload, StreamEvent } from "@/types";
 
 export type StatusPayload = { stage: string; message?: string };
 export type ErrorPayload = { code: string; message: string };
@@ -10,6 +10,7 @@ export type ParsedStreamCallbacks = {
   onStatus?: (payload: StatusPayload) => void;
   onAgentStep?: (payload: AgentStep) => void;
   onError?: (payload: ErrorPayload) => void;
+  onAnswerReset?: (payload: AnswerResetPayload) => void;
   onParseWarning?: (line: string, err: unknown) => void;
 };
 
@@ -47,6 +48,9 @@ export function dispatchStreamEvent(event: StreamEvent, callbacks: ParsedStreamC
       break;
     case "error":
       callbacks.onError?.(event.payload as ErrorPayload);
+      break;
+    case "answer_reset":
+      callbacks.onAnswerReset?.(event.payload);
       break;
     default:
       assertNever(event);

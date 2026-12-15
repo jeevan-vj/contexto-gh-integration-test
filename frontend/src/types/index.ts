@@ -56,6 +56,8 @@ export type Citation = {
 
 export type DonePayload = {
   answer?: string;
+  /** True when the saved answer differs from the streamed text (verify edits, retry pass, mode override). */
+  answer_revised?: boolean;
   confidence?: number;
   node_timings?: Record<string, number>;
   retrieve_pass?: number;
@@ -112,6 +114,7 @@ export type Verification = {
 };
 
 export type ErrorPayload = { code: string; message: string };
+export type AnswerResetPayload = { reason: "verify_retry"; pass: number };
 
 export type StreamEvent =
   | { type: "token"; payload: { text: string } }
@@ -119,7 +122,8 @@ export type StreamEvent =
   | { type: "done"; payload: DonePayload }
   | { type: "status"; payload: StatusPayload }
   | { type: "agent_step"; payload: AgentStep }
-  | { type: "error"; payload: ErrorPayload };
+  | { type: "error"; payload: ErrorPayload }
+  | { type: "answer_reset"; payload: AnswerResetPayload };
 
 export type IngestionJob = {
   id: number;

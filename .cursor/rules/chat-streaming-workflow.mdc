@@ -6,7 +6,8 @@ alwaysApply: false
 
 # Chat Streaming Workflow
 
-- Preserve the SSE event contract: `status`, `agent_step`, `token`, `citation`, `done`, and `error`. Additive fields must be backward compatible.
+- Preserve the SSE event contract: `status`, `agent_step`, `token`, `answer_reset`, `citation`, `done`, and `error`. Additive fields must be backward compatible.
+- Only the chat route ends the stream (`STREAM_END` from `_invoke_graph_to_queue`). Graph nodes, including synthesis, never put an end marker on the queue.
 - Successful `done` payloads may include persisted `user_message_id` / `assistant_message_id` / timestamps / `session` summary; persist before emitting `done`.
 - Do not stream raw synthesis JSON wrappers to the UI. Local models may return `{"answer": "...", "confidence": ...}` instead of the delimiter format.
 - Keep backend streaming filters, frontend answer normalization, persisted history rendering, and tests aligned when answer shape changes.

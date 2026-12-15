@@ -37,6 +37,7 @@ Canonical text: `.cursor/rules/project-goal-guardrails.mdc`.
 | AC-* | always `yes` | focused pytest / vitest |
 | TENANT | `yes` if API or retrieval in scope | cross-tenant 401/403 tests |
 | SSE | `yes` if chat streaming in scope | `chat-stream-client` tests; contract unchanged or additive |
+| PROPERTY | `yes` if source identity, tenant scope, stream parsing or connector delta code is in scope | Hypothesis property in `backend/tests/properties/` run with `HYPOTHESIS_PROFILE=ci` |
 | DOCS | always `yes` | living doc / ADR / issues matches behavior |
 | LINT | always `yes` | ReadLints / ruff / vitest on touched files |
 

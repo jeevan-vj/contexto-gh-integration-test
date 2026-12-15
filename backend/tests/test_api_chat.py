@@ -397,7 +397,6 @@ class TestChatEndpoint:
                 )
                 for word in result["final_answer"]["answer"].split():
                     q.put(word + " ")
-                q.put(None)
             result["verification"] = {
                 "enabled": True,
                 "faithfulness": 0.88,

@@ -7,6 +7,34 @@ describe("createStreamFlushScheduler", () => {
     vi.unstubAllGlobals();
   });
 
+  it("drops pending tokens but keeps pending status and agent steps", () => {
+    let frame: FrameRequestCallback | undefined;
+    const onFlush = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const scheduler = createStreamFlushScheduler(onFlush);
+    scheduler.enqueue({
+      tokens: "first draft",
+      statusMessage: "Verifying",
+      agentSteps: [{ step: "verify", detail: "retrying" }],
+    });
+    scheduler.dropPendingTokens();
+    scheduler.enqueue({ tokens: "verified" });
+    frame?.(0);
+
+    expect(onFlush).toHaveBeenCalledOnce();
+    expect(onFlush).toHaveBeenCalledWith({
+      tokens: "verified",
+      citations: undefined,
+      statusMessage: "Verifying",
+      agentSteps: [{ step: "verify", detail: "retrying" }],
+    });
+  });
+
   it("coalesces deltas queued in the same animation frame", () => {
     let frame: FrameRequestCallback | undefined;
     const onFlush = vi.fn();

@@ -64,7 +64,7 @@ flowchart LR
 - Text the user sees passes the same redaction as the saved answer: `redact_tenant_leaks`, then `redact_pii` (`backend/app/security/guardrails.py`).
 - Partial, failed, or interrupted assistant text must never feed incident memory (`backend/app/api/incident_memory.py`, `backend/app/ingestion/chat_ingest.py`) or the next turn's chat history.
 - Tenant access is re-checked on every new endpoint. Foreign runs return 404, not 403.
-- Background work uses its own `SessionLocal()` and closes it in `finally` (AGENTS.md "Known Gotchas").
+- Background work uses its own `SessionLocal()` and closes it in `finally` (AGENTS.md "Invariants that need judgement").
 
 ## Shared test helper (create in STREAM-001)
 
@@ -169,7 +169,7 @@ async def collect(gen) -> list[dict]:
 ## STREAM-001: Route owns the stream lifecycle
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done` (2026-12-15)
 - Depends on: none
 - Area: Chat API, LangGraph streaming
 - Target files:
@@ -233,7 +233,7 @@ async def collect(gen) -> list[dict]:
        return isinstance(item, dict) and item.get("event") == "answer_reset"
    ```
 
-   Move `import json` in `format_sse` to the top of the module while you are there (workspace rule: no inline imports).
+   Move `import json` in `format_sse` to the top of the module (ruff `PLC0415`).
 
 2. In `synthesis.py`, delete `token_queue.put(None)` at line 924. Keep the trailing-text and JSON-answer pushes.
 
@@ -314,7 +314,7 @@ async def collect(gen) -> list[dict]:
    - Add `| { type: "answer_reset"; payload: { reason: "verify_retry"; pass: number } }` to `StreamEvent` and `answer_revised?: boolean` to `DonePayload`.
    - Add `onAnswerReset` to `ParsedStreamCallbacks` and a `case "answer_reset"` in `dispatchStreamEvent`.
    - In `use-chat-stream.ts`, handle it: set `fullAnswer = ""`, cancel pending token flushes, and call `streamStore.getState().setAnswer("")`. Show a status line "Re-checking evidence…" through `enqueue({ statusMessage })`.
-   - When `done.answer_revised` is true, render a small "Revised after verification" note on the saved assistant message (`message-bubble.tsx`), using the existing `verification` block styling.
+   - Deferred to STREAM-010: the "Revised after verification" note on the saved message. The transcript rehydrates from the session store after every `done`, which drops any live-only field, so the note would vanish until STREAM-010 lands.
 
 **Tests (write first).**
 
@@ -379,7 +379,7 @@ Manual, on the isolated stack (`./start-dev.sh`, :3100/:8100):
 
 **Out of scope.** Cancelling the graph (STREAM-003). Redaction of streamed tokens (STREAM-002).
 
-**Docs to update.** `AGENTS.md` "Synthesis streaming" and "Chat" endpoint section (new event and field), `.cursor/rules/chat-streaming-workflow.mdc` event list.
+**Docs to update.** `docs/API.md` "Chat" (new event and field), `.cursor/rules/chat-streaming-workflow.mdc` event list.
 
 ---
 
@@ -658,7 +658,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
 
 **Out of scope.** Interrupting non-streaming LLM calls mid-request. Explicit Stop endpoint (STREAM-008).
 
-**Docs to update.** `AGENTS.md` "Chat UI & SSE streaming": Stop cancels backend generation. `docs/engineering/issues.md`: `asyncio.to_thread` cancellation does not stop threads.
+**Docs to update.** "Frontend streaming reference" in this file: Stop cancels backend generation. `docs/engineering/issues.md`: `asyncio.to_thread` cancellation does not stop threads.
 
 ---
 
@@ -741,6 +741,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
    from sqlalchemy.orm import Session
 
    from app.models.db import ChatMessageDB, ChatSession, SessionLocal
+   from app.timeutil import utc_now_naive
 
    TurnStatus = str  # "completed" | "interrupted" | "failed"
 
@@ -781,7 +782,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
        db.add(placeholder)
        if session.title == "New Chat" and user_message:
            session.title = user_message[:50] + ("..." if len(user_message) > 50 else "")
-       session.updated_at = datetime.utcnow()
+       session.updated_at = utc_now_naive()
        db.commit()
        if user_msg is not None:
            db.refresh(user_msg)
@@ -822,7 +823,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
            if status == "completed" and turn.edit_plan is not None:
                _apply_edit_plan(db, placeholder, turn.edit_plan)
            session = db.get(ChatSession, placeholder.session_id)
-           session.updated_at = datetime.utcnow()
+           session.updated_at = utc_now_naive()
            db.commit()
            db.refresh(placeholder)
            db.refresh(session)
@@ -903,7 +904,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
 6. `sessions.py`: map `status` and `run_id` in `_message_to_out`. Before returning a page, run:
 
    ```python
-   cutoff = datetime.utcnow() - timedelta(seconds=settings.chat_run_stale_seconds)
+   cutoff = utc_now_naive() - timedelta(seconds=settings.chat_run_stale_seconds)
    db.execute(
        update(ChatMessageDB)
        .where(ChatMessageDB.session_id == session_id, ChatMessageDB.status == "streaming",
@@ -957,7 +958,7 @@ Manual on :3100: ask a question, click Stop after a few lines, reload. The quest
 
 **Out of scope.** Reattaching to an in-flight run (STREAM-008). Saving partial text periodically during streaming (only terminal writes here).
 
-**Docs to update.** `docs/migrations.md` (0006 entry), `AGENTS.md` Chat endpoints (`run_started`, message `status`), `.env.example` and `README.md` (`CHAT_RUN_STALE_SECONDS`), `.cursor/rules/chat-streaming-workflow.mdc` (placeholder-then-terminal rule).
+**Docs to update.** `docs/migrations.md` (0006 entry), `docs/API.md` "Chat" (`run_started`, message `status`), `.env.example` (`CHAT_RUN_STALE_SECONDS`), `.cursor/rules/chat-streaming-workflow.mdc` (placeholder-then-terminal rule).
 
 ---
 
@@ -1036,7 +1037,7 @@ Expect the two headers and `: ping` lines during the silent phase with a slow Ol
 
 **Out of scope.** WebSocket transport.
 
-**Docs to update.** `AGENTS.md` Troubleshooting "Chat appears stuck / very slow" (pings and headers), `.env.example` (`CHAT_SSE_HEARTBEAT_SECONDS`).
+**Docs to update.** `docs/engineering/issues.md` "Troubleshooting quick reference", "Chat is empty, stuck or slow" (pings and headers), `.env.example` (`CHAT_SSE_HEARTBEAT_SECONDS`).
 
 ---
 
@@ -1177,7 +1178,7 @@ Manual: set `OPENAI_API_KEY=sk-invalid` with `LLM_PROVIDER=openai` on :8100, ask
 
 **Out of scope.** Automatic retry or provider fallback inside the graph.
 
-**Docs to update.** `README.md` and `.env.example` (`LLM_REQUEST_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`), `AGENTS.md` Chat `error` codes and Troubleshooting.
+**Docs to update.** `.env.example` (`LLM_REQUEST_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`), `docs/API.md` "Chat" `error` codes, `docs/engineering/issues.md` troubleshooting.
 
 ---
 
@@ -1344,7 +1345,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 
 **Out of scope.** Full event sourcing, WebSocket transport, cross-region replay.
 
-**Docs to update.** New ADR under `docs/architecture/` for "chat run decoupled from HTTP response" (use `/adr-new`), `AGENTS.md` Chat endpoints and Chat UI section, `.env.example` (`CHAT_DISCONNECT_GRACE_SECONDS`, `CHAT_RUN_LOG_TTL_SECONDS`).
+**Docs to update.** New ADR under `docs/architecture/` for "chat run decoupled from HTTP response" (use `/adr-new`), `docs/API.md` "Chat", "Frontend streaming reference" in this file, `.env.example` (`CHAT_DISCONNECT_GRACE_SECONDS`, `CHAT_RUN_LOG_TTL_SECONDS`).
 
 ---
 
@@ -1399,6 +1400,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 - AC2: The session store exposes `hydrationVersion`, bumped on session switch, older-page load, and explicit refresh, and not bumped by `applyDoneSessionUpdate`. The transcript hydration effect depends on `currentSession?.id` and `hydrationVersion`.
 - AC3: After `done`, `loadHistory` is not called.
 - AC4: Streaming markdown block keys are derived from block start offset, so completed blocks keep identity as the tail grows.
+- AC5: The saved assistant message shows "Revised after verification" when `done.answer_revised` is true (moved from STREAM-001). Persist the flag in `agent_trace_json` so reloaded history keeps it.
 
 **Tests (write first).** `use-chat-session-store.test.ts`: `applyDoneSessionUpdate does not bump hydrationVersion`, `loadOlderMessages bumps hydrationVersion`. `use-chat-stream.test.ts`: `dedups by id`, `keeps two identical answers with different ids`. A `chat-interface` test with a `loadHistory` spy: `not called after done`. `incremental-markdown.test.ts`: `block keys stable as tail grows`.
 
@@ -1446,6 +1448,34 @@ Run this after any item that changes the stream, in addition to item-specific ch
 | MSP isolation | `cd backend && python scripts/e2e_enterprise_msp.py --base-url http://127.0.0.1:8100 --fast` | Tenant isolation unchanged |
 | Lints | `ReadLints` on touched files | Style |
 
+## Frontend streaming reference
+
+Moved from `AGENTS.md` on 2026-12-15. Rules for changing these files live in `.cursor/rules/chat-streaming-workflow.mdc`.
+
+| File | Role |
+| --- | --- |
+| `frontend/src/hooks/use-chat-stream.ts` | Scoped stream stores, rAF flush scheduler, AbortController stop, perf marks |
+| `frontend/src/stores/chat-stream-store.ts` | `main` / `thread` stream state |
+| `frontend/src/lib/chat-stream-client.ts` | Shared SSE parser |
+| `frontend/src/lib/incremental-markdown.ts` | Finalized blocks plus live plain-text tail |
+| `frontend/src/components/chat/chat-interface.tsx` | Shell and composer; live bubble isolated |
+| `frontend/src/components/chat/live-assistant-bubble.tsx` | Stream-only subscription |
+| `frontend/src/components/chat/chat-transcript.tsx` | Windowed transcript (at most 80 mounted rows) and load-older |
+| `frontend/src/hooks/use-pinned-scroll.ts` | rAF-coalesced pinned scroll |
+| `frontend/performance-budgets.json` | CI and lab budgets |
+
+Patterns:
+
+- Transcript and composer do not subscribe to per-token `answer`.
+- Tokens, citations, status and agent steps coalesce into at most one commit per frame.
+- Completed markdown blocks are memoized; the unfinished tail renders as plain text. `normalizeAssistantAnswer` runs at `done` and on history only.
+- Pinned scroll uses IntersectionObserver / near-bottom detection, coalesces `scrollTop` writes, and never smooth-scrolls while streaming.
+- `done` message IDs drive optimistic append; no full-session refresh on send. Scrolling up loads older pages via cursor pagination.
+- Tenants, projects and models load once through a shared bootstrap cache; tenant/project persist in `sessionStorage`.
+- `window.__CONTEXTO_CHAT_PERF__.snapshot()` reports send, first token, first paint and done.
+
+Lab budgets: first-token to paint p95 under 50ms, stream commit p95 under 8ms, composer interaction under 100ms, no long task over 50ms, at most 80 mounted rows, dashboard JS under 200KB gzip, CLS under 0.05. Field INP p75 needs production samples.
+
 ## Not adopted from t3code
 
 - Full event sourcing with projections, outbox, and command receipts. A run log plus terminal message status covers Contexto's needs.
@@ -1456,3 +1486,4 @@ Run this after any item that changes the stream, in addition to item-specific ch
 ## Progress log
 
 - 2026-12-14: Backlog created from the t3code comparison. All items `todo`. Evidence line numbers refer to the working tree on this date.
+- 2026-12-15: STREAM-001 `done`. Backend: `STREAM_END` + `_invoke_graph_to_queue` (`chat.py`), `emit_answer_reset` / `is_answer_reset_event` / `is_stream_end` (`stream_events.py`), `_emit_answer_reset_for_retry` and sentinel removal (`synthesis.py`), `done.answer_revised`. Word-split fallback no longer runs when `error_node` is set (it streamed the generic error text before the `PIPELINE_ERROR` frame). Frontend: `answer_reset` event, `dropPendingTokens()`. Tests: `test_chat_stream_lifecycle.py` (9), sentinel test in `test_synthesis_streaming.py`; sentinel loops in `test_synthesis_streaming.py`, `test_prompt_injection_guards.py`, `properties/test_synthesis_stream_properties.py`, `test_api_chat.py` switched to `drain_queue`. Verified: backend 1050 passed / 12 skipped, properties 2 passed, frontend 96 passed, `tsc` clean, ruff + lint-imports clean, live :8100 run shows verify/mode_router/mode_passthrough status after tokens. Not verified live: `answer_reset` (verify disabled on dev). UI "revised" note moved to STREAM-010 AC5. STREAM-004 snippets use `utc_now_naive()` (ruff `DTZ` since `da1fcd8`).

@@ -17,11 +17,11 @@ Documentation is part of the implementation. Do not treat it as optional follow-
 
 | If you changed… | Update… |
 | --- | --- |
-| Setup, env vars, run/dev commands | Root `README.md` (and `AGENTS.md` if agent setup differs) |
+| Setup, env vars, ports, run/dev commands | `AGENTS.md` "Environments" and `.env.example` |
 | Architecture, tenancy, auth, integrations, infra | ADR under `docs/architecture/` — see `architecture-decisions.mdc` |
 | A significant bug / hard problem / platform quirk | `docs/engineering/issues.md` — see `engineering-knowledge.mdc` |
 | DB schema, Alembic, backfills | `docs/migrations.md` (create if missing) |
-| API routes, request/response contracts, SSE events | API docs (`AGENTS.md` endpoint section and/or domain doc in `docs/`) |
+| API routes, request/response contracts, SSE events | `docs/API.md` and the domain doc in `docs/` |
 | Feature complete / milestone / stopping point | `HANDOFF.md` — see `development-handoff.mdc` |
 
 Also append living decision notes per `living-decision-log.mdc` when the task ends.

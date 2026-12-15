@@ -2,6 +2,55 @@
 
 Use this file to capture difficult bugs and platform constraints that should not be rediscovered in future sessions.
 
+## Troubleshooting quick reference
+
+Moved from `AGENTS.md` on 2026-12-15. Commands assume the isolated checkout on :8100.
+
+### Backend will not start
+
+- Check that `.env` exists (copy `.env.example`), and that Postgres and Qdrant are up (`docker compose -f docker-compose.dev.yml up -d postgres qdrant redis neo4j`).
+- Missing dependencies: `pip install -e ".[dev]"`.
+- "No workspaces" after adding a column: the `_ensure_*` backfill in `init_db()` or `alembic upgrade head` did not run. Restart the backend or apply the migration.
+
+### Chat is empty, stuck or slow
+
+- Empty answer: confirm the tenant/project has chunks (`curl http://localhost:6334/collections` on dev, `:6333` on prod) and read backend logs.
+- Stuck on "Searching knowledge base…" or "Generating answer": large Ollama models (for example `qwen3.5`, 9.7B) take 60s+ with RAG context. Use `llama3.2:1b` for dev. This is not a frontend hang.
+- `RAG_KG_ENABLED=true` adds KG extraction to retrieve (about 60s+ on local Ollama). Keep it off for dev loops.
+- `synthesis_started` followed by `insufficient_quota`: the UI picked a provider whose key has no quota.
+- Model picker shows OpenAI models while `LLM_PROVIDER=ollama`: the picker lists every provider with a key. Default selection uses `_configured_model_matches()` in `backend/app/llm/factory.py` (`qwen3.5` matches `qwen3.5:latest`).
+
+### Chat shows raw JSON or evidence arrays
+
+- Local models may return `{"answer": ..., "citation_ids": [...]}` instead of the delimiter format, or append `Evidence:` plus the retrieved chunk array.
+- Backend: `_detect_synthesis_stream_format()`, `_invoke_llm_streaming()` and `_strip_echoed_evidence_suffix` in `backend/app/agents/synthesis.py`. Tests: `backend/tests/test_synthesis_streaming.py`.
+- Frontend: `normalizeAssistantAnswer()` in `frontend/src/lib/assistant-answer.ts` strips wrappers from history, saved messages and the live bubble.
+- Restart the backend after synthesis changes.
+
+### Frontend cannot reach backend
+
+- `NEXT_PUBLIC_API_BASE_URL` must point at the backend you started (`http://127.0.0.1:8100` for dev). Port 8000 is the daily production instance.
+- `BACKEND_CORS_ORIGINS` must include the frontend origin.
+
+### Local health panel warnings (`GET /api/local/health?tenant_id=&project_id=`)
+
+- `qdrant`: Qdrant unreachable at `QDRANT_URL` or collection missing.
+- `indexed_chunks`: ingest content or sync a connector for that scope.
+- `index_embedding_match`: re-index after changing embedding provider or model.
+- `latest_reindex` is **ok** with no `ReindexJob`; ingest already wrote the index.
+- `chat_provider` / `embedding_provider`: fix credentials or model config in `.env`.
+- `kg_local_latency`: disable `RAG_KG_ENABLED` unless KG is required.
+
+### Connector sync
+
+- Every API request hangs: sync threads exhausted the DB pool. Restart the backend, then check that the syncer opens its own `SessionLocal()` and reports progress through `_report_progress()`.
+- 500 on `/status`: naive versus aware datetime mismatch. Use `app.timeutil.utc_now_naive()`.
+- Generate a Fernet key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+- Generate a webhook secret: `python -c "import secrets; print(secrets.token_hex(32))"`.
+- Local webhook testing: `ngrok http 8100`.
+- Manual sync returns `sync_started` but no sync log row ever appears: the dev worker is not running or runs code from before the connector queues existed. Check `alembic current` against `alembic heads` with the dev env, upgrade, then restart the worker and beat. A worker started from an agent shell with `nohup ... &` dies when that shell call returns; run it as a long-lived background command (2026-12-15, GitHub E2E check in `docs/CONNECTOR_EXTENSION.md`).
+- `backend/.env` points at the production ports (5432, 6333, 6379). Scripts that import `app` without `apply_dev_runtime_overrides` from `scripts/dev-common.sh` talk to production data. `scripts/e2e_connector_github.py` refuses to run unless the dev ports are set.
+
 ## Issue
 
 API datetimes rendered in local time (2026-12-15)
@@ -51,6 +100,74 @@ Found while adding a Qdrant delete to `DELETE /api/connectors/instances/{id}`: t
 ### Verification
 
 Backend suite 1295 passed, 12 skipped with the unroutable URL. The production Qdrant logged no requests during the run.
+
+## Issue
+
+Chat SSE stream ended at synthesis, dropping later pipeline events
+
+### Symptoms
+
+- `status` and `agent_step` events from `verify`, `mode_router`, and mode nodes never reached the browser.
+- With verify retries enabled, the second synthesis pass streamed into nothing; `done.answer` held the second-pass answer while the user had watched the first.
+- The route stopped polling for client disconnects once synthesis finished.
+
+### Root Cause
+
+`_invoke_llm_streaming` pushed `None` onto the shared stream queue in its `finally`. The route treated `None` as end of stream and blocked on `await task` without reading the queue, but the graph continues `synthesis → verify → (retrieve | mode_router → mode node)`.
+
+### Investigation
+
+Found while comparing Contexto's streaming with t3code (`docs/CHAT_STREAMING_HARDENING_BACKLOG.md`). Reproduced with a fake graph that calls the real `_invoke_llm_streaming` and then emits a verify step: the step was missing from the SSE output.
+
+### Solution
+
+- `STREAM_END` in `backend/app/agents/stream_events.py`, put only by `_invoke_graph_to_queue` in `backend/app/api/chat.py` after `agent.invoke` returns or raises.
+- Synthesis no longer emits a sentinel. `_emit_answer_reset_for_retry` emits `answer_reset` when `verify_pass > 0`.
+- `done.answer_revised` compares the whitespace-normalized streamed text with the saved answer.
+- Frontend: `answer_reset` case in `chat-stream-client.ts`; `dropPendingTokens()` on the flush scheduler.
+
+### Verification
+
+`backend/tests/test_chat_stream_lifecycle.py` (9 tests), `test_synthesis_streaming.py::test_invoke_llm_streaming_does_not_emit_end_sentinel`. Backend suite 1050 passed, 12 skipped. Frontend 96 passed. Live run on :8100: `status:verify`, `status:mode_router`, `status:mode_passthrough` now arrive after the token frames.
+
+## Issue
+
+Property tests found a source-key collision and a partial-delimiter stream leak
+
+### Symptoms
+
+- Two different source-code files could share one `source_key` and point ID: `repo='acme/api|v2', path='src/x.py'` and `repo='acme/api', path='v2|src/x.py'` both gave `github|acme/api|v2|src/x.py`. The zip upload takes `repo_name` as free text, so the second ingest would overwrite the first.
+- When the provider split `___CITATIONS_JSON___` across chunks, the live answer stream ended with the partial marker, for example `Restart the payment worker.\n___CIT`.
+
+### Root Cause
+
+- `build_source_key` joined provider, repo and path with `|` without escaping or rejecting it.
+- `_invoke_llm_streaming` streamed everything before a complete marker. The marker cannot be recognised until its last characters arrive, so earlier fragments were already sent.
+
+### Investigation
+
+Hypothesis properties: distinct inputs give distinct keys; streamed text is the same for any chunk split. The stream property shrank to answer `'00000'` with a cut after `\n_`. Both bugs reproduced with one direct call before any fix.
+
+### Solution
+
+- `SOURCE_KEY_SEPARATOR` and `validate_source_key_component` in `backend/app/indexing/source_identity.py`. `build_source_key` raises `ValueError` for `|` in `repo` or `repo_provider`; the ingest endpoints return 422 before creating a job.
+- `_hold_back_partial_marker` in `backend/app/agents/synthesis.py` withholds a trailing marker prefix or trailing underscores while plain text streams. The final flush (`final=True`) releases it.
+
+### Verification
+
+`backend/tests/properties/` (15 properties; `HYPOTHESIS_PROFILE=deep` ran 2,000 examples each with no failures), `tests/test_api_ingest.py::TestIngestSourceCodeRepoName`, `tests/test_source_code_git_ingest.py::TestIngestSourceCodeGit::test_rejects_separator_in_repo_name`. Backend suite 1053 passed, 8 skipped.
+
+### Prevention
+
+Write a property for any function that builds an identity or must give the same result for any chunking. Add it to the factory `PROPERTY` contract row.
+
+### Related files
+
+`backend/app/indexing/source_identity.py`, `backend/app/api/ingest.py`, `backend/app/agents/synthesis.py`, `backend/tests/properties/`
+
+### Date
+
+2026-12-15
 
 ## Issue
 
@@ -1571,6 +1688,34 @@ Read `backend/app/connectors/graph/auth.py` and the callback in `backend/app/api
 ### Impacted files
 
 `backend/app/connectors/graph/auth.py`, `backend/app/connectors/graph/session.py`, `backend/app/connectors/graph/client.py`, `backend/app/connectors/credentials.py`, `backend/app/api/connectors.py`, `backend/app/connectors/syncers/{sharepoint,teams,onenote}.py`
+
+### Date
+
+2026-12-15
+
+## Issue
+
+Verifier crashed when an unsupported claim was an object
+
+### Symptoms
+
+A chat that reached verify could fail the whole answer with `PIPELINE_ERROR` and no tokens. The traceback was `AttributeError: 'dict' object has no attribute 'strip'` inside the verify node.
+
+### Root Cause
+
+`_build_retry_query` and `_strip_unsupported_claims` called `.strip()` on each item from the verifier LLM. That model sometimes returns `{claim, text, statement}` objects instead of strings. A 429 inside synthesis is a different failure: it is not caught there, `error_node` drops the buffered answer, and the route emits `PIPELINE_ERROR`.
+
+### Solution
+
+`_claim_text` in `backend/app/agents/verify.py` turns a string, a dict (`claim` / `text` / `statement`, otherwise JSON), or any other object into text. `_call_verify_llm` coerces unsupported list items the same way.
+
+### Verification
+
+`tests/test_verify.py::test_object_unsupported_claim_is_text`. `pytest tests/test_verify.py`: 10 passed. `ruff check app/agents/verify.py tests/test_verify.py` passed. The live Northline demo failure on 2026-12-15 was OpenAI HTTP 429 `credit_balance_exhausted` during synthesis, not this crash. Use `llama3.2:1b` on the dev stack until that key has credit.
+
+### Related files
+
+`backend/app/agents/verify.py`, `backend/tests/test_verify.py`, `backend/app/agents/synthesis.py`
 
 ### Date
 

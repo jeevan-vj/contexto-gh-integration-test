@@ -137,6 +137,10 @@ Then call `handle_dialog` with `action: "accept"`. Compare the dialog text with 
 - Compare findings with the known open issues in `docs/CONNECTOR_EXTENSION.md`, section "Browser check on :3100". Report only new findings as new.
 - Read the browser console with `list_console_messages` and failed calls with `list_network_requests`. A 4xx or 5xx from :8100 during a step fails that step.
 
+## Incident memory
+
+Connector delete is not the incident-memory check. When the slice is approval, citations, or the context graph, run `docs/eval/CONSULTANCY_DEMO.md` on the Alder Civic / Rates Notice Portal workspace. `--check` asserts the indexed knowledge and GitHub sources. `--check --expect-approval` asserts the saved NL-3104 resolution and its `RESOLVED_BY` link. Do not reuse the github-e2e fixture for that story.
+
 ## Report
 
 ```markdown

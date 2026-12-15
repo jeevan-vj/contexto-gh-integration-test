@@ -233,6 +233,12 @@ export function useChatStream({
           onStatus: (payload) => {
             flushSchedulerRef.current.enqueue({ statusMessage: payload.message ?? payload.stage });
           },
+          onAnswerReset: () => {
+            fullAnswer = "";
+            flushSchedulerRef.current.dropPendingTokens();
+            streamStore.getState().setAnswer("");
+            flushSchedulerRef.current.enqueue({ statusMessage: "Re-checking evidence…" });
+          },
           onError: (payload) => {
             streamError = payload.message || payload.code;
             flushSchedulerRef.current.flushSync();

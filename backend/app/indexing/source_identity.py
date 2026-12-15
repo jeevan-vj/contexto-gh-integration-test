@@ -19,6 +19,13 @@ SOURCE_CODE = "source_code"
 UNKNOWN_PROVIDER = "unknown"
 GITHUB_PROVIDER = "github.com"
 AZURE_DEVOPS_PROVIDER = "dev.azure.com"
+# Paths may contain the separator; provider and repo must not, so the key stays injective.
+SOURCE_KEY_SEPARATOR = "|"
+
+
+def validate_source_key_component(field: str, value: str | None) -> None:
+    if value and SOURCE_KEY_SEPARATOR in value:
+        raise ValueError(f"{field} must not contain '{SOURCE_KEY_SEPARATOR}'")
 
 
 def build_source_key(
@@ -30,7 +37,9 @@ def build_source_key(
 ) -> str:
     if source_type != SOURCE_CODE or not repo:
         return source_name
-    return f"{repo_provider or UNKNOWN_PROVIDER}|{repo}|{source_name}"
+    validate_source_key_component("repo_name", repo)
+    validate_source_key_component("repo_provider", repo_provider)
+    return SOURCE_KEY_SEPARATOR.join((repo_provider or UNKNOWN_PROVIDER, repo, source_name))
 
 
 def source_identity_filter(

@@ -12,6 +12,7 @@ Run verification for the current slice and report exactly what is and is not ver
    - relevant CLI doctor/ask check when CLI is in scope
 4. Run lint diagnostics for touched files.
 5. For user-facing connector, chat, citation or delete changes, run the browser pass in `.cursor/skills/contexto-browser-verification/SKILL.md` after the scripted checks.
+6. For incident memory, approval, or context-graph changes, run the Northline consultancy verification in `docs/eval/CONSULTANCY_DEMO.md`. The backend half is `python scripts/seed_consultancy_demo.py --check` through `dev-env.sh`. Add `--expect-approval` after Resolve & Save to Memory.
 
 ## Required output
 

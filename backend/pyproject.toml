@@ -64,6 +64,7 @@ dev = [
   "respx>=0.22.0",
   "ruff>=0.8.0",
   "import-linter>=2.1",
+  "hypothesis>=6.100",
 ]
 
 [tool.setuptools]
@@ -98,6 +99,7 @@ known-first-party = ["app"]
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "qdrant_client".msg = "Qdrant access goes through app.vectordb so tenant/project filters are applied in one place."
 "datetime.datetime.utcnow".msg = "Use app.timeutil.utc_now_naive(); DB columns store naive UTC."
+"app.agents.stream_events.STREAM_END".msg = "Only app.api.chat ends the SSE stream; graph nodes never emit STREAM_END."
 
 [tool.ruff.lint.per-file-ignores]
 "app/vectordb/**" = ["TID251"]

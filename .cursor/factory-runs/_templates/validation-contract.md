@@ -13,5 +13,6 @@ Rules the gate enforces:
 | AC-1 | focused pytest / vitest | `pytest tests/test_x.py -q` | yes |
 | TENANT | cross-tenant 401/403 test | `pytest tests/test_x.py -k tenant -q` | no |
 | SSE | chat-stream-client tests; contract additive | `npm run test -- chat-stream-client` | no |
+| PROPERTY | Hypothesis property for identity, scope, stream parsing or delta code | `HYPOTHESIS_PROFILE=ci pytest tests/properties -q` | no |
 | DOCS | living doc / ADR / issues matches behavior | `git diff --stat docs` | yes |
-| LINT | ruff / vitest / ReadLints on touched files | `ruff check app` | yes |
+| LINT | ruff, import contracts | `ruff check app tests && lint-imports` | yes |

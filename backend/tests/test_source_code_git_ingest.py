@@ -80,6 +80,27 @@ class TestIngestSourceCodeGit:
 
     @patch("app.api.ingest.ingest_source_directory")
     @patch("app.api.ingest.subprocess.run")
+    def test_rejects_separator_in_repo_name(
+        self, mock_run, mock_ingest,
+        client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project,
+    ):
+        for extra in (
+            {"repo_url": "https://github.com/example/test-repo.git", "repo_name": "acme/api|v2"},
+            {"repo_url": "https://git.example.com/acme/api%7Cv2.git"},
+        ):
+            response = client.post(
+                "/api/ingest/source-code-git",
+                json={"tenant_id": test_tenant.id, "project_id": test_project.id, **extra},
+                headers=auth_headers,
+            )
+
+            assert response.status_code == 422, extra
+            assert "|" in response.json()["detail"]
+        mock_run.assert_not_called()
+        mock_ingest.assert_not_called()
+
+    @patch("app.api.ingest.ingest_source_directory")
+    @patch("app.api.ingest.subprocess.run")
     def test_custom_repo_name(
         self, mock_run, mock_ingest,
         client: TestClient, auth_headers: dict, test_tenant: Tenant, test_project: Project,

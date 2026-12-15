@@ -15,7 +15,14 @@ from app.agents.attachments import process_attachments
 from app.agents.gatekeeper import gatekeeper_node
 from app.agents.graph import get_graph
 from app.agents.modes import normalize_agent_mode
-from app.agents.stream_events import format_sse, is_agent_step_event, is_status_event
+from app.agents.stream_events import (
+    STREAM_END,  # noqa: TID251
+    format_sse,
+    is_agent_step_event,
+    is_answer_reset_event,
+    is_status_event,
+    is_stream_end,
+)
 from app.api.deps import get_current_user, get_db
 from app.api.deps_chat_auth import get_chat_principal
 from app.config import get_settings
@@ -288,6 +295,17 @@ async def _stream_clarify_response(
     yield format_sse("done", done_payload)
 
 
+def _invoke_graph_to_queue(agent, invoke_input: dict, config: dict, stream_queue: queue.Queue) -> dict:
+    try:
+        return agent.invoke(invoke_input, config)
+    finally:
+        stream_queue.put(STREAM_END)
+
+
+def _normalize_ws(text: str) -> str:
+    return " ".join(text.split())
+
+
 async def _stream_chat_response(
     agent,
     invoke_input: dict,
@@ -312,41 +330,26 @@ async def _stream_chat_response(
     stream_queue: queue.Queue = queue.Queue()
     config = {"configurable": {"stream_queue": stream_queue, "token_queue": stream_queue}}
 
-    task = asyncio.create_task(asyncio.to_thread(agent.invoke, invoke_input, config))
-    received_any_token = False
-    result = None
+    task = asyncio.create_task(asyncio.to_thread(_invoke_graph_to_queue, agent, invoke_input, config, stream_queue))
+    streamed_text = ""
     try:
         while True:
             if await request.is_disconnected():
                 task.cancel()
-                logger.info("chat_stream_client_disconnected")
+                logger.info("chat_stream_client_disconnected", streamed_chars=len(streamed_text))
                 return
 
             try:
                 item = await asyncio.to_thread(stream_queue.get, True, 0.5)
             except queue.Empty:
-                if task.done():
-                    try:
-                        result = task.result()
-                    except asyncio.CancelledError:
-                        return
-                    except Exception as exc:
-                        logger.error("chat_invoke_failed", error=str(exc), exc_info=True)
-                        yield _sse_error("STREAM_FAILED", "Something went wrong while processing your question.")
-                        return
-                    if not received_any_token and result:
-                        answer = result.get("final_answer", {}).get("answer", "")
-                        answer = redact_tenant_leaks(answer, tenant_names)
-                        async for chunk in _stream_word_answer(
-                            answer,
-                            [],
-                            result.get("final_answer", {}).get("confidence", 0.0),
-                            emit_done=False,
-                        ):
-                            yield chunk
-                    break
                 continue
 
+            if is_stream_end(item):
+                break
+            if is_answer_reset_event(item):
+                streamed_text = ""
+                yield format_sse("answer_reset", {"reason": item["reason"], "pass": item["pass"]})
+                continue
             if is_status_event(item):
                 yield format_sse("status", {"stage": item["stage"], "message": item.get("message", "")})
                 continue
@@ -363,25 +366,27 @@ async def _stream_chat_response(
                 )
                 continue
 
-            if item is None:
-                try:
-                    result = await task
-                except asyncio.CancelledError:
-                    return
-                break
-
-            received_any_token = True
+            streamed_text += item
             yield format_sse("token", {"text": item})
 
-        if result is None:
-            try:
-                result = await task
-            except asyncio.CancelledError:
-                return
-            except Exception as exc:
-                logger.error("chat_invoke_failed", error=str(exc), exc_info=True)
-                yield _sse_error("STREAM_FAILED", "Something went wrong while processing your question.")
-                return
+        try:
+            result = await task
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            logger.error("chat_invoke_failed", error=str(exc), exc_info=True)
+            yield _sse_error("STREAM_FAILED", "Something went wrong while processing your question.")
+            return
+
+        if not streamed_text and result and not result.get("error_node"):
+            answer = redact_tenant_leaks(result.get("final_answer", {}).get("answer", ""), tenant_names)
+            async for chunk in _stream_word_answer(
+                answer,
+                [],
+                result.get("final_answer", {}).get("confidence", 0.0),
+                emit_done=False,
+            ):
+                yield chunk
 
         if result.get("error_node"):
             yield _sse_error("PIPELINE_ERROR", "Something went wrong while processing your question.")
@@ -397,7 +402,11 @@ async def _stream_chat_response(
         for citation in citations:
             yield format_sse("citation", citation)
 
-        done_payload: dict = {"confidence": confidence, "answer": safe_answer}
+        done_payload: dict = {
+            "confidence": confidence,
+            "answer": safe_answer,
+            "answer_revised": bool(streamed_text) and _normalize_ws(streamed_text) != _normalize_ws(safe_answer),
+        }
         if node_timings:
             done_payload["node_timings"] = node_timings
         if result.get("retrieve_pass") is not None:

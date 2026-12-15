@@ -259,6 +259,35 @@ class TestIngestSourceCodeZipSlip:
         mock_ingest.assert_called_once()
 
 
+class TestIngestSourceCodeRepoName:
+    @patch("app.api.ingest.ingest_source_directory")
+    def test_rejects_separator_in_repo_name(
+        self,
+        mock_ingest,
+        client: TestClient,
+        auth_headers: dict,
+        db_session: Session,
+        test_tenant: Tenant,
+        test_project: Project,
+    ):
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("src/main.py", "print('ok')")
+        zip_buf.seek(0)
+
+        response = client.post(
+            "/api/ingest/source-code",
+            data={"tenant_id": str(test_tenant.id), "project_id": str(test_project.id), "repo_name": "acme/api|v2"},
+            files={"file": ("repo.zip", zip_buf, "application/zip")},
+            headers=auth_headers,
+        )
+
+        assert response.status_code == 422
+        assert "|" in response.json()["detail"]
+        mock_ingest.assert_not_called()
+        assert db_session.query(IngestionJob).count() == 0
+
+
 class TestIngestDocumentPathTraversal:
     """STAB-006: reject traversal in upload filenames during document ingest."""
 

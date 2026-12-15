@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -10,6 +11,16 @@ import pytest
 from app.timeutil import utc_now_naive
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# Direct Qdrant callers still to move behind app.vectordb. Remove entries as they move; never add.
+QDRANT_BASELINE = {
+    "app/api/local_health.py",
+    "app/context_graph/rebuild.py",
+    "app/indexing/pilot_eval.py",
+    "app/indexing/source_identity.py",
+    "app/indexing/versioned_upsert.py",
+    "app/ingestion/common.py",
+}
 
 
 def _ruff_stdin(filename: str, source: str) -> subprocess.CompletedProcess[str]:
@@ -42,6 +53,33 @@ def test_qdrant_client_import_allowed_in_vectordb() -> None:
     result = _ruff_stdin("app/vectordb/new_module.py", "from qdrant_client import QdrantClient\n\nQdrantClient\n")
 
     assert result.returncode == 0, result.stdout
+
+
+def test_qdrant_direct_access_baseline_does_not_grow() -> None:
+    config = tomllib.loads((BACKEND_DIR / "pyproject.toml").read_text())
+    ignores = config["tool"]["ruff"]["lint"]["per-file-ignores"]
+    direct_qdrant_callers = {path for path, codes in ignores.items() if "TID251" in codes}
+
+    assert direct_qdrant_callers <= QDRANT_BASELINE | {"app/vectordb/**", "tests/**"}
+
+
+def test_stream_end_import_rejected_outside_chat_route() -> None:
+    result = _ruff_stdin("app/agents/new_node.py", "from app.agents.stream_events import STREAM_END\n\nSTREAM_END\n")
+
+    assert result.returncode == 1
+    assert "TID251" in result.stdout
+    assert "app.api.chat" in result.stdout
+
+
+def test_tid251_suppressed_only_for_chat_route_stream_end() -> None:
+    suppressions = [
+        f"{path.relative_to(BACKEND_DIR).as_posix()}: {line.strip()}"
+        for path in (BACKEND_DIR / "app").rglob("*.py")
+        for line in path.read_text().splitlines()
+        if "noqa: TID251" in line
+    ]
+
+    assert suppressions == ["app/api/chat.py: STREAM_END,  # noqa: TID251"]
 
 
 def test_datetime_utcnow_rejected_with_helper_hint() -> None:
