@@ -1,7 +1,11 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, model_validator
+
+from app.timeutil import utc_isoformat
+
+UtcDatetime = Annotated[datetime, PlainSerializer(utc_isoformat, return_type=str, when_used="json")]
 
 
 class RegisterRequest(BaseModel):
@@ -202,7 +206,7 @@ class IngestionJobOut(BaseModel):
     source_url: str | None = None
     storage_provider: str | None = "local"
     status: str
-    created_at: datetime
+    created_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -231,7 +235,7 @@ class ChatMessageOut(BaseModel):
     id: int
     role: Literal["user", "assistant"]
     content: str
-    created_at: datetime
+    created_at: UtcDatetime
     parent_message_id: int | None = None
     reply_count: int = 0
     attachments: list[ChatAttachmentRef] = Field(default_factory=list)
@@ -255,7 +259,7 @@ class ChatMessagesPageOut(BaseModel):
 class ChatSessionSummaryOut(BaseModel):
     id: int
     title: str
-    updated_at: datetime
+    updated_at: UtcDatetime
     is_resolved: bool
     scope_mode: Literal["scoped", "all_authorized"] = "scoped"
 
@@ -280,8 +284,8 @@ class ChatSessionOut(BaseModel):
     title: str
     is_resolved: bool
     in_memory: bool
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -343,9 +347,9 @@ class ConnectorInstanceOut(BaseModel):
     display_name: str
     status: str
     config: dict[str, Any]
-    last_sync_at: datetime | None
-    created_at: datetime
-    updated_at: datetime
+    last_sync_at: UtcDatetime | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
     error_message: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -393,8 +397,8 @@ class SyncLogOut(BaseModel):
     items_synced: int
     status_message: str | None = None
     error_message: str | None = None
-    started_at: datetime
-    completed_at: datetime | None
+    started_at: UtcDatetime
+    completed_at: UtcDatetime | None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -404,7 +408,7 @@ class SyncStatusOut(BaseModel):
     sync_log_id: int | None = None
     status_message: str | None = None
     items_synced: int = 0
-    started_at: datetime | None = None
+    started_at: UtcDatetime | None = None
     elapsed_seconds: int | None = None
 
 
@@ -456,8 +460,8 @@ class AutomationOut(BaseModel):
     event_filter: dict[str, Any]
     agent_mode: str
     enabled: bool
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -471,8 +475,8 @@ class AutomationRunOut(BaseModel):
     input_text: str
     output: dict[str, Any]
     error_message: str | None = None
-    started_at: datetime
-    completed_at: datetime | None = None
+    started_at: UtcDatetime
+    completed_at: UtcDatetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -519,7 +523,7 @@ class IncidentResolutionOut(BaseModel):
     wrote_jira_comment: bool = False
     source_name: str
     in_memory: bool = True
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 BriefingType = Literal["morning_focus", "end_of_day"]
@@ -537,8 +541,8 @@ class ExternalIdentityOut(BaseModel):
     tenant_id: int
     provider: str
     external_actor_id: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -577,10 +581,10 @@ class BriefingOut(BaseModel):
     schedule_time: str
     timezone: str
     enabled: bool
-    next_run_at: datetime | None = None
-    last_evidence_cursor_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
+    next_run_at: UtcDatetime | None = None
+    last_evidence_cursor_at: UtcDatetime | None = None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -591,12 +595,12 @@ class BriefingRunOut(BaseModel):
     tenant_id: int
     owner_user_id: int
     status: str
-    window_start: datetime
-    window_end: datetime
+    window_start: UtcDatetime
+    window_end: UtcDatetime
     input_text: str
     output: dict[str, Any]
     error_message: str | None = None
-    started_at: datetime
-    completed_at: datetime | None = None
+    started_at: UtcDatetime
+    completed_at: UtcDatetime | None = None
 
     model_config = ConfigDict(from_attributes=True)

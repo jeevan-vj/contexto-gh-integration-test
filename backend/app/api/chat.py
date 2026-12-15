@@ -27,7 +27,7 @@ from app.rag.persona import load_persona_for_scope
 from app.security.guardrails import redact_pii, redact_tenant_leaks
 from app.security.query_scope import QueryScope, resolve_query_scope
 from app.security.tenant import enforce_tenant_access
-from app.timeutil import utc_now_naive
+from app.timeutil import utc_isoformat, utc_now_naive
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = get_logger(__name__)
@@ -208,12 +208,12 @@ def _persistence_done_fields(persisted: dict) -> dict:
     user_created_at = persisted["user_created_at"]
     assistant_created_at = persisted["assistant_created_at"]
     session = dict(persisted["session"])
-    session["updated_at"] = session["updated_at"].isoformat()
+    session["updated_at"] = utc_isoformat(session["updated_at"])
     return {
         "user_message_id": persisted["user_message_id"],
         "assistant_message_id": persisted["assistant_message_id"],
-        "user_created_at": user_created_at.isoformat() if user_created_at else None,
-        "assistant_created_at": assistant_created_at.isoformat(),
+        "user_created_at": utc_isoformat(user_created_at) if user_created_at else None,
+        "assistant_created_at": utc_isoformat(assistant_created_at),
         "session": session,
     }
 

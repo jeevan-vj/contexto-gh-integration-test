@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.llm.health import probe_chat_health, probe_embedding_health
 from app.models.db import Tenant
 from app.security.tenant import enforce_tenant_access
+from app.timeutil import utc_isoformat
 
 router = APIRouter(prefix="/api/llm", tags=["llm"])
 
@@ -45,7 +46,7 @@ def tenant_index_metadata(
         "indexed": tenant.index_embedding_model is not None,
         "index_embedding_provider": tenant.index_embedding_provider,
         "index_embedding_model": tenant.index_embedding_model,
-        "index_updated_at": tenant.index_updated_at.isoformat() if tenant.index_updated_at else None,
+        "index_updated_at": utc_isoformat(tenant.index_updated_at) if tenant.index_updated_at else None,
         "current_embedding_provider": settings.embedding_provider,
         "current_embedding_model": _current_embedding_model(settings),
         "mismatch": _index_mismatch(tenant, settings),

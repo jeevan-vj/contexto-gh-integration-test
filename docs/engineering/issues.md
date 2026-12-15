@@ -4,6 +4,31 @@ Use this file to capture difficult bugs and platform constraints that should not
 
 ## Issue
 
+API datetimes rendered in local time (2026-12-15)
+
+### Symptoms
+
+- In UTC+13 a connector that had just synced showed "Last sync: 13h ago", and Sync History dated the run the previous day.
+
+### Root Cause
+
+Postgres columns store naive UTC (`utc_now_naive()`), and Pydantic serialized them as `2026-12-14T23:50:02` with no offset. ECMAScript parses an ISO date-time without an offset as local time, so every `new Date(value)` in the frontend shifted by the browser's UTC offset. The chat SSE `done` fields (`app/api/chat.py`) and `index_updated_at` (`app/api/llm_status.py`) had the same shape through `.isoformat()`.
+
+### Solution
+
+- `app.timeutil.utc_isoformat()` returns ISO 8601 with `+00:00`, treating naive input as UTC and converting aware input.
+- `UtcDatetime` in `app/models/schemas.py` applies it as a JSON-only `PlainSerializer`. Every response schema datetime uses it. Python-mode `model_dump()` still returns `datetime`, and storage stays naive.
+- The two hand-built payloads call `utc_isoformat()`.
+- `tests/test_utc_serialization.py` fails if any schema declares a bare `datetime` field.
+
+Use `UtcDatetime` for new schema fields and `utc_isoformat()` for hand-built JSON. Do not call `.isoformat()` on a DB datetime in a response.
+
+### Verification
+
+Backend 1360 passed, 12 skipped. On :8100, `/api/ingest/jobs` and `/api/llm/index-metadata/2` return `+00:00`. In Chrome (Pacific/Auckland) the new string parses to 18.9h ago, and the same value without the offset parses to 31.9h.
+
+## Issue
+
 Backend tests sent deletes to the production Qdrant (2026-12-15)
 
 ### Symptoms
