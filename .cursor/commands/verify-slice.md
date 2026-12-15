@@ -11,6 +11,7 @@ Run verification for the current slice and report exactly what is and is not ver
    - `GET /api/local/health` for target tenant
    - relevant CLI doctor/ask check when CLI is in scope
 4. Run lint diagnostics for touched files.
+5. For user-facing connector, chat, citation or delete changes, run the browser pass in `.cursor/skills/contexto-browser-verification/SKILL.md` after the scripted checks.
 
 ## Required output
 

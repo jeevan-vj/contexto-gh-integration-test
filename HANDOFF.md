@@ -8,6 +8,7 @@ Current branch: `main`. The checkout contains unrelated staged and unstaged work
 - Tests no longer reach production Qdrant: `tests/conftest.py` points `QDRANT_URL` at an unroutable port, and two `test_hybrid_search.py` tests that issued real deletes to :6333 now mock the delete client (`docs/engineering/issues.md`).
 - Verification: backend suite 1295 passed, 12 skipped; ruff and import contracts pass; E2E check 39 of 39 on the dev stack.
 - Browser check on :3100 passed sync, chat with sources, and disconnect purge. Fixed the stale disconnect confirm text and silent delete failures. API datetimes now serialize with `+00:00` (`UtcDatetime` in `app/models/schemas.py`), which fixed the 13h offset in UTC+13. Open: no resume control for paused instances, ingestion-jobs banner ignores connector syncs, README cited twice. Details: `docs/CONNECTOR_EXTENSION.md` "Browser check on :3100".
+- Rerun the browser check with the skill `.cursor/skills/contexto-browser-verification/SKILL.md` (12 steps, each with a backend assertion) and `backend/scripts/e2e_ui_fixture.py` (`seed`, `activate`, `count`, `cleanup`, refuses non-dev ports). Linked from `/verify-slice` step 5.
 
 ## GitHub connector end-to-end check (2026-12-15, commit `7e992e1`)
 
