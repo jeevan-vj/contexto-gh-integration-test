@@ -127,6 +127,7 @@ Track implementation progress here. Mark items with status: `not_started` | `in_
 | CG-5 | **Delete / reconcile** | P1 | ✅ `done` | | Close temporal graph facts on `delete_chunks_by_source`; fail-soft if Neo4j is down |
 | CG-OPS | **Live Neo4j solidity** | P1 | ✅ `done` | | Live A/B `--live-neo4j`; `/health/ready`; restore fail-closed; rebuild hydrates `source_code` citations. Code default stays off. |
 | CG-6 | **Recall: path in synthesis, body links, text seeds** | P1 | ✅ `done` | | Approved `RESOLVED_BY` paths rank first and reach the prompt as `prior_resolution` (not a citation). Body-linked slack/email/Teams/Confluence/docs project on issue keys in the text without replacing the ticket identity. Questions with no key seed from `search_text`. Neo4j hop depth and closed edges match the in-memory store. |
+| CG-7 | **Directed incident retrieval** | P1 | ✅ `done` | | Two patterns: incident to its evidence, and incident through `RESOLVED_BY` to the approved evidence. `BELONGS_TO` stays on the projection and is not walked. Root-cause, action, and verification strings reach the prompt and the chat badge. Citations stay Qdrant fields. |
 
 ---
 
@@ -353,6 +354,7 @@ Record trade-offs here so future work stays consistent.
 | 2026-08-26 | EVAL-MSP-1: tenant=customer, project=system | Additive Apex MSP fixture (Harbour Bank + Metro Health). ShopMax stays the single-retailer demo. Isolation via `forbid_keywords`. |
 | 2026-09-02 | STAB-007: real `/health/ready` | Postgres, Qdrant, Redis, production config fail closed; chat LLM optional; Neo4j still flag-gated. Distinct from tenant-scoped `GET /api/local/health`. |
 | 2026-10-02 | CG-6: graph recall uses the path | Synthesis sees approved resolution paths. Body text can link slack/email/docs to an issue. Token overlap seeds incidents when the question has no key. Daily flag stays off until a fresh `--live-neo4j` A/B. |
+| 2026-12-15 | CG-7: directed incident retrieval | The undirected 3-hop walk crossed the project hub. Retrieval now uses two directed patterns and returns the stored resolution facts. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays false until a fresh `--live-neo4j` A/B. |
 | 2026-10-02 | UG-1: Unblocked-style conflict labels, not Glean ACL | Recency decay reorders chunks. It does not stop synthesis from blending a stale note with a newer ticket for the same issue. Label that pair in the prompt. Leave per-item source permissions for a later slice. |
 | 2026-10-20 | STAB-010: dashboard route protection and typed API errors | Missing `contexto_session` cookie redirects `/dashboard` to login. `apiFetch` throws `ApiError`. 401 clears local auth. 403 stays signed in. Login renders backend `detail` as text. |
 

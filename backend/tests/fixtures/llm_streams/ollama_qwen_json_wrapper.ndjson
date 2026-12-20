@@ -1,0 +1,7 @@
+{"t": "meta", "provider": "ollama", "model": "qwen3.5", "source": "constructed", "shape": "ignores the streaming prompt and returns the non-streaming JSON object"}
+{"t": "chunk", "text": "{\"answer\": \"This matches PG-001", "ms": 0}
+{"t": "chunk", "text": " connection pool exhaustion. Raise pool_size, enable the", "ms": 48}
+{"t": "chunk", "text": " PAYMENT_POOL_RETRY_* settings, and deploy Payment Gateway v3.2.1", "ms": 97}
+{"t": "chunk", "text": " or later before reopening checkout.\", \"confidence\": 0.7, ", "ms": 141}
+{"t": "chunk", "text": "\"citation_ids\": [\"shop-2201\", \"checkout-runbook\"], ", "ms": 188}
+{"t": "chunk", "text": "\"has_sufficient_evidence\": true}", "ms": 230}

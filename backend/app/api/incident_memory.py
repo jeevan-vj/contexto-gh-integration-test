@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.chat_persistence import VISIBLE_IN_HISTORY
 from app.api.deps import get_current_user, get_db
 from app.connectors.crypto import decrypt_auth_data
 from app.context_graph.models import extract_github_refs, extract_issue_keys
@@ -428,6 +429,17 @@ async def approve_automation_run(
     )
 
 
+def _completed_session_messages(db: Session, session_id: int) -> list[ChatMessageDB]:
+    """User messages plus completed assistant answers; stopped or failed answers never become memory."""
+    return list(
+        db.scalars(
+            select(ChatMessageDB)
+            .where(ChatMessageDB.session_id == session_id, VISIBLE_IN_HISTORY)
+            .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
+        ).all()
+    )
+
+
 @router.post("/sessions/{session_id}/draft", response_model=SessionResolutionDraftOut)
 def draft_session_resolution(
     session_id: int,
@@ -435,13 +447,7 @@ def draft_session_resolution(
     db: Session = Depends(get_db),
 ) -> SessionResolutionDraftOut:
     session = _load_owned_session(db, session_id, current_user)
-    messages = list(
-        db.scalars(
-            select(ChatMessageDB)
-            .where(ChatMessageDB.session_id == session.id)
-            .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
-        ).all()
-    )
+    messages = _completed_session_messages(db, session.id)
     draft = _build_session_draft(session, messages)
     return SessionResolutionDraftOut.model_validate(draft)
 
@@ -454,13 +460,7 @@ def approve_session_resolution(
     db: Session = Depends(get_db),
 ) -> IncidentResolutionOut:
     session = _load_owned_session(db, session_id, current_user)
-    messages = list(
-        db.scalars(
-            select(ChatMessageDB)
-            .where(ChatMessageDB.session_id == session.id)
-            .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
-        ).all()
-    )
+    messages = _completed_session_messages(db, session.id)
     payload = _validate_approval_evidence(session, payload, messages)
     summary = _merge_draft(_build_session_draft(session, messages), payload)
     issue_key = str(summary.get("issue_key") or "UNKNOWN")

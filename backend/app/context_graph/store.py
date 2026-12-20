@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any, Protocol
@@ -68,6 +68,26 @@ def _hit_rank(hit: GraphHit) -> tuple:
     resolved = "RESOLVED_BY" in hit.path_rel_types
     approved = hit.authority == "human_approved"
     return (not hit.current, not resolved, not approved, hit.hops, hit.chunk_id)
+
+
+def _ordered_titles(raw: Any) -> tuple[str, ...]:
+    ranked: list[tuple[int, str]] = []
+    for item in raw or []:
+        if isinstance(item, dict):
+            title = str(item.get("title") or "").strip()
+            ordinal = item.get("ordinal")
+        else:
+            title = str(item or "").strip()
+            ordinal = 0
+        if not title:
+            continue
+        ranked.append((int(ordinal) if isinstance(ordinal, int) else 0, title))
+    ranked.sort(key=lambda pair: (pair[0], pair[1]))
+    seen: list[str] = []
+    for _ordinal, title in ranked:
+        if title not in seen:
+            seen.append(title)
+    return tuple(seen)
 
 
 def _in_window(props: dict[str, Any], as_of: datetime) -> bool:
@@ -316,86 +336,164 @@ class InMemoryContextGraphStore:
         limit: int = 8,
     ) -> list[GraphHit]:
         as_of = as_of or _now()
-        seed_node_ids = seed_node_ids or []
-        seed_issue_keys = seed_issue_keys or []
-        seed_chunk_ids = seed_chunk_ids or []
-
-        adjacency: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        hop_cap = max(1, min(int(max_hops), 5))
+        seed_ids = set(seed_node_ids or [])
+        issue_keys = set(seed_issue_keys or [])
+        chunk_ids = set(seed_chunk_ids or [])
+        outgoing: dict[tuple[str, str], list[GraphEdge]] = defaultdict(list)
+        incoming: dict[tuple[str, str], list[GraphEdge]] = defaultdict(list)
         for edge in self.edges:
             if edge.rel_type not in ALLOWED_REL_TYPES:
                 continue
-            if int(edge.properties.get("tenant_id", tenant_id)) != tenant_id:
-                continue
-            if not _in_window(edge.properties, as_of):
-                continue
-            adjacency[edge.source_id].append((edge.target_id, edge.rel_type))
-            adjacency[edge.target_id].append((edge.source_id, edge.rel_type))
+            outgoing[(edge.source_id, edge.rel_type)].append(edge)
+            incoming[(edge.target_id, edge.rel_type)].append(edge)
 
-        seeds: list[str] = []
-        for node in self.nodes.values():
+        def node_open(node: GraphNode | None) -> bool:
+            if node is None:
+                return False
             props = node.properties
             if int(props.get("tenant_id", -1)) != tenant_id:
-                continue
+                return False
             if project_id is not None and int(props.get("project_id", -1)) != project_id:
+                return False
+            return _in_window(props, as_of)
+
+        def edge_open(edge: GraphEdge) -> bool:
+            if int(edge.properties.get("tenant_id", -1)) != tenant_id:
+                return False
+            if project_id is not None and int(edge.properties.get("project_id", -1)) != project_id:
+                return False
+            return _in_window(edge.properties, as_of)
+
+        def incidents_from_parent(parent: GraphNode) -> list[GraphNode]:
+            labels = set(parent.labels)
+            if "Incident" in labels:
+                return [parent]
+            found: list[GraphNode] = []
+            if "IncidentResolution" in labels:
+                for edge in incoming.get((parent.node_id, "RESOLVED_BY"), []):
+                    incident = self.nodes.get(edge.source_id)
+                    if edge_open(edge) and node_open(incident) and incident and "Incident" in incident.labels:
+                        found.append(incident)
+            if "PullRequest" in labels:
+                for edge in outgoing.get((parent.node_id, "DERIVED_FROM"), []):
+                    incident = self.nodes.get(edge.target_id)
+                    if edge_open(edge) and node_open(incident) and incident and "Incident" in incident.labels:
+                        found.append(incident)
+            return found
+
+        seeds: dict[str, GraphNode] = {}
+
+        def add_incident(node: GraphNode | None) -> None:
+            if node is not None and node_open(node) and "Incident" in node.labels:
+                seeds[node.node_id] = node
+
+        for node in self.nodes.values():
+            if not node_open(node):
                 continue
-            if not _in_window(props, as_of):
-                continue
-            if (
-                node.node_id in seed_node_ids
-                or props.get("issue_key") in seed_issue_keys
-                or props.get("chunk_id") in seed_chunk_ids
-            ):
-                seeds.append(node.node_id)
+            labels = set(node.labels)
+            if "Incident" in labels and (node.node_id in seed_ids or str(node.properties.get("issue_key") or "") in issue_keys):
+                add_incident(node)
+            if "EvidenceChunk" in labels and (str(node.properties.get("chunk_id") or "") in chunk_ids or node.node_id in seed_ids):
+                for edge in incoming.get((node.node_id, "SUPPORTED_BY"), []):
+                    if not edge_open(edge):
+                        continue
+                    parent = self.nodes.get(edge.source_id)
+                    if parent is not None and node_open(parent):
+                        for incident in incidents_from_parent(parent):
+                            add_incident(incident)
+            if node.node_id in seed_ids and ("IncidentResolution" in labels or "PullRequest" in labels):
+                for incident in incidents_from_parent(node):
+                    add_incident(incident)
 
         hits: dict[str, GraphHit] = {}
 
-        def consider(node: GraphNode, hops: int, path: tuple[str, ...]) -> None:
-            if "EvidenceChunk" not in node.labels or hops <= 0:
+        def consider(hit: GraphHit) -> None:
+            if hit.hops > hop_cap:
                 return
-            chunk_id = str(node.properties.get("chunk_id") or "")
+            current = hits.get(hit.chunk_id)
+            if current is None or _hit_rank(hit) < _hit_rank(current):
+                hits[hit.chunk_id] = hit
+
+        def chunk_hit(chunk: GraphNode, hops: int, path: tuple[str, ...], **facts: Any) -> None:
+            chunk_id = str(chunk.properties.get("chunk_id") or "")
             if not chunk_id:
                 return
-            candidate = GraphHit(
-                chunk_id=chunk_id,
-                hops=hops,
-                authority=str(node.properties.get("authority") or "connector"),
-                current=node.properties.get("valid_to") is None,
-                path_rel_types=path,
+            consider(
+                GraphHit(
+                    chunk_id=chunk_id,
+                    hops=hops,
+                    authority=str(chunk.properties.get("authority") or "connector"),
+                    current=chunk.properties.get("valid_to") is None,
+                    path_rel_types=path,
+                    root_causes=facts.get("root_causes") or (),
+                    actions=facts.get("actions") or (),
+                    verification=facts.get("verification"),
+                )
             )
-            current = hits.get(chunk_id)
-            if current is None or _hit_rank(candidate) < _hit_rank(current):
-                hits[chunk_id] = candidate
 
-        for seed in seeds:
-            queue: deque[tuple[str, int, tuple[str, ...]]] = deque([(seed, 0, ())])
-            visited = {seed}
-            while queue:
-                current_id, hops, path = queue.popleft()
-                node = self.nodes.get(current_id)
-                if node:
-                    consider(node, hops, path)
-                if hops >= max_hops:
+        for incident in seeds.values():
+            for edge in outgoing.get((incident.node_id, "SUPPORTED_BY"), []):
+                chunk = self.nodes.get(edge.target_id)
+                if edge_open(edge) and node_open(chunk) and chunk is not None and "EvidenceChunk" in chunk.labels:
+                    chunk_hit(chunk, 1, ("SUPPORTED_BY",))
+            if hop_cap < 2:
+                continue
+            for resolved in outgoing.get((incident.node_id, "RESOLVED_BY"), []):
+                resolution = self.nodes.get(resolved.target_id)
+                if not (
+                    edge_open(resolved)
+                    and node_open(resolution)
+                    and resolution is not None
+                    and "IncidentResolution" in resolution.labels
+                ):
                     continue
-                for neighbor, rel_type in adjacency.get(current_id, []):
-                    neighbor_node = self.nodes.get(neighbor)
-                    if neighbor_node is None:
+                causes = _ordered_titles(
+                    [
+                        {
+                            "title": (fact.properties.get("title") if fact else ""),
+                            "ordinal": fact.properties.get("ordinal") if fact else 0,
+                        }
+                        for edge in outgoing.get((resolution.node_id, "HAS_ROOT_CAUSE"), [])
+                        if edge_open(edge)
+                        for fact in [self.nodes.get(edge.target_id)]
+                        if node_open(fact)
+                    ]
+                )
+                actions = _ordered_titles(
+                    [
+                        {
+                            "title": (fact.properties.get("title") if fact else ""),
+                            "ordinal": fact.properties.get("ordinal") if fact else 0,
+                        }
+                        for edge in outgoing.get((resolution.node_id, "HAS_ACTION"), [])
+                        if edge_open(edge)
+                        for fact in [self.nodes.get(edge.target_id)]
+                        if node_open(fact)
+                    ]
+                )
+                verification = None
+                for edge in outgoing.get((resolution.node_id, "VERIFIED_BY"), []):
+                    fact = self.nodes.get(edge.target_id)
+                    if not (edge_open(edge) and node_open(fact) and fact is not None):
                         continue
-                    nprops = neighbor_node.properties
-                    if int(nprops.get("tenant_id", -1)) != tenant_id:
-                        continue
-                    if project_id is not None and int(nprops.get("project_id", -1)) != project_id:
-                        continue
-                    if not _in_window(nprops, as_of):
-                        continue
-                    next_path = (*path, rel_type)
-                    consider(neighbor_node, hops + 1, next_path)
-                    if neighbor in visited:
-                        continue
-                    visited.add(neighbor)
-                    queue.append((neighbor, hops + 1, next_path))
+                    summary = str(fact.properties.get("summary") or "").strip()
+                    if summary:
+                        verification = summary
+                        break
+                for edge in outgoing.get((resolution.node_id, "SUPPORTED_BY"), []):
+                    chunk = self.nodes.get(edge.target_id)
+                    if edge_open(edge) and node_open(chunk) and chunk is not None and "EvidenceChunk" in chunk.labels:
+                        chunk_hit(
+                            chunk,
+                            2,
+                            ("RESOLVED_BY", "SUPPORTED_BY"),
+                            root_causes=causes,
+                            actions=actions,
+                            verification=verification,
+                        )
 
-        ranked = sorted(hits.values(), key=_hit_rank)
-        return ranked[:limit]
+        return sorted(hits.values(), key=_hit_rank)[:limit]
 
     def match_issue_keys(
         self,
@@ -569,31 +667,37 @@ class Neo4jContextGraphStore:
         limit: int = 8,
     ) -> list[GraphHit]:
         as_of = as_of or _now()
+        hop_cap = max(1, min(int(max_hops), 5))
         rows = self._run(
-            traverse_evidence_cypher(max_hops),
+            traverse_evidence_cypher(hop_cap),
             tenant_id=tenant_id,
             project_id=project_id,
-            seed_node_ids=seed_node_ids or [""],
-            issue_keys=seed_issue_keys or [""],
-            chunk_ids=seed_chunk_ids or [""],
+            seed_node_ids=seed_node_ids or [],
+            issue_keys=seed_issue_keys or [],
+            chunk_ids=seed_chunk_ids or [],
             as_of=_iso(as_of),
-            limit=limit,
         )
-        hits: list[GraphHit] = []
+        best: dict[str, GraphHit] = {}
         for row in rows:
             chunk_id = row.get("chunk_id")
             if not chunk_id:
                 continue
-            hits.append(
-                GraphHit(
-                    chunk_id=str(chunk_id),
-                    hops=int(row.get("hops") or 1),
-                    authority=str(row.get("authority") or "connector"),
-                    current=bool(row.get("current")),
-                    path_rel_types=tuple(row.get("path_rel_types") or ()),
-                )
+            verification = row.get("verification")
+            verification_text = str(verification).strip() if verification else None
+            hit = GraphHit(
+                chunk_id=str(chunk_id),
+                hops=int(row.get("hops") or 1),
+                authority=str(row.get("authority") or "connector"),
+                current=bool(row.get("current")),
+                path_rel_types=tuple(row.get("path_rel_types") or ()),
+                root_causes=_ordered_titles(row.get("root_causes")),
+                actions=_ordered_titles(row.get("actions")),
+                verification=verification_text or None,
             )
-        return sorted(hits, key=_hit_rank)[:limit]
+            current = best.get(hit.chunk_id)
+            if current is None or _hit_rank(hit) < _hit_rank(current):
+                best[hit.chunk_id] = hit
+        return sorted(best.values(), key=_hit_rank)[:limit]
 
     def match_issue_keys(
         self,

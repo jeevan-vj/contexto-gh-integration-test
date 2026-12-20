@@ -1,12 +1,14 @@
 import json
+from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import func, orm, select
+from sqlalchemy import func, orm, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.config import get_settings
 from app.logging import get_logger
-from app.models.db import ChatMessageDB, ChatSession
+from app.models.db import ChatMessageDB, ChatSession, Task
 from app.models.schemas import (
     ChatMessageOut,
     ChatMessagesPageOut,
@@ -44,6 +46,31 @@ def _enforce_session_access(session: ChatSession, current_user: dict) -> None:
     enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
 
 
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item).strip()]
+
+
+def _validate_task_for_session(
+    db: Session, task_id: int, tenant_id: int | None, project_id: int | None
+) -> None:
+    """A task may back a session only inside the same tenant and (when set) the same project."""
+    if tenant_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="task_id requires a scoped session with a tenant",
+        )
+    task = db.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == tenant_id))
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    if task.project_id is not None and project_id is not None and task.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="task_id belongs to a different project",
+        )
+
+
 def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
     citations: list[Citation] = []
     if msg.citations_json:
@@ -56,6 +83,11 @@ def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
     verification: dict | None = None
     agent_mode: str | None = None
     mode_summary: dict | None = None
+    context_graph_used = False
+    context_graph_result_count = 0
+    context_graph_root_causes: list[str] = []
+    context_graph_actions: list[str] = []
+    answer_revised = False
     if msg.agent_trace_json:
         try:
             trace = json.loads(msg.agent_trace_json)
@@ -68,6 +100,11 @@ def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
                     agent_steps = [step for step in trace["agent_steps"] if isinstance(step, dict)]
                 if isinstance(trace.get("verification"), dict):
                     verification = trace["verification"]
+                context_graph_used = bool(trace.get("context_graph_used"))
+                context_graph_result_count = int(trace.get("context_graph_result_count") or 0)
+                context_graph_root_causes = _string_list(trace.get("context_graph_root_causes"))
+                context_graph_actions = _string_list(trace.get("context_graph_actions"))
+                answer_revised = trace.get("answer_revised") is True
         except (json.JSONDecodeError, TypeError, ValueError):
             pass
     return ChatMessageOut(
@@ -85,7 +122,31 @@ def _message_to_out(msg: ChatMessageDB, reply_count: int = 0) -> ChatMessageOut:
         mode_summary=mode_summary,
         agent_steps=agent_steps,
         verification=verification,
+        context_graph_used=context_graph_used,
+        context_graph_result_count=context_graph_result_count,
+        context_graph_root_causes=context_graph_root_causes,
+        context_graph_actions=context_graph_actions,
+        answer_revised=answer_revised,
+        status=msg.status or "completed",  # type: ignore[arg-type]
+        run_id=msg.run_id,
     )
+
+
+def _expire_stale_streaming(db: Session, session_id: int) -> None:
+    """Rows still "streaming" past CHAT_RUN_STALE_SECONDS lost their stream; read them as interrupted."""
+    cutoff = utc_now_naive() - timedelta(seconds=get_settings().chat_run_stale_seconds)
+    result = db.execute(
+        update(ChatMessageDB)
+        .where(
+            ChatMessageDB.session_id == session_id,
+            ChatMessageDB.status == "streaming",
+            ChatMessageDB.created_at < cutoff,
+        )
+        .values(status="interrupted")
+    )
+    if result.rowcount:
+        db.commit()
+        logger.info("chat_stale_runs_interrupted", session_id=session_id, count=result.rowcount)
 
 
 @router.post("", response_model=ChatSessionOut, status_code=status.HTTP_201_CREATED)
@@ -111,11 +172,14 @@ def create_session(
         assert payload.tenant_id is not None
         enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
         _validate_project_belongs_to_tenant(db, payload.tenant_id, payload.project_id)
+        if payload.task_id is not None:
+            _validate_task_for_session(db, payload.task_id, payload.tenant_id, payload.project_id)
         session = ChatSession(
             user_id=current_user["id"],
             scope_mode="scoped",
             tenant_id=payload.tenant_id,
             project_id=payload.project_id,
+            task_id=payload.task_id,
             title=payload.title,
         )
 
@@ -177,6 +241,7 @@ def get_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
     _enforce_session_access(session, current_user)
+    _expire_stale_streaming(db, session_id)
 
     reply_alias = orm.aliased(ChatMessageDB)
     reply_count_subq = (
@@ -224,6 +289,7 @@ def list_session_messages(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     _enforce_session_access(session, current_user)
+    _expire_stale_streaming(db, session_id)
 
     if before_id is not None:
         cursor_message = db.scalar(
@@ -297,7 +363,20 @@ def update_session(
             )
         session.is_resolved = payload.is_resolved
 
-    if payload.title is None and payload.is_resolved is None:
+    task_id_set = "task_id" in payload.model_fields_set
+    if task_id_set:
+        if payload.task_id is None:
+            session.task_id = None
+        else:
+            if _session_scope_mode(session) == "all_authorized":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Generic chat sessions cannot be assigned to a task",
+                )
+            _validate_task_for_session(db, payload.task_id, session.tenant_id, session.project_id)
+            session.task_id = payload.task_id
+
+    if payload.title is None and payload.is_resolved is None and not task_id_set:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided to update")
 
     session.updated_at = utc_now_naive()

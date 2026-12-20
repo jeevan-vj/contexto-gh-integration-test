@@ -18,6 +18,16 @@ function findOpenFenceStart(markdown: string): number | null {
   return openFenceStart;
 }
 
+/** Keys each completed block by its start offset so React keeps block identity while the tail grows. */
+export function keyedBlocks(blocks: string[]): { key: string; text: string }[] {
+  let offset = 0;
+  return blocks.map((text) => {
+    const block = { key: String(offset), text };
+    offset += text.length + 2;
+    return block;
+  });
+}
+
 /**
  * Keeps only finalized paragraphs in completedBlocks so streaming markdown can
  * re-render the growing tail without invalidating stable rendered blocks.

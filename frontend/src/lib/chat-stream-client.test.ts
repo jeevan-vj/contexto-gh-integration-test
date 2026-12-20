@@ -4,6 +4,7 @@ import {
   dispatchStreamEvent,
   parseStreamEventLine,
   processSseBuffer,
+  streamChatRun,
 } from "@/lib/chat-stream-client";
 
 describe("chat-stream-client", () => {
@@ -61,6 +62,126 @@ describe("chat-stream-client", () => {
       { onAnswerReset }
     );
     expect(onAnswerReset).toHaveBeenCalledWith({ reason: "verify_retry", pass: 1 });
+  });
+
+  it("dispatches run_started events", () => {
+    const onRunStarted = vi.fn();
+    processSseBuffer(
+      'data: {"type":"run_started","payload":{"run_id":"r1","user_message_id":10,"assistant_message_id":11,"user_created_at":null}}\n\n',
+      { onRunStarted }
+    );
+    expect(onRunStarted).toHaveBeenCalledWith({
+      run_id: "r1",
+      user_message_id: 10,
+      assistant_message_id: 11,
+      user_created_at: null,
+    });
+  });
+
+  it("passes the retryable flag on error events", () => {
+    const onError = vi.fn();
+    processSseBuffer('data: {"type":"error","payload":{"code":"LLM_AUTH","message":"bad key","retryable":false}}\n\n', {
+      onError,
+    });
+    expect(onError).toHaveBeenCalledWith({ code: "LLM_AUTH", message: "bad key", retryable: false });
+  });
+
+  it("drops duplicate seq", () => {
+    const tokens: string[] = [];
+    const cursor = { last: 0 };
+    const frames =
+      'id: 1\ndata: {"type":"token","payload":{"text":"a"}}\n\n' +
+      'id: 2\ndata: {"type":"token","payload":{"text":"b"}}\n\n' +
+      'id: 2\ndata: {"type":"token","payload":{"text":"b"}}\n\n' +
+      'id: 1\ndata: {"type":"token","payload":{"text":"a"}}\n\n' +
+      'id: 3\ndata: {"type":"token","payload":{"text":"c"}}\n\n';
+    processSseBuffer(frames, { onToken: (token) => tokens.push(token) }, cursor);
+    expect(tokens).toEqual(["a", "b", "c"]);
+    expect(cursor.last).toBe(3);
+  });
+
+  it("dispatches run_interrupted and snapshot events", () => {
+    const onRunInterrupted = vi.fn();
+    const onSnapshot = vi.fn();
+    processSseBuffer(
+      'data: {"type":"snapshot","payload":{"content":"Half","status":"interrupted","citations":[]}}\n\n' +
+        'data: {"type":"run_interrupted","payload":{"reason":"user_cancelled"}}\n\n',
+      { onRunInterrupted, onSnapshot }
+    );
+    expect(onSnapshot).toHaveBeenCalledWith({ content: "Half", status: "interrupted", citations: [] });
+    expect(onRunInterrupted).toHaveBeenCalledWith({ reason: "user_cancelled" });
+  });
+
+  it("reattaches with backoff on network error", async () => {
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    const dropping = new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (pulls++ > 0) {
+            controller.error(new TypeError("network error"));
+            return;
+          }
+          controller.enqueue(
+            encoder.encode(
+              'id: 1\ndata: {"type":"run_started","payload":{"run_id":"r1","user_message_id":1,"assistant_message_id":2,"user_created_at":null}}\n\n' +
+                'id: 2\ndata: {"type":"token","payload":{"text":"Restart "}}\n\n'
+            )
+          );
+        },
+      })
+    );
+    const resumed = new Response(
+      'id: 2\ndata: {"type":"token","payload":{"text":"Restart "}}\n\n' +
+        'id: 3\ndata: {"type":"token","payload":{"text":"the worker."}}\n\n' +
+        'id: 4\ndata: {"type":"done","payload":{"answer":"Restart the worker."}}\n\n'
+    );
+    const open = vi.fn().mockResolvedValueOnce(dropping).mockResolvedValueOnce(resumed);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const tokens: string[] = [];
+    const onDone = vi.fn();
+
+    await streamChatRun({
+      open,
+      callbacks: { onToken: (token) => tokens.push(token), onDone },
+      sleep,
+    });
+
+    expect(open.mock.calls.map((call) => call[0])).toEqual([{ attempt: 0, after: 0 }, { attempt: 1, after: 2 }]);
+    expect(sleep).toHaveBeenCalledWith(1000);
+    expect(tokens.join("")).toBe("Restart the worker.");
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("gives up after three reattach attempts", async () => {
+    const open = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const sleep = vi.fn().mockResolvedValue(undefined);
+
+    await expect(streamChatRun({ open, callbacks: {}, sleep })).rejects.toThrow("Failed to fetch");
+
+    expect(open).toHaveBeenCalledTimes(4);
+    expect(sleep.mock.calls.map((call) => call[0])).toEqual([1000, 2000, 4000]);
+  });
+
+  it("does not retry an HTTP error response", async () => {
+    const open = vi.fn().mockResolvedValue(new Response('{"detail":"Run not found"}', { status: 404 }));
+    const sleep = vi.fn();
+
+    await expect(streamChatRun({ open, callbacks: {}, sleep })).rejects.toThrow("Run not found");
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores SSE comment frames such as heartbeats", () => {
+    const tokens: string[] = [];
+    const onParseWarning = vi.fn();
+    const remainder = processSseBuffer(
+      ': ping\n\ndata: {"type":"token","payload":{"text":"a"}}\n\n: ping\n\n',
+      { onToken: (token) => tokens.push(token), onParseWarning }
+    );
+    expect(tokens).toEqual(["a"]);
+    expect(onParseWarning).not.toHaveBeenCalled();
+    expect(remainder).toBe("");
   });
 
   it("keeps the chunk id on citation events", () => {

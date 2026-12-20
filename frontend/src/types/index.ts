@@ -17,6 +17,7 @@ export type Citation = {
     | "video"
     | "email"
     | "resolved_chat"
+    | "conversation_memory"
     | "source_code"
     | "github_issue"
     | "github_pr"
@@ -69,6 +70,9 @@ export type DonePayload = {
   context_graph_result_count?: number;
   context_graph_latency_ms?: number;
   context_graph_degraded?: boolean;
+  context_graph_root_causes?: string[];
+  context_graph_actions?: string[];
+  context_graph_verification?: string | null;
   agent_mode?: AgentMode;
   mode_summary?: Record<string, unknown> | null;
   verification?: Verification;
@@ -77,6 +81,7 @@ export type DonePayload = {
   assistant_message_id?: number | null;
   user_created_at?: string | null;
   assistant_created_at?: string | null;
+  run_id?: string | null;
   session?: {
     id: number;
     title: string;
@@ -113,10 +118,28 @@ export type Verification = {
   verdict: "grounded" | "partially_grounded" | "ungrounded" | "needs_retry" | "not_enabled";
 };
 
-export type ErrorPayload = { code: string; message: string };
+export type ErrorPayload = { code: string; message: string; retryable?: boolean };
 export type AnswerResetPayload = { reason: "verify_retry"; pass: number };
+export type RunStartedPayload = {
+  run_id: string;
+  user_message_id: number | null;
+  assistant_message_id: number | null;
+  user_created_at: string | null;
+};
+
+/** Persisted lifecycle of an assistant row. Only `completed` answers feed later prompts and incident drafts. */
+export type MessageStatus = "streaming" | "completed" | "interrupted" | "failed";
+
+export type RunInterruptedPayload = {
+  reason: "user_cancelled" | "disconnect_timeout" | "server_restart" | "server_error" | "client_disconnected";
+};
+/** Sent on reattach when the run log has expired: the persisted row, followed by its terminal frame. */
+export type SnapshotPayload = { content: string; status: MessageStatus; citations: Citation[] };
 
 export type StreamEvent =
+  | { type: "run_started"; payload: RunStartedPayload }
+  | { type: "run_interrupted"; payload: RunInterruptedPayload }
+  | { type: "snapshot"; payload: SnapshotPayload }
   | { type: "token"; payload: { text: string } }
   | { type: "citation"; payload: Citation }
   | { type: "done"; payload: DonePayload }
@@ -160,6 +183,15 @@ export interface ChatMessageWithThread {
   mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
+  context_graph_used?: boolean;
+  context_graph_result_count?: number;
+  context_graph_root_causes?: string[];
+  context_graph_actions?: string[];
+  answer_revised?: boolean;
+  status?: MessageStatus;
+  run_id?: string | null;
+  /** Client-only: whether the error that ended this turn can be retried. */
+  retryable?: boolean;
 }
 
 export type ChatMessagesPage = {

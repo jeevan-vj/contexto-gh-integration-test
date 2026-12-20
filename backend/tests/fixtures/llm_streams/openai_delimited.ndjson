@@ -1,0 +1,14 @@
+{"t": "meta", "provider": "openai", "model": "gpt-4o-mini", "source": "constructed", "shape": "delimited prose with the CITATIONS_JSON marker split across chunks"}
+{"t": "chunk", "text": "This matches", "ms": 0}
+{"t": "chunk", "text": " PG-001 connection", "ms": 21}
+{"t": "chunk", "text": " pool exhaustion.", "ms": 40}
+{"t": "chunk", "text": " Raise pool_size,", "ms": 62}
+{"t": "chunk", "text": " enable the PAYMENT_POOL_RETRY_*", "ms": 85}
+{"t": "chunk", "text": " settings, and deploy", "ms": 104}
+{"t": "chunk", "text": " Payment Gateway v3.2.1", "ms": 126}
+{"t": "chunk", "text": " or later before reopening", "ms": 147}
+{"t": "chunk", "text": " checkout.", "ms": 166}
+{"t": "chunk", "text": "\n___CITA", "ms": 188}
+{"t": "chunk", "text": "TIONS_JSON___\n", "ms": 207}
+{"t": "chunk", "text": "{\"citation_ids\": [\"shop-", "ms": 229}
+{"t": "chunk", "text": "2201\"], \"confidence\": 0.82, \"has_sufficient_evidence\": true}", "ms": 250}

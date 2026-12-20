@@ -44,6 +44,9 @@ def _search_for_query(
     if not tenant_ids:
         return []
     fetch_limit = limit * max(2, min(len(tenant_ids), 4)) if is_multi else limit
+    # Task-scoped conversation memory is pulled only through the dedicated task query
+    # (_search_task_conversation_memory), never the general project-wide query (ADR-0007).
+    exclude = ["conversation_memory"]
     if len(tenant_ids) == 1:
         chunks = search_chunks(
             query_vector=query_vector,
@@ -51,6 +54,7 @@ def _search_for_query(
             project_id=project_id,
             sparse_vector=sparse_vector,
             limit=fetch_limit,
+            exclude_source_types=exclude,
         )
     else:
         chunks = search_chunks(
@@ -59,11 +63,34 @@ def _search_for_query(
             project_id=None,
             sparse_vector=sparse_vector,
             limit=fetch_limit,
+            exclude_source_types=exclude,
         )
     chunks = filter_chunks_to_authorized(chunks, tenant_ids)
     if is_multi:
         chunks = balance_chunks_by_tenant(chunks, limit=limit)
     return chunks[:limit]
+
+
+def _search_task_conversation_memory(
+    *,
+    query_vector: list[float],
+    sparse_vector,
+    tenant_id: int,
+    project_id: int | None,
+    task_id: int,
+    limit: int,
+) -> list[dict]:
+    """Recall prior conversation memory for the active task only (ADR-0007, strict task scope)."""
+    chunks = search_chunks(
+        query_vector=query_vector,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        sparse_vector=sparse_vector,
+        limit=limit,
+        source_types=["conversation_memory"],
+        task_id=task_id,
+    )
+    return filter_chunks_to_authorized(chunks, [tenant_id])
 
 
 def _expand_query_with_context(message: str, chat_history: list[dict], settings, model_id: str | None = None) -> str:
@@ -106,14 +133,40 @@ Return ONLY the rewritten question, nothing else."""
         return message
 
 
+def _context_graph_is_richer(incoming: dict, kept: dict) -> bool:
+    """True when incoming carries approved graph facts the kept copy lacks."""
+    graph = incoming.get("context_graph")
+    if not isinstance(graph, dict):
+        return False
+    kept_graph = kept.get("context_graph")
+    if not isinstance(kept_graph, dict):
+        return True
+
+    def _has_facts(item: dict) -> bool:
+        return bool(item.get("root_causes") or item.get("actions") or item.get("verification"))
+
+    return _has_facts(graph) and not _has_facts(kept_graph)
+
+
+def _copy_context_graph(kept: dict, incoming: dict) -> dict:
+    if not _context_graph_is_richer(incoming, kept):
+        return kept
+    return {**kept, "context_graph": incoming["context_graph"]}
+
+
 def _merge_and_dedupe_chunks(chunks_list: list[list[dict]]) -> list[dict]:
     """Merge multiple chunk lists and dedupe by chunk id, keeping highest score."""
     seen: dict[str, dict] = {}
     for chunks in chunks_list:
         for chunk in chunks:
             chunk_id = chunk["id"]
-            if chunk_id not in seen or chunk["score"] > seen[chunk_id]["score"]:
+            current = seen.get(chunk_id)
+            if current is None:
                 seen[chunk_id] = chunk
+            elif chunk["score"] > current["score"]:
+                seen[chunk_id] = _copy_context_graph(chunk, current)
+            else:
+                seen[chunk_id] = _copy_context_graph(current, chunk)
     return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
 
 
@@ -129,8 +182,12 @@ def _rrf_merge(chunks_list: list[list[dict]], k: int = 60) -> list[dict]:
     for chunks in chunks_list:
         for chunk in chunks:
             cid = chunk["id"]
-            if cid not in seen:
-                seen[cid] = {**chunk, "score": scores.get(cid, 0)}
+            scored = {**chunk, "score": scores.get(cid, 0)}
+            current = seen.get(cid)
+            if current is None:
+                seen[cid] = scored
+            else:
+                seen[cid] = _copy_context_graph({**current, "score": scored["score"]}, scored)
     return sorted(seen.values(), key=lambda c: c["score"], reverse=True)
 
 
@@ -167,6 +224,13 @@ def _make_sparse_query_vector(query: str, settings):
     return embed_sparse_query(query)
 
 
+# Approved incident memory stays authoritative. Automatic conversation memory gets a
+# strictly smaller boost than the minimum resolved_incident boost, so a curated resolution
+# always outranks an equally similar raw conversation (ADR-0007).
+_RESOLVED_INCIDENT_MIN_BOOST = 0.25
+_CONVERSATION_MEMORY_BOOST = 0.1
+
+
 def _boost_resolved_incident_chunks(chunks: list[dict], query: str) -> list[dict]:
     """Prioritize prior incident memories when query likely references repeated incidents."""
     query_lower = query.lower()
@@ -176,7 +240,7 @@ def _boost_resolved_incident_chunks(chunks: list[dict], query: str) -> list[dict
         source_type = str(payload.get("source_type") or "")
         score = float(chunk.get("score") or 0.0)
         if source_type == "resolved_incident":
-            score += 0.25
+            score += _RESOLVED_INCIDENT_MIN_BOOST
             metadata = payload.get("metadata", {})
             issue_key = str(metadata.get("issue_key") or "").strip()
             if issue_key and issue_key.lower() in query_lower:
@@ -184,6 +248,8 @@ def _boost_resolved_incident_chunks(chunks: list[dict], query: str) -> list[dict
             chunk_text = str(payload.get("chunk_text") or "").lower()
             if chunk_text and any(token in chunk_text for token in query_lower.split()[:8]):
                 score += 0.1
+        elif source_type == "conversation_memory":
+            score += _CONVERSATION_MEMORY_BOOST
         boosted.append({**chunk, "score": score})
     return sorted(boosted, key=lambda c: c["score"], reverse=True)
 
@@ -262,6 +328,20 @@ def retrieval_node(state: AgentState) -> AgentState:
             is_multi=is_multi,
         )
         all_chunk_lists.append(original_chunks)
+
+    # Strict task-scoped recall of prior conversation memory (ADR-0007). Single tenant/project only.
+    task_id = state.get("task_id")
+    if task_id is not None and not is_multi and len(tenant_ids) == 1:
+        task_memory = _search_task_conversation_memory(
+            query_vector=original_vector,
+            sparse_vector=original_sparse,
+            tenant_id=tenant_ids[0],
+            project_id=project_id,
+            task_id=int(task_id),
+            limit=retrieval_limit,
+        )
+        if task_memory:
+            all_chunk_lists.append(task_memory)
 
     primary_chunks = _merge_and_dedupe_chunks(all_chunk_lists) if all_chunk_lists else []
     expansion_used = False

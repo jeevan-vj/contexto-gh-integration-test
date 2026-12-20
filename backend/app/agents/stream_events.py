@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import queue
+import threading
 from typing import Any
 
 STATUS_MESSAGES: dict[str, str] = {
@@ -34,6 +35,25 @@ class _StreamEnd:
 
 
 STREAM_END = _StreamEnd()
+
+SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+SSE_PING = b": ping\n\n"
+
+
+class ChatCancelled(Exception):
+    """Raised inside the graph when the chat request was stopped or disconnected."""
+
+
+def get_cancel_event(config: dict | None) -> threading.Event | None:
+    if not config:
+        return None
+    return (config.get("configurable") or {}).get("cancel_event")
+
+
+def raise_if_cancelled(config: dict | None) -> None:
+    event = get_cancel_event(config)
+    if event is not None and event.is_set():
+        raise ChatCancelled()
 
 
 def get_stream_queue(config: dict | None) -> queue.Queue | None:

@@ -84,10 +84,10 @@ Items within a wave may run in parallel when their target files do not overlap.
 
 ## Task index
 
-- [ ] EKR-001: Block self-enrollment into existing tenants
+- [x] EKR-001: Block self-enrollment into existing tenants
 - [ ] EKR-002: Enforce tenant and project binding on every scoped write
 - [ ] EKR-003: Bind chat attachments to owner and scope
-- [ ] EKR-004: Separate connector delta sync from snapshot reconciliation
+- [x] EKR-004: Separate connector delta sync from snapshot reconciliation
 - [x] EKR-005: Add repository-qualified source identity
 - [x] EKR-006: Persist citation chunk identity end to end
 - [ ] EKR-007: Remove unsupported citation fallbacks
@@ -116,13 +116,14 @@ Items within a wave may run in parallel when their target files do not overlap.
 - [ ] [EKR-030: Turn reviewed resolutions into regression cases](#ekr-030-turn-reviewed-resolutions-into-regression-cases)
 - [ ] [EKR-031: Compare retrieval settings on the same cases](#ekr-031-compare-retrieval-settings-on-the-same-cases)
 - [ ] [EKR-032: Verify the incident recall release candidate](#ekr-032-verify-the-incident-recall-release-candidate)
+- [ ] [EKR-033: Task-scoped automatic conversation memory](#ekr-033-task-scoped-automatic-conversation-memory)
 
 ## Wave 0: Access and data integrity
 
 ### EKR-001: Block self-enrollment into existing tenants
 
 - Priority: `P0`
-- Status: `in_progress` (code, tests, and docs complete 2026-11-16; awaiting independent validation)
+- Status: `done` (validated 2026-12-19, see progress log)
 - Claim: `20261109-ekr-001`
 - Dependencies: none
 - Primary targets:
@@ -240,7 +241,7 @@ alembic upgrade head
 ### EKR-004: Separate connector delta sync from snapshot reconciliation
 
 - Priority: `P0`
-- Status: `in_progress` (implementation, tests, and docs complete 2026-11-16; awaiting independent validation)
+- Status: `done` (validated 2026-12-19 in `20261219-ekr-004`, see progress log)
 - Claim: `20261116-ekr-004`
 - Dependencies: none
 - Primary targets:
@@ -1275,6 +1276,36 @@ pytest -q
 - Docs: Link the dated sanitized result and unresolved failures from `docs/eval/ENTERPRISE_MSP_DEMO.md`. Preserve the August report as historical evidence.
 - Out of scope: Deployment, promotion, writing to the daily instance or weakening a failing test. Open a focused follow-up for each product defect.
 
+### EKR-033: Task-scoped automatic conversation memory
+
+- Priority: `P2`
+- Status: `in_progress`
+- Claim: unclaimed
+- Dependencies: EKR-002, EKR-006
+- Decision record: [ADR-0007](architecture/ADR-0007-task-scoped-conversation-memory.md).
+- Problem: Within a session the model sees only the last few turns, and across sessions nothing carries forward unless a human approves a resolution. A user continuing the same piece of work in a new session loses yesterday's reasoning.
+- Primary targets: `app/models/db.py` (`Task`, `ChatSession.task_id`), `alembic/versions/0010_tasks.py`, `app/api/tasks.py`, `app/api/sessions.py`, `app/ingestion/chat_ingest.py`, `app/api/chat_persistence.py`, `app/vectordb/search.py`, `app/agents/retrieval.py`, `app/models/schemas.py`, `frontend/src/types/index.ts`.
+- Plan:
+  1. Add a `Task` scope under project and a nullable `ChatSession.task_id`. Untasked sessions keep current behavior.
+  2. On a `completed` turn in a task-scoped session, summarize the session and write one `conversation_memory` chunk keyed by `task_id`. Rewrite per session, not per message.
+  3. Recall it only through a dedicated `task_id`-filtered query, and exclude `conversation_memory` from the project-wide query so it cannot leak across tasks. Share within tenant and project, not per user.
+  4. Clamp its rank below `resolved_incident`. Keep citation `source_type` parity across backend, synthesis, and frontend.
+- Acceptance criteria:
+  - [ ] AC1: A `completed` turn in a task-scoped session writes exactly one `conversation_memory` chunk, idempotent per session. Streaming, interrupted, failed, untasked, and generic turns write nothing.
+  - [ ] AC2: A new session on the same task recalls that chunk through `retrieve`. A session on a different task in the same project does not.
+  - [ ] AC3: Cross-tenant and cross-project isolation holds. Negative tests for both.
+  - [ ] AC4: Given equal similarity, a `resolved_incident` chunk ranks above a `conversation_memory` chunk.
+  - [ ] AC5: `test_source_type_contract.py` passes with `conversation_memory` present in backend literal, synthesis labels, and frontend union.
+- Required verification:
+
+```bash
+cd backend && pytest -q tests/test_task_conversation_memory.py tests/test_source_type_contract.py
+cd backend && pytest -q && ruff check app tests && lint-imports
+cd frontend && npm run test
+```
+
+- Out of scope: Retention and expiry of `conversation_memory` (EKR-017), a memory-library view for it, cross-project or per-user recall.
+
 ## Existing backlog items that remain authoritative
 
 Do not create duplicate tasks for these items:
@@ -1311,6 +1342,46 @@ Append this block to the progress log when an item reaches a terminal state:
 ```
 
 ## Progress log
+
+### 2026-12-19: EKR-004
+
+- Status: done
+- Factory run: `20261219-ekr-004` (validation of the 2026-11-16 implementation, run `20261116-ekr-004`, plus review fixes)
+- Implementer: factory coder (2026-11-16); review fixes by the supervisor session (2026-12-19)
+- Reviewer: fresh reviewer Task. Must-fix: Azure DevOps advanced its single cursor after a failed project; a failed wiki page-tree fetch still let a cursor-less run delete that wiki's pages. Both resolved.
+- Validator: three fresh validator Tasks. The first passed and flagged `404` as an unproven empty wiki. The second passed the contract but proved with a probe that a cursor-less run deleted evidence of a disabled source type. The third passed 7 of 7 rows on the final code with no defects.
+- Changed files: `backend/app/connectors/syncers/azure_devops.py`, `backend/tests/test_connector_delta_reconciliation.py`, `docs/CONNECTOR_EXTENSION.md`, `docs/engineering/issues.md`
+- Red evidence: `proof/red/pytest-red.txt` (3 failed: cursor advanced twice, wiki failure swallowed), `pytest-red-404.txt` (1 failed), `pytest-red-source-types.txt` (3 failed)
+- Revision, working-tree fingerprint and environment: uncommitted on top of `7120e4b`; dirty tree with unrelated chat-runs work from another session; no live stack.
+- Acceptance evidence per ID: AC1 3/3, AC2 5/5, AC3 11/11, AC4 25 plus the Jira comment-failure test, ADO 9/9, REGRESSION 131 passed, DOCS exit 0. Proof in `.cursor/factory-runs/20261219-ekr-004/proof/validator-final/`.
+- Independent rerun: `validation-report.md` `Verdict: PASS`; validate and handoff gates exit 0.
+- Skipped or blocked checks and reason: no live Azure DevOps or Jira; provider APIs are mocked per the connector workflow.
+- Required commands:
+  - connector regression set (10 files) -> exit 0, 131 passed
+  - `uvx ruff check --ignore BLE001` on the two touched files -> clean
+- Docs updated: `docs/CONNECTOR_EXTENSION.md` Decision 3a rewritten for the framework prune path; `docs/engineering/issues.md` EKR-004 update.
+- Follow-up risks:
+  - Azure DevOps reconciles only on its first, cursor-less run, so later upstream deletions stay indexed. It also shares one cursor across projects, so one failing project makes every run re-list all projects.
+  - A transient `404` page tree advances the cursor, so older pages of that wiki may stay unindexed until a cursor reset (speculative; the pages API often omits `lastModified`).
+  - Azure DevOps and GitHub call `delete_chunks_by_repo` before cloning. A failed clone leaves the repo with no code evidence. Candidate backlog item.
+  - `backend/app/config.py` still documents the unused per-instance `full_reconcile_interval_hours` key.
+
+### 2026-12-19: EKR-001
+
+- Status: done
+- Factory run: `20261109-ekr-001`
+- Implementer: factory coder (2026-11-16)
+- Reviewer: fresh reviewer Task, 2026-12-19. Must-fix: none.
+- Validator: fresh validator Task, 2026-12-19. The first run returned FAIL on the DOCS row only: the contract greps `docs/engineering/issues.md` for "self-enrollment" and the entry never used it. After a one-sentence docs fix, a second fresh validator returned PASS.
+- Changed files: `backend/app/api/auth.py`, `backend/app/security/membership.py`, `backend/tests/test_api_auth.py`, `docs/OIDC_SSO.md`, `AGENTS.md`, `docs/engineering/issues.md` (code in `9d2c012`; the 2026-12-19 docs edit is uncommitted)
+- Revision, working-tree fingerprint and environment: `9d2c012` code; dirty tree with unrelated chat-runs work from another session; no live stack.
+- Acceptance evidence per ID: AC-1 to AC-5, TENANT, DOCS, LINT, REGRESSION-AUTH, REGRESSION-REGISTER all exit 0. Proof in `.cursor/factory-runs/20261109-ekr-001/proof/validator-rerun/`.
+- Independent rerun: `validation-report.md` `Verdict: PASS`; validate gate exit 0; handoff gate exit 0.
+- Skipped or blocked checks and reason: SSE row is Required=no (not applicable).
+- Required commands:
+  - `pytest tests/test_api_auth.py -q` -> exit 0, 14 passed
+- Docs updated: `docs/engineering/issues.md` EKR-001 entry states the self-enrollment boundary in Symptoms and Prevention.
+- Follow-up risks: two concurrent registrations with the same new tenant name can hit the unique constraint and return `500` instead of `409`. E2E scripts that fall back to login on `409` fail when the tenant exists but the script user does not.
 
 ### 2026-12-14: EKR-006
 

@@ -1,12 +1,36 @@
-"""Session message branch/regenerate helpers (J8)."""
+"""Session message branch/regenerate helpers (J8).
+
+Preparing a regenerate or edit never mutates the session. The replacement or branch edit
+is applied by `finalize_turn` only when the new answer completes (STREAM-004).
+"""
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from dataclasses import dataclass
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.chat_persistence import VISIBLE_IN_HISTORY, EditPlan, TurnIntent
 from app.models.db import ChatMessageDB, ChatSession
 from app.models.schemas import ChatMessage as ChatMessageSchema
+
+
+@dataclass(frozen=True)
+class PreparedTurn:
+    message: str
+    history: list[ChatMessageSchema]
+    parent_message_id: int | None
+    replaces_message_id: int | None = None
+    edit_plan: EditPlan | None = None
+
+    @property
+    def intent(self) -> TurnIntent:
+        return TurnIntent(
+            skip_user_message_save=True,
+            replaces_message_id=self.replaces_message_id,
+            edit_plan=self.edit_plan,
+        )
 
 
 def _ordered_messages(db: Session, session_id: int) -> list[ChatMessageDB]:
@@ -16,6 +40,7 @@ def _ordered_messages(db: Session, session_id: int) -> list[ChatMessageDB]:
             .where(
                 ChatMessageDB.session_id == session_id,
                 ChatMessageDB.parent_message_id.is_(None),
+                VISIBLE_IN_HISTORY,
             )
             .order_by(ChatMessageDB.created_at.asc(), ChatMessageDB.id.asc())
         ).all()
@@ -31,17 +56,18 @@ def _history_before(messages: list[ChatMessageDB], before_id: int) -> list[ChatM
     return history
 
 
+def _owned_session(db: Session, session_id: int, user_id: int) -> ChatSession | None:
+    return db.scalar(select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id))
+
+
 def _prepare_regenerate(
     db: Session,
     *,
     session_id: int,
     user_id: int,
     assistant_message_id: int,
-) -> tuple[str, list[ChatMessageSchema], int | None, bool] | None:
-    session = db.scalar(
-        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
-    )
-    if not session:
+) -> PreparedTurn | None:
+    if _owned_session(db, session_id, user_id) is None:
         return None
 
     assistant = db.scalar(
@@ -55,6 +81,8 @@ def _prepare_regenerate(
         return None
 
     messages = _ordered_messages(db, session_id)
+    if assistant not in messages:
+        messages = sorted([*messages, assistant], key=lambda m: (m.created_at, m.id))
     user_msg: ChatMessageDB | None = None
     for i, msg in enumerate(messages):
         if msg.id == assistant.id and i > 0 and messages[i - 1].role == "user":
@@ -63,10 +91,12 @@ def _prepare_regenerate(
     if user_msg is None:
         return None
 
-    history = _history_before(messages, user_msg.id)
-    db.delete(assistant)
-    db.commit()
-    return user_msg.content, history, user_msg.parent_message_id, True
+    return PreparedTurn(
+        message=user_msg.content,
+        history=_history_before(messages, user_msg.id),
+        parent_message_id=user_msg.parent_message_id,
+        replaces_message_id=assistant.id,
+    )
 
 
 def _prepare_edit_branch(
@@ -76,11 +106,8 @@ def _prepare_edit_branch(
     user_id: int,
     user_message_id: int,
     new_content: str,
-) -> tuple[str, list[ChatMessageSchema], int | None, bool] | None:
-    session = db.scalar(
-        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
-    )
-    if not session:
+) -> PreparedTurn | None:
+    if _owned_session(db, session_id, user_id) is None:
         return None
 
     user_msg = db.scalar(
@@ -93,16 +120,10 @@ def _prepare_edit_branch(
     if not user_msg:
         return None
 
-    messages = _ordered_messages(db, session_id)
-    history = _history_before(messages, user_msg.id)
-    user_msg.content = new_content.strip()
-    db.execute(
-        delete(ChatMessageDB).where(
-            ChatMessageDB.session_id == session_id,
-            ChatMessageDB.parent_message_id.is_(None),
-            ChatMessageDB.id != user_msg.id,
-            ChatMessageDB.created_at >= user_msg.created_at,
-        )
+    content = new_content.strip()
+    return PreparedTurn(
+        message=content,
+        history=_history_before(_ordered_messages(db, session_id), user_msg.id),
+        parent_message_id=user_msg.parent_message_id,
+        edit_plan=EditPlan(user_message_id=user_msg.id, new_content=content, cutoff_created_at=user_msg.created_at),
     )
-    db.commit()
-    return user_msg.content, history, user_msg.parent_message_id, True

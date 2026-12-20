@@ -246,3 +246,66 @@ def test_neo4j_projects_github_pr_and_source_code(neo4j_store):
         seed_issue_keys=["ops/checkout#12"],
     )
     assert {hit.chunk_id for hit in hits} >= {"neo-gh-issue", "neo-gh-pr", "neo-code"}
+
+
+def test_neo4j_project_hub_does_not_cross_incidents(neo4j_store):
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="OPS/PAY-1",
+            source_type="jira_issue",
+            chunks=[
+                {
+                    "id": "neo-pay-1",
+                    "payload": {"tenant_id": "91001", "project_id": "1", "metadata": {"issue_key": "PAY-1"}},
+                }
+            ],
+            extra={"issue_key": "PAY-1", "status": "Open"},
+        ),
+    )
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="resolved_incident_pay1",
+            source_type="resolved_incident",
+            chunks=[{"id": "neo-pay-1-res", "payload": {"tenant_id": "91001", "project_id": "1"}}],
+            extra={
+                "incident_resolution_id": 9101,
+                "issue_key": "PAY-1",
+                "mode_summary": {
+                    "root_causes": [{"title": "replay window"}],
+                    "fix_steps": [{"title": "set window to 420"}],
+                },
+                "verification": {"passed": True, "summary": "retry stayed inside the window"},
+            },
+        ),
+    )
+    project_source(
+        neo4j_store,
+        ProjectSource(
+            tenant_id=91001,
+            project_id=1,
+            source_name="OPS/PAY-2",
+            source_type="jira_issue",
+            chunks=[
+                {
+                    "id": "neo-pay-2",
+                    "payload": {"tenant_id": "91001", "project_id": "1", "metadata": {"issue_key": "PAY-2"}},
+                }
+            ],
+            extra={"issue_key": "PAY-2", "status": "Open"},
+        ),
+    )
+    hits = neo4j_store.traverse_evidence(tenant_id=91001, project_id=1, seed_issue_keys=["PAY-1"])
+    found = {hit.chunk_id: hit for hit in hits}
+    assert "neo-pay-2" not in found
+    assert "neo-pay-1" in found
+    approved = found["neo-pay-1-res"]
+    assert "RESOLVED_BY" in approved.path_rel_types
+    assert approved.root_causes == ("replay window",)
+    assert approved.actions == ("set window to 420",)
+    assert approved.verification == "retry stayed inside the window"

@@ -18,6 +18,7 @@ import type {
   ExternalIdentityProvider,
   GitHubRepo,
   JiraProject,
+  MessageStatus,
   ModelOption,
   OneNoteSection,
   Project,
@@ -121,6 +122,13 @@ export interface ChatMessageDB {
   mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
+  context_graph_used?: boolean;
+  context_graph_result_count?: number;
+  context_graph_root_causes?: string[];
+  context_graph_actions?: string[];
+  answer_revised?: boolean;
+  status?: MessageStatus;
+  run_id?: string | null;
 }
 
 export interface ChatSessionDetail extends ChatSession {
@@ -203,6 +211,10 @@ export async function updateChatSession(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export async function cancelChatRun(runId: string): Promise<void> {
+  await apiFetchNoContent(`/api/chat/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
 }
 
 export async function resolveSession(sessionId: number): Promise<ChatSession> {

@@ -1,0 +1,137 @@
+{"t": "meta", "provider": "ollama", "model": "qwen3.5", "source": "recorded"}
+{"t": "chunk", "text": "**", "ms": 7862}
+{"t": "chunk", "text": "Answer", "ms": 7887}
+{"t": "chunk", "text": ":**", "ms": 7912}
+{"t": "chunk", "text": "\n\nBased", "ms": 7961}
+{"t": "chunk", "text": " on", "ms": 7986}
+{"t": "chunk", "text": " the", "ms": 8011}
+{"t": "chunk", "text": " provided", "ms": 8035}
+{"t": "chunk", "text": " evidence", "ms": 8060}
+{"t": "chunk", "text": ",", "ms": 8085}
+{"t": "chunk", "text": " there", "ms": 8110}
+{"t": "chunk", "text": " is", "ms": 8136}
+{"t": "chunk", "text": " **", "ms": 8162}
+{"t": "chunk", "text": "ins", "ms": 8188}
+{"t": "chunk", "text": "ufficient", "ms": 8215}
+{"t": "chunk", "text": " information", "ms": 8240}
+{"t": "chunk", "text": "**", "ms": 8266}
+{"t": "chunk", "text": " to", "ms": 8291}
+{"t": "chunk", "text": " answer", "ms": 8318}
+{"t": "chunk", "text": " your", "ms": 8345}
+{"t": "chunk", "text": " question", "ms": 8370}
+{"t": "chunk", "text": " about", "ms": 8396}
+{"t": "chunk", "text": ":", "ms": 8421}
+{"t": "chunk", "text": "\n-", "ms": 8472}
+{"t": "chunk", "text": " Who", "ms": 8498}
+{"t": "chunk", "text": " approved", "ms": 8525}
+{"t": "chunk", "text": " the", "ms": 8550}
+{"t": "chunk", "text": " flash", "ms": 8576}
+{"t": "chunk", "text": " sale", "ms": 8602}
+{"t": "chunk", "text": " change", "ms": 8628}
+{"t": "chunk", "text": " freeze", "ms": 8656}
+{"t": "chunk", "text": " for", "ms": 8685}
+{"t": "chunk", "text": " checkout", "ms": 8712}
+{"t": "chunk", "text": "\n-", "ms": 8766}
+{"t": "chunk", "text": " What", "ms": 8792}
+{"t": "chunk", "text": " the", "ms": 8819}
+{"t": "chunk", "text": " escalation", "ms": 8846}
+{"t": "chunk", "text": " phone", "ms": 8872}
+{"t": "chunk", "text": " rota", "ms": 8899}
+{"t": "chunk", "text": " is", "ms": 8926}
+{"t": "chunk", "text": "\n\nThe", "ms": 8979}
+{"t": "chunk", "text": " available", "ms": 9006}
+{"t": "chunk", "text": " evidence", "ms": 9032}
+{"t": "chunk", "text": " covers", "ms": 9058}
+{"t": "chunk", "text": ":", "ms": 9085}
+{"t": "chunk", "text": "\n\u2022", "ms": 9137}
+{"t": "chunk", "text": " **", "ms": 9163}
+{"t": "chunk", "text": "PG", "ms": 9190}
+{"t": "chunk", "text": "-", "ms": 9216}
+{"t": "chunk", "text": "0", "ms": 9241}
+{"t": "chunk", "text": "0", "ms": 9267}
+{"t": "chunk", "text": "1", "ms": 9296}
+{"t": "chunk", "text": " connection", "ms": 9320}
+{"t": "chunk", "text": " pool", "ms": 9346}
+{"t": "chunk", "text": " exhaustion", "ms": 9372}
+{"t": "chunk", "text": "**", "ms": 9397}
+{"t": "chunk", "text": " incident", "ms": 9423}
+{"t": "chunk", "text": " (", "ms": 9449}
+{"t": "chunk", "text": "SHOP", "ms": 9474}
+{"t": "chunk", "text": "-", "ms": 9500}
+{"t": "chunk", "text": "2", "ms": 9526}
+{"t": "chunk", "text": "2", "ms": 9551}
+{"t": "chunk", "text": "0", "ms": 9577}
+{"t": "chunk", "text": "1", "ms": 9602}
+{"t": "chunk", "text": ")", "ms": 9628}
+{"t": "chunk", "text": " -", "ms": 9654}
+{"t": "chunk", "text": " resolved", "ms": 9680}
+{"t": "chunk", "text": " with", "ms": 9706}
+{"t": "chunk", "text": " Payment", "ms": 9732}
+{"t": "chunk", "text": " Gateway", "ms": 9757}
+{"t": "chunk", "text": " v", "ms": 9783}
+{"t": "chunk", "text": "3", "ms": 9809}
+{"t": "chunk", "text": ".", "ms": 9834}
+{"t": "chunk", "text": "2", "ms": 9861}
+{"t": "chunk", "text": ".", "ms": 9887}
+{"t": "chunk", "text": "1", "ms": 9914}
+{"t": "chunk", "text": " deployment", "ms": 9939}
+{"t": "chunk", "text": " and", "ms": 9965}
+{"t": "chunk", "text": " pool", "ms": 9991}
+{"t": "chunk", "text": " configuration", "ms": 10017}
+{"t": "chunk", "text": " changes", "ms": 10043}
+{"t": "chunk", "text": "\n\u2022", "ms": 10095}
+{"t": "chunk", "text": " Technical", "ms": 10121}
+{"t": "chunk", "text": " symptoms", "ms": 10147}
+{"t": "chunk", "text": " and", "ms": 10173}
+{"t": "chunk", "text": " requirements", "ms": 10199}
+{"t": "chunk", "text": " for", "ms": 10225}
+{"t": "chunk", "text": " enabling", "ms": 10251}
+{"t": "chunk", "text": " retries", "ms": 10277}
+{"t": "chunk", "text": "\n\nHowever", "ms": 10330}
+{"t": "chunk", "text": ",", "ms": 10356}
+{"t": "chunk", "text": " neither", "ms": 10382}
+{"t": "chunk", "text": " evidence", "ms": 10408}
+{"t": "chunk", "text": " item", "ms": 10434}
+{"t": "chunk", "text": " contains", "ms": 10460}
+{"t": "chunk", "text": " details", "ms": 10486}
+{"t": "chunk", "text": " about", "ms": 10513}
+{"t": "chunk", "text": " approval", "ms": 10538}
+{"t": "chunk", "text": " authority", "ms": 10564}
+{"t": "chunk", "text": " for", "ms": 10590}
+{"t": "chunk", "text": " change", "ms": 10616}
+{"t": "chunk", "text": " freezes", "ms": 10642}
+{"t": "chunk", "text": " or", "ms": 10669}
+{"t": "chunk", "text": " escalation", "ms": 10695}
+{"t": "chunk", "text": " contact", "ms": 10721}
+{"t": "chunk", "text": " information", "ms": 10747}
+{"t": "chunk", "text": ".", "ms": 10774}
+{"t": "chunk", "text": "\n\n___", "ms": 10829}
+{"t": "chunk", "text": "C", "ms": 10857}
+{"t": "chunk", "text": "IT", "ms": 10884}
+{"t": "chunk", "text": "ATIONS", "ms": 10911}
+{"t": "chunk", "text": "_JSON", "ms": 10937}
+{"t": "chunk", "text": "___", "ms": 10963}
+{"t": "chunk", "text": "\n{\"", "ms": 11015}
+{"t": "chunk", "text": "citation", "ms": 11042}
+{"t": "chunk", "text": "_ids", "ms": 11068}
+{"t": "chunk", "text": "\":", "ms": 11094}
+{"t": "chunk", "text": " [\"", "ms": 11120}
+{"t": "chunk", "text": "shop", "ms": 11147}
+{"t": "chunk", "text": "-", "ms": 11173}
+{"t": "chunk", "text": "2", "ms": 11199}
+{"t": "chunk", "text": "2", "ms": 11225}
+{"t": "chunk", "text": "0", "ms": 11251}
+{"t": "chunk", "text": "1", "ms": 11277}
+{"t": "chunk", "text": "\",", "ms": 11303}
+{"t": "chunk", "text": " \"", "ms": 11330}
+{"t": "chunk", "text": "checkout", "ms": 11357}
+{"t": "chunk", "text": "-run", "ms": 11383}
+{"t": "chunk", "text": "book", "ms": 11410}
+{"t": "chunk", "text": "\"],", "ms": 11436}
+{"t": "chunk", "text": " \"", "ms": 11463}
+{"t": "chunk", "text": "confidence", "ms": 11489}
+{"t": "chunk", "text": "\":", "ms": 11516}
+{"t": "chunk", "text": " 0", "ms": 11568}
+{"t": "chunk", "text": ".", "ms": 11596}
+{"t": "chunk", "text": "0", "ms": 11623}
+{"t": "chunk", "text": "}", "ms": 11650}

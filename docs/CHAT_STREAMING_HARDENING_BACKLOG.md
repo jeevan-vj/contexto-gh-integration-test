@@ -386,7 +386,7 @@ Manual, on the isolated stack (`./start-dev.sh`, :3100/:8100):
 ## STREAM-002: Redact streamed tokens
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: Security, chat API
 - Target files:
@@ -525,7 +525,7 @@ Manual: ingest a doc containing `ops-lead@example.com` into a dev project, ask a
 ## STREAM-003: Cooperative cancellation on Stop and disconnect
 
 - Priority: `P0`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: Chat API, LangGraph, cost
 - Target files:
@@ -665,7 +665,7 @@ Manual with Ollama (slow models make this visible): start a long answer, click S
 ## STREAM-004: Durable turns with terminal status
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-002, STREAM-003
 - Area: Chat persistence, sessions, incident memory
 - Target files:
@@ -965,7 +965,7 @@ Manual on :3100: ask a question, click Stop after a few lines, reload. The quest
 ## STREAM-005: Heartbeat and proxy-safe SSE headers
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: Chat API, OpenAI-compatible API
 - Target files:
@@ -1044,7 +1044,7 @@ Expect the two headers and `: ping` lines during the silent phase with a slow Ol
 ## STREAM-006: Typed provider errors, timeouts, and retry
 
 - Priority: `P1`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001 (retry button needs STREAM-004)
 - Area: LLM factory, chat API, frontend errors
 - Target files:
@@ -1185,7 +1185,7 @@ Manual: set `OPENAI_API_KEY=sk-invalid` with `LLM_PROVIDER=openai` on :8100, ask
 ## STREAM-007: OpenAI-compatible adapter errors and final-answer mode
 
 - Priority: `P2`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: `/v1/chat/completions`, CLI, MCP
 - Target files:
@@ -1233,7 +1233,7 @@ cd ../cli && contexto ask "why did retries spike?"   # against :8100 with a ctxo
 ## STREAM-008: Run IDs, sequenced events, and resume
 
 - Priority: `P2`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-004, STREAM-005
 - Split: implement as 008a (backend event log, sequence IDs, reattach and cancel endpoints) and 008b (frontend reattach, backoff, multi-tab).
 - Area: Chat runtime, Redis, frontend stream client
@@ -1352,7 +1352,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 ## STREAM-009: Server-side token coalescing
 
 - Priority: `P2`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: Chat API performance
 - Target files: `backend/app/api/chat.py`, `backend/tests/test_chat_stream_lifecycle.py`
@@ -1379,7 +1379,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 ## STREAM-010: Frontend history reconciliation
 
 - Priority: `P2`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-004
 - Area: Frontend chat state
 - Target files:
@@ -1400,7 +1400,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 - AC2: The session store exposes `hydrationVersion`, bumped on session switch, older-page load, and explicit refresh, and not bumped by `applyDoneSessionUpdate`. The transcript hydration effect depends on `currentSession?.id` and `hydrationVersion`.
 - AC3: After `done`, `loadHistory` is not called.
 - AC4: Streaming markdown block keys are derived from block start offset, so completed blocks keep identity as the tail grows.
-- AC5: The saved assistant message shows "Revised after verification" when `done.answer_revised` is true (moved from STREAM-001). Persist the flag in `agent_trace_json` so reloaded history keeps it.
+- AC5: The saved assistant message shows "Revised after streaming" when `done.answer_revised` is true (moved from STREAM-001). The flag also fires for redaction and cleanup, not only verify retries, so the note does not name verification. Persist the flag in `agent_trace_json` so reloaded history keeps it.
 
 **Tests (write first).** `use-chat-session-store.test.ts`: `applyDoneSessionUpdate does not bump hydrationVersion`, `loadOlderMessages bumps hydrationVersion`. `use-chat-stream.test.ts`: `dedups by id`, `keeps two identical answers with different ids`. A `chat-interface` test with a `loadHistory` spy: `not called after done`. `incremental-markdown.test.ts`: `block keys stable as tail grows`.
 
@@ -1413,7 +1413,7 @@ Manual on :3100 with a slow Ollama model: start an answer, reload, and watch it 
 ## STREAM-011: Recorded stream fixtures
 
 - Priority: `P3`
-- Status: `todo`
+- Status: `done` (2026-12-18)
 - Depends on: STREAM-001
 - Area: Test infrastructure
 - Target files:
@@ -1487,3 +1487,14 @@ Lab budgets: first-token to paint p95 under 50ms, stream commit p95 under 8ms, c
 
 - 2026-12-14: Backlog created from the t3code comparison. All items `todo`. Evidence line numbers refer to the working tree on this date.
 - 2026-12-15: STREAM-001 `done`. Backend: `STREAM_END` + `_invoke_graph_to_queue` (`chat.py`), `emit_answer_reset` / `is_answer_reset_event` / `is_stream_end` (`stream_events.py`), `_emit_answer_reset_for_retry` and sentinel removal (`synthesis.py`), `done.answer_revised`. Word-split fallback no longer runs when `error_node` is set (it streamed the generic error text before the `PIPELINE_ERROR` frame). Frontend: `answer_reset` event, `dropPendingTokens()`. Tests: `test_chat_stream_lifecycle.py` (9), sentinel test in `test_synthesis_streaming.py`; sentinel loops in `test_synthesis_streaming.py`, `test_prompt_injection_guards.py`, `properties/test_synthesis_stream_properties.py`, `test_api_chat.py` switched to `drain_queue`. Verified: backend 1050 passed / 12 skipped, properties 2 passed, frontend 96 passed, `tsc` clean, ruff + lint-imports clean, live :8100 run shows verify/mode_router/mode_passthrough status after tokens. Not verified live: `answer_reset` (verify disabled on dev). UI "revised" note moved to STREAM-010 AC5. STREAM-004 snippets use `utc_now_naive()` (ruff `DTZ` since `da1fcd8`).
+- 2026-12-18: STREAM-002 to STREAM-011 `done`, uncommitted.
+  - Backend: `app/security/stream_redactor.py` (002); cooperative cancel through `StopSignal` (003); `chat_persistence.py`, placeholder rows, Alembic `0009` (004); heartbeat and SSE headers (005); `app/llm/errors.py` typed codes, timeouts, retries (006); `/v1` error chunk and `CHAT_V1_STREAM_MODE` (007); `app/chat_runs/` run log, `app/api/chat_runs.py` reattach and cancel, [ADR-0006](architecture/ADR-0006-chat-run-decoupled-from-response.md) (008); queued-token merge (009); recorded-stream fixtures under `tests/fixtures/llm_streams/` and `scripts/record_llm_stream.py` (011).
+  - Frontend (004, 006, 008, 010): `streamChatRun` reattach with backoff and `SeqCursor`, `chat-turn.ts`, `hydrationVersion`, keyed markdown blocks, turn status notes with Retry, Stop through the cancel route.
+  - Found in the browser pass and fixed: meta-line leak (`_withhold_meta_lines`), the revised note renamed to "Revised after streaming", duplicate error bubble, regenerate dropping the question. See [`engineering/issues.md`](engineering/issues.md).
+  - Verified: backend 1479 passed / 14 skipped, properties 16 passed, ruff and lint-imports clean, Redis backend test against dev Redis 6380, frontend 121 passed, `tsc` clean.
+  - Browser on :3100 (Metro Health / Patient Portal, qwen3.5): Stop keeps the partial answer (`interrupted`, `user_cancelled`) across reload; a reload 3 s after send reattaches and completes; a second tab streams the same run; a provider failure shows one failed row and Retry completes it; reattach replay honours `Last-Event-ID`; unknown run 404.
+  - Not verified live: `answer_reset` (verify off on dev), the PII redaction path (no PII in dev evidence), `disconnect_timeout` after 30 s, and `server_restart`. Unit and route tests cover them.
+- 2026-12-19: Follow-ups.
+  - STREAM-011: recorded `ollama_qwen_recorded` and `ollama_qwen_recorded_unanswerable` from qwen3.5 with the prompts in `tests/fixtures/llm_streams/prompts/` (ShopMax PG-001 content). Recorded fixtures get invariant tests (streamed text equals the saved answer, no delimiter or meta line, citations within the evidence); constructed fixtures keep exact expectations. Neither recording reproduced the `has_sufficient_evidence` line, so the constructed test stays the regression for it.
+  - CLI: Ctrl+C after `run_started` calls the cancel route (`docs/CLI.md`).
+  - Verified: `test_stream_fixtures.py` 12 passed, CLI suite 34 passed, ruff clean on touched files.

@@ -21,6 +21,7 @@ import {
   approveSessionResolution,
   draftSessionResolution,
   uploadChatAttachment,
+  type ChatMessageDB,
   type SessionResolutionDraft,
 } from "@/lib/api-client";
 import { sessionMatchesScope } from "@/lib/session-scope";
@@ -43,6 +44,14 @@ interface AttachedFile {
 
 const MAX_ATTACHMENTS = 5;
 
+function toTranscriptMessages(messages: ChatMessageDB[]): ChatMessageWithThread[] {
+  return messages.map((message) => ({
+    ...message,
+    parent_message_id: message.parent_message_id ?? null,
+    reply_count: message.reply_count ?? 0,
+  }));
+}
+
 export function ChatInterface() {
   const { tenantId, projectId, scopeMode } = useTenantContext();
   const [message, setMessage] = useState("");
@@ -60,6 +69,7 @@ export function ChatInterface() {
     error,
     chatHistory,
     sendMessage,
+    resumeRun,
     stopGeneration,
     clearHistory,
     loadHistory,
@@ -71,6 +81,7 @@ export function ChatInterface() {
     refreshCurrentSession,
     hasMore,
     loadOlderMessages,
+    hydrationVersion,
   } = useChatSessionStore();
   const { isOpen: isThreadOpen, openThread, closeThread } = useThreadStore();
   const { selectedModelId, setAvailableModels } = useModelContext();
@@ -84,28 +95,18 @@ export function ChatInterface() {
   }, [models, setAvailableModels]);
 
   useEffect(() => {
-    if (currentSession) {
-      const messages: ChatMessageWithThread[] = currentSession.messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        created_at: m.created_at,
-        parent_message_id: m.parent_message_id ?? null,
-        reply_count: m.reply_count ?? 0,
-        attachments: m.attachments,
-        citations: m.citations,
-        confidence: m.confidence,
-        agent_mode: m.agent_mode,
-        mode_summary: m.mode_summary,
-        agent_steps: m.agent_steps,
-        verification: m.verification,
-      }));
-      loadHistory(messages);
-    } else {
+    const session = useChatSessionStore.getState().currentSession;
+    if (!session) {
       clearHistory();
+      return;
     }
-    // Include messages so pagination / detail fallback still hydrates the transcript.
-  }, [currentSession?.id, currentSession?.messages]);
+    loadHistory(toTranscriptMessages(session.messages));
+    const latest = session.messages.filter((m) => m.parent_message_id == null).at(-1);
+    if (latest?.role === "assistant" && latest.status === "streaming" && latest.run_id && !sendingRef.current) {
+      void resumeRun(latest.run_id, latest.id);
+    }
+    // Rehydrate only on session switch or explicit reload. `done` updates must not reset the stream.
+  }, [currentSession?.id, hydrationVersion]);
 
   useEffect(() => {
     closeThread();
@@ -333,29 +334,6 @@ export function ChatInterface() {
     tenantId,
   ]);
 
-  const handleLoadOlder = useCallback(async () => {
-    await loadOlderMessages();
-    const session = useChatSessionStore.getState().currentSession;
-    if (!session) return;
-    loadHistory(
-      session.messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        created_at: m.created_at,
-        parent_message_id: m.parent_message_id ?? null,
-        reply_count: m.reply_count ?? 0,
-        attachments: m.attachments,
-        citations: m.citations,
-        confidence: m.confidence,
-        agent_mode: m.agent_mode,
-        mode_summary: m.mode_summary,
-        agent_steps: m.agent_steps,
-        verification: m.verification,
-      }))
-    );
-  }, [loadHistory, loadOlderMessages]);
-
   const isEmpty = chatHistory.length === 0 && !pendingUserMessage;
   const isGeneric = scopeMode === "all_authorized";
   const canChat = isGeneric || Boolean(tenantId);
@@ -470,7 +448,7 @@ export function ChatInterface() {
                   onEditSubmit={handleEditSubmit}
                   onEditCancel={handleEditCancel}
                   hasMore={hasMore}
-                  onLoadOlder={handleLoadOlder}
+                  onLoadOlder={loadOlderMessages}
                   scrollContainerRef={containerRef}
                 />
 

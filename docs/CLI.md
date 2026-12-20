@@ -87,6 +87,8 @@ Environment overrides:
 ## Output behavior
 
 - `ask` streams answer tokens by default.
+- The CLI ignores `id:` lines and the `run_started` event. A `run_interrupted` or `error` frame exits with `API_ERROR` (2026-12-18).
+- Ctrl+C after `run_started` sends `POST /api/chat/runs/{run_id}/cancel` (best effort, 5 s timeout) so the server stops the run and saves it as `interrupted`. If that call fails, the server stops the run after `CHAT_DISCONNECT_GRACE_SECONDS` (default 30) as `disconnect_timeout` ([ADR-0006](architecture/ADR-0006-chat-run-decoupled-from-response.md)). Tests: `cli/tests/test_ask.py` `test_ask_ctrl_c_*`.
 - `status` updates and source citations are printed alongside the answer in terminal output.
 - `--json` emits one JSON object containing:
   - `answer`

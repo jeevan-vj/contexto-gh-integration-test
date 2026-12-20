@@ -2,6 +2,32 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
+## Task-scoped conversation memory EKR-033 (2026-12-19, uncommitted)
+
+- New `Task` scope under project and a nullable `ChatSession.task_id`. A completed turn in a task-scoped scoped session auto-summarizes the session into one `conversation_memory` Qdrant chunk keyed by `task_id` (off the request path, in a daemon thread). Later sessions on the same task recall it through `retrieve`; recall is strictly task-scoped (excluded from the project-wide query, pulled only by a dedicated `task_id` query), team-shared within tenant/project, and ranked below approved `resolved_incident`. Decision: [ADR-0007](docs/architecture/ADR-0007-task-scoped-conversation-memory.md). Backlog: EKR-033. Contract: `docs/API.md` (Tasks).
+- Alembic `0010_tasks` (tasks table + `chat_sessions.task_id`); runtime backfill `_ensure_task_tables` / `_ensure_chat_session_columns`. Not applied to any DB yet. `conversation_memory` added to the citation `source_type` literal, synthesis label (`prior_conversation`) and the frontend union.
+- New routes: `POST/GET/PATCH /api/tasks`; `task_id` on session create/patch. New search filters `task_id` / `exclude_source_types` in `app/vectordb/search.py`.
+- Verification: backend `pytest -q` 1509 passed / 14 skipped (incl. `tests/test_task_conversation_memory.py` 15), ruff and lint-imports clean; frontend vitest 121 passed, `tsc --noEmit` clean.
+- Live round-trip on the dev stack (:8100 + dev Qdrant :6334), Alembic `0010` applied to dev Postgres :5433: a completed task-scoped turn wrote `conversation_memory_15` keyed by `task_id=1` (log `conversation_memory_vectorized upserted_count=1`; summary via Ollama took ~75s after `done`); a second task had none. `retrieval_node` recalled it for `task_id=1` (dedicated query, score 0.79) and returned nothing for a different task or an untasked session (general query excludes `conversation_memory`). Scripts: `/tmp/verify_task_memory.py`, `/tmp/verify_retrieval_scope.py`. Leftover dev test data: tenant 2 project 15, tasks 1-2, session 15, one Qdrant chunk.
+- Not run: browser UI (no task UI exists this slice). Open: apply Alembic `0010` on prod before using it there; summarization adds a slow local-model call per completed task turn; retention/expiry of `conversation_memory` deferred (EKR-017); no memory-library UI yet.
+
+## Chat streaming hardening STREAM-002 to STREAM-011 (2026-12-18, uncommitted)
+
+- All backlog items in `docs/CHAT_STREAMING_HARDENING_BACKLOG.md` are `done`. Runs now outlive the HTTP response: placeholder rows with `run_id` and terminal `status`, a sequenced run log (Redis with Celery on), `GET /api/chat/runs/{id}/events` reattach, `POST .../cancel`, a 30 s disconnect grace. Decision: [ADR-0006](docs/architecture/ADR-0006-chat-run-decoupled-from-response.md). Contract: `docs/API.md#chat`. Alembic `0009_chat_message_run_status`, applied on dev 5433 only.
+- Browser pass on :3100 found four bugs, all fixed with tests: a `has_sufficient_evidence` stream leak from qwen3.5, a false "Revised" note, a duplicate error bubble, and Retry dropping the question. See `docs/engineering/issues.md`.
+- Verification: backend 1479 passed / 14 skipped, properties 16, ruff and lint-imports clean, Redis backend test on dev 6380; frontend vitest 121, `tsc` clean. Live: Stop, reload resume, second tab, failure and Retry, `Last-Event-ID` replay, 404 for unknown runs. Not live: `answer_reset`, PII redaction, `disconnect_timeout`, `server_restart`.
+- Production Redis 6379 may hold `chat:run:*` keys written by test runs before `tests/conftest.py` got dead Redis URLs. Inspect with `redis-cli -p 6379 --scan --pattern 'chat:run:*'` before deleting.
+- 2026-12-19: two qwen3.5 fixtures recorded (`ollama_qwen_recorded*.ndjson`) with invariant tests; `contexto ask` cancels the server run on Ctrl+C.
+- Open: deploy needs Alembic 0009 on production; production Redis cleanup above.
+- Dev stack running from `./start-dev.sh` in an agent shell (log `/tmp/contexto-dev-stack.log`). It stops when the session ends.
+
+## Directed context-graph retrieval (2026-12-15, uncommitted)
+
+- Retrieval no longer walks `BELONGS_TO`. An incident expands through `SUPPORTED_BY`, and through `RESOLVED_BY` to the approved evidence. That path returns root-cause titles, action titles, and the verification summary on the evidence item and on the chat badge. Rank fusion keeps those facts when the same chunk is also a vector hit. Citations stay Qdrant fields. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays false.
+- Spec: `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`. The project-hub walk is in `docs/engineering/issues.md`.
+- Verification: `tests/test_context_graph_retrieval.py` 5 passed (overlap keeps facts; session message keeps them). `frontend` vitest `src/stores/chat-stream-store.test.ts` 2 passed. Earlier recall and Neo4j suites on Bolt `:7688` stayed green. Not run this pass: full backend suite, `ruff` on the whole tree, `lint-imports`.
+- Browser proof on `:3100`, Alder Civic / Rates Notice Portal, reloaded session: badge `Context graph · 14 linked`, previous resolution `WEBHOOK_REPLAY_WINDOW_SEC=300 is shorter than the new 360 second provider retry`, approved fix starts `Set WEBHOOK_REPLAY_WINDOW_SEC=420`. Screenshots: `/tmp/contexto-ui-e2e/graph-nl3104-badge.png` and `graph-nl3104-full.png`. The `llama3.2:1b` answer text still misstates the March window. The badge is the graph.
+
 ## Consultancy demo walk (2026-12-15, uncommitted)
 
 - Dev-only Northline / Alder Civic engagement is the incident-memory verification. Rerun from `docs/eval/CONSULTANCY_DEMO.md`. `python scripts/seed_consultancy_demo.py --check` (through `dev-env.sh`) asserts the index and does not write. `--expect-approval` asserts the NL-3104 resolution and its graph link. Live run on 2026-12-15: `ok true`, tenant 13, project 14, `graph_resolved_by true`. Rules: `backend/tests/test_consultancy_demo_check.py` (7 passed).
@@ -95,7 +121,13 @@ Milestone: external access and grounded incident recall. CLI and MCP process che
 - Scope hardening: `/api/chat` and `POST /api/sessions` reject a tenant or project that does not match. The chat UI clears the open session on workspace switch, and the context selector no longer keeps the previous tenant's project.
 - Validated in factory run `20261214-ekr-006` (fresh reviewer and validators, handoff gate exit 0). The browser E2E on `:3100` / `:8100` showed one cited chunk carried through chat, draft, Postgres, `resolved_incident` and Neo4j `SUPPORTED_BY` (`proof/e2e/`). Details are in the EKR-006 progress log entry and `docs/engineering/issues.md`.
 
-Next harness prompt: “/factory-run Implement EKR-007 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-006 is done. Citation IDs are now persisted end to end; build on `cited_chunk_ids`. Stop for plan confirmation.”
+### EKR-001 and EKR-004 validated (2026-12-19, done, uncommitted)
+
+- EKR-001 (`20261109-ekr-001`): a fresh validator passed every row after a one-sentence wording fix in `docs/engineering/issues.md`. The first validator had failed only on the DOCS keyword grep. Code is unchanged from `9d2c012`.
+- EKR-004 (`20261219-ekr-004`): the reviewer and two validator reruns found Azure DevOps data-loss paths, each fixed test-first in `backend/app/connectors/syncers/azure_devops.py`. The cursor is saved only when no project fails. A failed wiki page tree fails the project. A `404` page tree or a wiki entry without an `id` skips wiki reconciliation. Reconciliation covers only enabled `source_types`. The final fresh validator passed 7 of 7 rows (131 connector tests) and the handoff gate exits 0. `docs/CONNECTOR_EXTENSION.md` Decision 3a now describes the framework prune path.
+- Open follow-ups: Azure DevOps and GitHub delete repo code chunks before cloning; Azure DevOps never reconciles after its first cursor and shares one cursor across projects; the `backend/app/config.py` comment still cites the unused `full_reconcile_interval_hours` key (file has another session's edits); concurrent registration with one new tenant name returns `500`.
+
+Next harness prompt: “/factory-run Implement EKR-007 only from `docs/ENTERPRISE_KNOWLEDGE_READINESS_BACKLOG.md`. EKR-006 is done. Citation IDs are now persisted end to end; build on `cited_chunk_ids`. Check the other session's uncommitted chat-runs work (ADR-0006) for overlap first. Stop for plan confirmation.”
 
 ## Previous milestone (2026-11-16)
 

@@ -128,14 +128,14 @@ This section captures the **current architecture decisions**, the concrete imple
 
 **Decision**
 - `BaseSyncer._run_scoped_delta_sync(scopes, source_type, scope_label, sync_scope)` drove Jira (projects) and Confluence (spaces). Since CF-1 (Jira) and CF-6 (Confluence) both run as native connectors with the same per-scope cursors (`native/atlassian.py`), deletes come from pruning, and the helper was removed (2026-12-15).
-- Each scope has its own cursor in `ConnectorInstance.sync_cursor`: `{"scope_cursors": {...}, "last_full_snapshot_at": ..., "last_synced_at": ...}`. Read and write it with `get_scoped_sync_state` and `save_scoped_sync_state` in `backend/app/connectors/delta.py`.
-- A scope fetched without a cursor that finishes cleanly is a complete listing. Only then are its unseen items deleted, filtered by the literal `source_name` prefix `f"{scope}/"`.
-- A failed scope keeps its items and its cursor. The next run retries it from its own cursor.
-- A scope added to config has no cursor, so it gets a full listing.
-- A complete snapshot runs when `last_full_snapshot_at` is missing or older than `config["full_reconcile_interval_hours"]` (default `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS=24`; `0` means every run). A snapshot with no errors also deletes items of scopes removed from config.
+- Each scope has its own cursor in `ConnectorInstance.sync_cursor` (`scope_cursors`). The framework stages it per attempt and applies it only when the attempt completes (ADR-0005). `last_full_snapshot_at` is still carried in the payload but nothing writes it.
+- Native Jira and Confluence syncs never delete. A sync touches the ledger row of every item it lists, including unchanged ones.
+- Deletes run only in `framework/prune.py` on the `connector_prune` queue. A prune runs when `prune_freq_seconds` or `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS` (default 24) has elapsed since `last_pruned_at`. It takes a slim listing of every configured scope, skips the run when any scope listing fails or a listing comes back empty while the ledger has rows, keeps items seen after the listing started, and deletes an item only when `confirm_missing()` confirms it is gone. Items of scopes removed from config are pruned only after the remaining scopes list completely. The per-instance `config["full_reconcile_interval_hours"]` key is not read.
+- A failed scope keeps its items and its cursor. The next run retries it from its own cursor. A scope added to config has no cursor, so it gets a full listing.
 - `_ingest_if_changed` touches the ledger row when the text is empty, so a blank item is not treated as deleted.
-- A failed Jira comment fetch raises and fails the project. It no longer re-ingests the issue without comments.
-- Azure DevOps reconciles only on a cursor-less run and only for projects that finished. OneNote reconciles only the sections it listed.
+- A failed Jira comment fetch is a document failure: the issue is not ingested, the project continues, and its cursor holds at that issue's `updated` so the next run retries it.
+- Legacy syncers still call `BaseSyncer._reconcile_deletes`, and only Azure DevOps and OneNote do. Azure DevOps reconciles only on a cursor-less run, only for projects that finished, and only for the source types enabled in `source_types` (a disabled type was never listed). It keeps one cursor for all projects, so it does not save the cursor when any project fails. A wiki page-tree fetch that fails with anything other than `404` fails the project, so its pages are not reconciled. A `404`, or a wiki entry without an `id`, skips wiki reconciliation for that project without failing it, because Azure DevOps can return `404` for permission or branch problems as well as an empty wiki (2026-12-19). OneNote reconciles only the sections it listed.
+- Azure DevOps does not reconcile again after its first cursor, so upstream deletions stay indexed until the cursor is reset.
 
 **Rules for new syncers**
 - Call `_reconcile_deletes` only after a complete listing of the items it covers. Pass `source_name_prefix` to limit it to that listing.
@@ -389,7 +389,7 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 
 ### What changed
 
-- Beat `check_for_pruning` runs every 300 seconds under its own Redis lock. `scheduler.dispatch_due_prunes` enqueues `prune_connector_instance` on `connector_prune` for active instances whose connector has a slim listing (`registry.supports_pruning`, currently Jira), whose prune interval elapsed (`prune_freq_seconds` or `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS`), and that have no run in progress. Prune fences use their own key (`contexto:connector_fence:prune:{id}`), separate from sync fences.
+- Beat `check_for_pruning` runs every 300 seconds under its own Redis lock. `scheduler.dispatch_due_prunes` enqueues `prune_connector_instance` on `connector_prune` for active instances whose connector has a slim listing (`registry.supports_pruning`, currently Jira and Confluence), whose prune interval elapsed (`prune_freq_seconds` or `CONNECTOR_FULL_RECONCILE_INTERVAL_HOURS`), and that have no run in progress. Prune fences use their own key (`contexto:connector_fence:prune:{id}`), separate from sync fences.
 - `prune.run_prune` takes the instance lock as a `sync_logs` row of type `prune`, so no sync attempt or webhook overlaps the listing, and closes the row with the outcome: `completed` with `items_synced` = removed, `completed_with_errors` with the skip reason (listing failed, empty listing with ledger items, confirmation failed), or `failed`. It never touches `last_sync_at` or the instance status.
 - After a skipped or failed prune, the next one waits `PRUNE_RETRY_AFTER` (1 hour), so a broken listing does not hit the provider every tick.
 - Index workers no longer prune. With Celery off, the inline attempt still runs `run_prune` after finalize when due.

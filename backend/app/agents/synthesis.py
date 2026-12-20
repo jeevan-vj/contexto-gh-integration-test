@@ -1,12 +1,13 @@
 import json
 import re
+import threading
 
 from langgraph.config import get_config
 from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.evidence_conflicts import annotate_source_conflicts
 from app.agents.state import AgentState
-from app.agents.stream_events import emit_answer_reset, get_stream_queue
+from app.agents.stream_events import ChatCancelled, emit_answer_reset, get_cancel_event, get_stream_queue
 from app.config import get_settings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
@@ -20,6 +21,12 @@ INSUFFICIENT_EVIDENCE_RESPONSE = (
 )
 
 CITATIONS_JSON_DELIMITER = "___CITATIONS_JSON___"
+GROUNDING_RULE_EVIDENCE_ONLY = """
+CRITICAL GROUNDING RULE:
+- You MUST ONLY use information from the provided evidence
+- If the evidence does not contain enough information to answer, set "has_sufficient_evidence" to false
+- Do NOT add any information from your general knowledge
+"""
 _CITATIONS_MARK = "CITATIONS_JSON"
 StreamFormat = str  # pending | text | json | delimited
 
@@ -132,14 +139,9 @@ def _strip_echoed_evidence_suffix(text: str) -> str:
     return text
 
 
-def _clean_answer_text(text: str) -> str:
-    """Remove internal/meta lines when model drifts from expected JSON answer style."""
-    if not text:
-        return ""
-
-    text = _strip_echoed_evidence_suffix(text)
-
-    blocked_prefixes = [
+_META_LINE_PREFIXES = tuple(
+    prefix.replace(" ", "")
+    for prefix in (
         "citation ids:",
         "citation id:",
         "confidence:",
@@ -147,26 +149,53 @@ def _clean_answer_text(text: str) -> str:
         "clarification question:",
         "here's my attempt at answering your question",
         "here is my attempt at answering your question",
-    ]
+    )
+)
 
-    cleaned_lines: list[str] = []
-    for line in text.splitlines():
-        normalized = re.sub(r"[*`_#>\-\s]+", "", line.lower().strip())
-        lower = line.lower().strip()
-        if not lower:
-            cleaned_lines.append(line)
-            continue
 
-        if (
-            "has_sufficient_evidence" in lower
-            or "citation_ids" in lower
-            or "return only this json" in lower
-            or ("set" in lower and "has_sufficient_evidence" in lower)
-        ):
-            continue
-        if any(normalized.startswith(prefix.replace(" ", "")) for prefix in blocked_prefixes):
-            continue
-        cleaned_lines.append(line)
+def _normalize_meta_line(line: str) -> str:
+    return re.sub(r"[*`_#>\-\s]+", "", line.lower().strip())
+
+
+def _is_meta_line(line: str) -> bool:
+    """True for lines that leak synthesis metadata (field names, JSON instructions) into prose."""
+    lower = line.lower().strip()
+    if not lower:
+        return False
+    if "has_sufficient_evidence" in lower or "citation_ids" in lower or "return only this json" in lower:
+        return True
+    return _normalize_meta_line(line).startswith(_META_LINE_PREFIXES)
+
+
+def _could_become_meta_line(line: str) -> bool:
+    """True when an unfinished last line could still grow into a meta line."""
+    if not line.strip():
+        return False
+    normalized = _normalize_meta_line(line)
+    return any(prefix.startswith(normalized) for prefix in _META_LINE_PREFIXES)
+
+
+def _withhold_meta_lines(text: str, *, final: bool) -> str:
+    """Cut streamed prose at the first meta line, and hold back an unfinished line that may become one."""
+    offset = 0
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if _is_meta_line(line):
+            return text[:offset]
+        if index == len(lines) - 1 and not final and _could_become_meta_line(line):
+            return text[:offset]
+        offset += len(line) + 1
+    return text
+
+
+def _clean_answer_text(text: str) -> str:
+    """Remove internal/meta lines when model drifts from expected JSON answer style."""
+    if not text:
+        return ""
+
+    text = _strip_echoed_evidence_suffix(text)
+
+    cleaned_lines = [line for line in text.splitlines() if not _is_meta_line(line)]
 
     # Remove duplicated adjacent lines and trim noisy trailing punctuation artifacts.
     deduped: list[str] = []
@@ -316,6 +345,8 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
 
         if source_type in ("resolved_chat", "resolved_incident"):
             evidence_label = "previous_resolution"
+        elif source_type == "conversation_memory":
+            evidence_label = "prior_conversation"
         elif source_type == "source_code":
             evidence_label = "source_code"
         elif source_type == "github_issue":
@@ -376,6 +407,15 @@ def _build_evidence_with_ids(chunks: list[dict]) -> tuple[list[dict], dict[str, 
             evidence_item["prior_resolution"] = graph.get("authority") == "human_approved" or "RESOLVED_BY" in path
             evidence_item["graph_hops"] = graph.get("hops")
             evidence_item["graph_path"] = path
+            causes = [str(item) for item in (graph.get("root_causes") or []) if str(item).strip()]
+            actions = [str(item) for item in (graph.get("actions") or []) if str(item).strip()]
+            verification = str(graph.get("verification") or "").strip()
+            if causes:
+                evidence_item["root_causes"] = causes
+            if actions:
+                evidence_item["actions"] = actions
+            if verification:
+                evidence_item["verification"] = verification
 
         if source_type == "source_code":
             meta = payload.get("metadata", {})
@@ -569,7 +609,8 @@ def _parse_synthesis_response(content: str, evidence: list[dict], settings) -> S
         return marked
     try:
         raw = _extract_json(content)
-        if isinstance(raw, dict):
+        # Echoed evidence objects (id, source_name, snippet) are not the answer envelope.
+        if isinstance(raw, dict) and "answer" in raw:
             raw["answer"] = _clean_answer_text(str(raw.get("answer", "")))
             if not raw.get("clarification_question"):
                 raw["clarification_question"] = _extract_clarification_question(content)
@@ -696,6 +737,7 @@ ANSWER FORMATTING:
 - Prefix KB-sourced content with [KB]
 - Prefix past resolved-ticket memory with [Previous Resolution]
 - When an evidence item has prior_resolution true, prefer that approved fix over similar unapproved chunks and prefix the claim with [Previous Resolution]
+- When that evidence item lists root_causes, actions, or verification, quote those strings as the approved resolution content
 
 SOURCE CONFLICTS:
 - Evidence items that name the same incident may include freshness "current" or "older"
@@ -815,6 +857,7 @@ def _streamable_synthesis_delta(
     visible = _user_visible_stream_prefix(full, stream_format)
     if stream_format == "text" and not final:
         visible = _hold_back_partial_marker(visible)
+    visible = _withhold_meta_lines(visible, final=final or stream_format == "delimited")
     if streamed_len >= len(visible):
         return ""
     return visible[streamed_len:]
@@ -903,6 +946,13 @@ def _parse_streaming_response(content: str, evidence: list[dict], settings) -> S
     return _answer_from_citations_marker(content, evidence, settings)
 
 
+def _parse_streamed_synthesis(content: str, evidence: list[dict], settings) -> SynthesisOutput:
+    """Parse a streamed synthesis: delimited prose plus JSON, else the JSON-object format."""
+    return _parse_streaming_response(content, evidence, settings) or _parse_synthesis_response(
+        content, evidence, settings
+    )
+
+
 def _emit_answer_reset_for_retry(state: AgentState, token_queue) -> None:
     """Tell the client to discard streamed text before a verify-retry synthesis pass."""
     verify_pass = int(state.get("verify_pass") or 0)
@@ -917,14 +967,20 @@ def _invoke_llm_streaming(
     attachments: list[dict],
     settings,
     token_queue,
+    cancel_event: threading.Event | None = None,
 ) -> str:
     """Stream LLM response, put answer text into token_queue, return full content."""
     messages = _build_llm_messages(system_prompt, user_prompt, attachments, settings)
 
     full_content_parts: list[str] = []
     streamed_len = 0
+    stream = llm.stream(messages)
+    cancelled = False
     try:
-        for chunk in llm.stream(messages):
+        for chunk in stream:
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                raise ChatCancelled()
             text = chunk.content if hasattr(chunk, "content") else str(chunk)
             if isinstance(text, str) and text:
                 full_content_parts.append(text)
@@ -935,21 +991,28 @@ def _invoke_llm_streaming(
                     token_queue.put(delta)
                     streamed_len += len(delta)
     finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
         full = "".join(full_content_parts)
-        stream_format = _detect_synthesis_stream_format(full)
-
-        if stream_format == "json" or (
-            streamed_len == 0 and full.lstrip().startswith("{") and '"answer"' in full[:500]
-        ):
-            answer = _extract_answer_from_json_response(full)
-            if answer:
-                token_queue.put(answer)
-        else:
-            trailing = _streamable_synthesis_delta(full, streamed_len, stream_format, final=True)
-            if trailing:
-                token_queue.put(trailing)
+        if not cancelled:
+            _push_stream_tail(full, streamed_len, token_queue)
 
     return full if isinstance(full, str) else str(full)
+
+
+def _push_stream_tail(full: str, streamed_len: int, token_queue) -> None:
+    stream_format = _detect_synthesis_stream_format(full)
+    if stream_format == "json" or (
+        streamed_len == 0 and full.lstrip().startswith("{") and '"answer"' in full[:500]
+    ):
+        answer = _extract_answer_from_json_response(full)
+        if answer:
+            token_queue.put(answer)
+        return
+    trailing = _streamable_synthesis_delta(full, streamed_len, stream_format, final=True)
+    if trailing:
+        token_queue.put(trailing)
 
 
 def _enrich_evidence_scope_labels(
@@ -1039,12 +1102,7 @@ CRITICAL GROUNDING RULE:
 - Do NOT add any information from your general knowledge
 """
         else:
-            grounding_instruction = """
-CRITICAL GROUNDING RULE:
-- You MUST ONLY use information from the provided evidence
-- If the evidence does not contain enough information to answer, set "has_sufficient_evidence" to false
-- Do NOT add any information from your general knowledge
-"""
+            grounding_instruction = GROUNDING_RULE_EVIDENCE_ONLY
 
     attachment_section = _build_attachment_section(attachments)
 
@@ -1082,11 +1140,9 @@ ATTACHMENT HANDLING:
         )
         _emit_answer_reset_for_retry(state, token_queue)
         content = _invoke_llm_streaming(
-            llm, system_prompt, user_prompt, attachments, settings, token_queue
+            llm, system_prompt, user_prompt, attachments, settings, token_queue, get_cancel_event(config)
         )
-        parsed = _parse_streaming_response(content, evidence, settings)
-        if parsed is None:
-            parsed = _parse_synthesis_response(content, evidence, settings)
+        parsed = _parse_streamed_synthesis(content, evidence, settings)
     else:
         system_prompt = _build_synthesis_system_prompt(
             grounding_instruction=grounding_instruction,

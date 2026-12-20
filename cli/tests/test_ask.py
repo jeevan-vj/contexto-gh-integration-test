@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 import respx
 from httpx import Request, Response
@@ -233,3 +234,87 @@ def test_ask_keyboard_interrupt_path(monkeypatch):
     result = runner.invoke(app, ["ask", "question"])
     assert result.exit_code != 0
     assert "request cancelled" in result.output
+
+
+def _interrupted_client(lines: list[str], posts: list[tuple[str, dict]], *, cancel_error: Exception | None = None):
+    class FakeResponse:
+        status_code = 200
+
+        def iter_lines(self):
+            yield from lines
+            raise KeyboardInterrupt()
+
+    class FakeStream:
+        def __enter__(self):
+            return FakeResponse()
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def stream(self, *args, **kwargs):
+            return FakeStream()
+
+        def post(self, url, **kwargs):
+            posts.append((url, kwargs.get("headers") or {}))
+            if cancel_error is not None:
+                raise cancel_error
+            return Response(202, json={"status": "cancelling"})
+
+    return FakeClient()
+
+
+def _save_key_profile() -> None:
+    save_config(
+        AppConfig(
+            base_url="http://localhost:8000",
+            active_profile="default",
+            profiles={"default": ProfileConfig(api_key="ctxo_key", tenant_id=1)},
+        )
+    )
+
+
+def test_ask_ctrl_c_cancels_the_server_run(monkeypatch):
+    _save_key_profile()
+    posts: list[tuple[str, dict]] = []
+    started = _sse({"type": "run_started", "payload": {"run_id": "run-1", "user_message_id": 1, "assistant_message_id": 2}})
+    lines = ["id: 1", *started.splitlines()]
+    monkeypatch.setattr("contexto_cli.main.create_client", lambda base_url: _interrupted_client(lines, posts))
+
+    result = runner.invoke(app, ["ask", "question"])
+
+    assert result.exit_code != 0
+    assert "request cancelled" in result.output
+    assert [url for url, _ in posts] == ["/api/chat/runs/run-1/cancel"]
+    assert posts[0][1] == {"Authorization": "Bearer ctxo_key"}
+
+
+def test_ask_ctrl_c_before_run_started_sends_no_cancel(monkeypatch):
+    _save_key_profile()
+    posts: list[tuple[str, dict]] = []
+    monkeypatch.setattr("contexto_cli.main.create_client", lambda base_url: _interrupted_client([], posts))
+
+    result = runner.invoke(app, ["ask", "question"])
+
+    assert result.exit_code != 0
+    assert posts == []
+
+
+def test_ask_ctrl_c_still_exits_when_cancel_fails(monkeypatch):
+    _save_key_profile()
+    posts: list[tuple[str, dict]] = []
+    started = _sse({"type": "run_started", "payload": {"run_id": "run-2"}})
+    client = _interrupted_client(started.splitlines(), posts, cancel_error=httpx.ConnectError("refused"))
+    monkeypatch.setattr("contexto_cli.main.create_client", lambda base_url: client)
+
+    result = runner.invoke(app, ["ask", "question"])
+
+    assert result.exit_code != 0
+    assert "request cancelled" in result.output
+    assert len(posts) == 1

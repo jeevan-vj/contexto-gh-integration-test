@@ -22,6 +22,10 @@ describe("createChatStreamStore", () => {
         role: "assistant",
         content: '{"answer":"Grounded answer"}',
         created_at: "2026-08-14T00:00:00Z",
+        context_graph_used: true,
+        context_graph_result_count: 2,
+        context_graph_root_causes: ["replay window"],
+        context_graph_actions: ["set window to 420"],
       },
     ]);
     store.getState().applyDoneMetadata({
@@ -31,9 +35,17 @@ describe("createChatStreamStore", () => {
       context_graph_used: true,
       context_graph_result_count: 2,
       context_graph_degraded: false,
+      context_graph_root_causes: ["replay window"],
+      context_graph_actions: ["set window to 420"],
     });
 
     expect(store.getState().chatHistory[0]?.content).toBe("Grounded answer");
+    expect(store.getState().chatHistory[0]).toMatchObject({
+      context_graph_used: true,
+      context_graph_result_count: 2,
+      context_graph_root_causes: ["replay window"],
+      context_graph_actions: ["set window to 420"],
+    });
     expect(store.getState()).toMatchObject({
       confidence: 0.92,
       agentMode: "triage",
@@ -41,6 +53,8 @@ describe("createChatStreamStore", () => {
       contextGraphUsed: true,
       contextGraphResultCount: 2,
       contextGraphDegraded: false,
+      contextGraphRootCauses: ["replay window"],
+      contextGraphActions: ["set window to 420"],
     });
   });
 });

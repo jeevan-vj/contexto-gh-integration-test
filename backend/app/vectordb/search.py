@@ -38,6 +38,8 @@ def _build_tenant_filter(
     assignee_ids: list[str] | None = None,
     assignee_logins: list[str] | None = None,
     source_types: list[str] | None = None,
+    exclude_source_types: list[str] | None = None,
+    task_id: int | None = None,
 ) -> qm.Filter:
     """Build a Qdrant filter that always constrains to one or more authorized tenants."""
     ids: list[int] = []
@@ -84,6 +86,17 @@ def _build_tenant_filter(
             qm.FieldCondition(key="source_type", match=qm.MatchAny(any=list(source_types)))
         )
 
+    if task_id is not None:
+        must_conditions.append(
+            qm.FieldCondition(key="task_id", match=qm.MatchValue(value=str(task_id)))
+        )
+
+    must_not_conditions: list[qm.FieldCondition] = []
+    if exclude_source_types:
+        must_not_conditions.append(
+            qm.FieldCondition(key="source_type", match=qm.MatchAny(any=list(exclude_source_types)))
+        )
+
     # Actor match: any of the provided identity keys (OR across keys, AND with tenant/time).
     actor_should: list[qm.FieldCondition] = []
     if actor_ids:
@@ -113,7 +126,7 @@ def _build_tenant_filter(
             qm.Filter(min_should=qm.MinShould(conditions=actor_should, min_count=1))
         )
 
-    return qm.Filter(must=must_conditions)
+    return qm.Filter(must=must_conditions, must_not=must_not_conditions or None)
 
 
 def search_chunks(
@@ -132,6 +145,8 @@ def search_chunks(
     assignee_ids: list[str] | None = None,
     assignee_logins: list[str] | None = None,
     source_types: list[str] | None = None,
+    exclude_source_types: list[str] | None = None,
+    task_id: int | None = None,
 ) -> list[dict]:
     settings = get_settings()
     client = get_qdrant_client()
@@ -152,6 +167,8 @@ def search_chunks(
         assignee_ids=assignee_ids,
         assignee_logins=assignee_logins,
         source_types=source_types,
+        exclude_source_types=exclude_source_types,
+        task_id=task_id,
     )
     hybrid = settings.rag_hybrid_search_enabled and sparse_vector is not None
 

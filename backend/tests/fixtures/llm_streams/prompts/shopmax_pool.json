@@ -1,0 +1,17 @@
+{
+  "question": "Checkout payments are timing out during the flash sale. How did we fix this last time?",
+  "evidence": [
+    {
+      "id": "shop-2201",
+      "source_name": "jira:SHOP-2201",
+      "source_type": "jira_issue",
+      "snippet": "SHOP-2201 (Resolved 2025-11-18). Flash sale payment timeouts, connection pool exhaustion (PG-001). Root cause: payment gateway connection pool sized at 10 with no retry; concurrent flash-sale traffic exceeded 500 tx/sec. Fix applied: deployed Payment Gateway v3.2.1; raised pool_size=100, max_overflow=50, pool_timeout=30; enabled PAYMENT_POOL_RETRY_ENABLED=true and PAYMENT_POOL_RETRY_COUNT=3; added client exponential backoff (1s, 2s, 4s). Validation: load test at 800 tx/sec for 15 minutes, timeout rate 0.1%, no duplicate charges."
+    },
+    {
+      "id": "checkout-runbook",
+      "source_name": "kb:payment-gateway-known-issues",
+      "source_type": "document",
+      "snippet": "PG-001 connection pool exhaustion. Symptoms: gateway timeouts under peak load, transactions stuck pending. Requires idempotency keys before enabling retries. Linked code: payment_gateway.py CONNECTION_POOL_CONFIG."
+    }
+  ]
+}

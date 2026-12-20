@@ -1,6 +1,8 @@
 import asyncio
 import json
 import queue
+import threading
+import time
 import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -16,28 +18,50 @@ from app.agents.gatekeeper import gatekeeper_node
 from app.agents.graph import get_graph
 from app.agents.modes import normalize_agent_mode
 from app.agents.stream_events import (
+    SSE_HEADERS,
+    SSE_PING,
     STREAM_END,  # noqa: TID251
+    ChatCancelled,
     format_sse,
     is_agent_step_event,
     is_answer_reset_event,
     is_status_event,
     is_stream_end,
 )
+from app.api.chat_persistence import (
+    VISIBLE_IN_HISTORY,
+    TurnIntent,
+    TurnRecord,
+    finalize_turn,
+    start_turn,
+)
+from app.api.chat_session_ops import PreparedTurn, _prepare_edit_branch, _prepare_regenerate
 from app.api.deps import get_current_user, get_db
 from app.api.deps_chat_auth import get_chat_principal
+from app.chat_runs.event_log import RunEventLog, get_run_event_log
+from app.chat_runs.manager import run_registry
+from app.chat_runs.runner import RunStopSignal, StopSignal, pump_run
+from app.chat_runs.stream import tail_run
 from app.config import get_settings
+from app.context_graph.search import resolution_display
+from app.llm.errors import GENERIC as GENERIC_PROVIDER_ERROR
+from app.llm.errors import classify_llm_error
 from app.llm.factory import get_available_chat_models
 from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, Tenant
-from app.models.schemas import ChatAttachmentOut, ChatMessage, ChatRequest
+from app.models.schemas import ChatAttachmentOut, ChatRequest
 from app.rag.persona import load_persona_for_scope
 from app.security.guardrails import redact_pii, redact_tenant_leaks
 from app.security.query_scope import QueryScope, resolve_query_scope
+from app.security.stream_redactor import StreamRedactor
 from app.security.tenant import enforce_tenant_access
-from app.timeutil import utc_isoformat, utc_now_naive
+from app.timeutil import utc_isoformat
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = get_logger(__name__)
+
+MAX_MERGED_TOKEN_CHARS = 2048
+PLAIN_TURN = TurnIntent()
 
 
 @router.get("/llm/models")
@@ -132,84 +156,6 @@ def _retrieved_chunk_ids(chunks: list[dict] | None) -> list[str]:
     return ids
 
 
-def _save_messages_to_session(
-    db: Session,
-    session_id: int,
-    user_id: int,
-    user_message: str,
-    assistant_message: str,
-    parent_message_id: int | None = None,
-    attachments_json: str | None = None,
-    *,
-    citations_json: str | None = None,
-    confidence: float | None = None,
-    model_id: str | None = None,
-    node_timings_json: str | None = None,
-    agent_trace_json: str | None = None,
-    skip_user_message_save: bool = False,
-) -> dict | None:
-    """Save a completed exchange and return the persisted message and session metadata."""
-    session = db.scalar(
-        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
-    )
-    if not session:
-        logger.warning("chat_session_not_found", session_id=session_id)
-        return
-
-    if not skip_user_message_save:
-        user_msg = ChatMessageDB(
-            session_id=session_id,
-            role="user",
-            content=user_message,
-            parent_message_id=parent_message_id,
-            attachments_json=attachments_json,
-        )
-        db.add(user_msg)
-    else:
-        user_msg = None
-    assistant_msg = ChatMessageDB(
-        session_id=session_id,
-        role="assistant",
-        content=assistant_message,
-        parent_message_id=parent_message_id,
-        citations_json=citations_json,
-        confidence=confidence,
-        model_id=model_id,
-        node_timings_json=node_timings_json,
-        agent_trace_json=agent_trace_json,
-    )
-    db.add(assistant_msg)
-
-    session.updated_at = utc_now_naive()
-
-    if session.title == "New Chat" and len(user_message) > 0:
-        session.title = user_message[:50] + ("..." if len(user_message) > 50 else "")
-
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    if user_msg is not None:
-        db.refresh(user_msg)
-    db.refresh(assistant_msg)
-    db.refresh(session)
-    logger.info("messages_saved_to_session", session_id=session_id)
-    return {
-        "user_message_id": user_msg.id if user_msg is not None else None,
-        "assistant_message_id": assistant_msg.id,
-        "user_created_at": user_msg.created_at if user_msg is not None else None,
-        "assistant_created_at": assistant_msg.created_at,
-        "session": {
-            "id": session.id,
-            "title": session.title,
-            "updated_at": session.updated_at,
-            "is_resolved": session.is_resolved,
-            "scope_mode": getattr(session, "scope_mode", None) or "scoped",
-        },
-    }
-
-
 def _persistence_done_fields(persisted: dict) -> dict:
     """Serialize session persistence metadata into additive SSE done fields."""
     user_created_at = persisted["user_created_at"]
@@ -225,8 +171,12 @@ def _persistence_done_fields(persisted: dict) -> dict:
     }
 
 
-def _sse_error(code: str, message: str) -> bytes:
-    return format_sse("error", {"code": code, "message": message})
+def _sse_error(code: str, message: str, retryable: bool = True) -> bytes:
+    return format_sse("error", {"code": code, "message": message, "retryable": retryable})
+
+
+def _sse_provider_error(info: dict) -> bytes:
+    return _sse_error(info["code"], info["message"], info["retryable"])
 
 
 async def _stream_word_answer(
@@ -258,8 +208,29 @@ async def _stream_clarify_response(
     payload: ChatRequest,
     current_user: dict,
     attachments_json_str: str | None,
+    *,
+    intent: TurnIntent = PLAIN_TURN,
+    run_id: str | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Fast-path stream for gatekeeper clarification without full graph invoke."""
+    run_id = run_id or str(uuid.uuid4())
+    turn: TurnRecord | None = None
+    if payload.session_id:
+        turn = start_turn(
+            db,
+            run_id=run_id,
+            session_id=payload.session_id,
+            user_id=current_user["id"],
+            user_message=payload.message,
+            parent_message_id=payload.parent_message_id,
+            attachments_json=attachments_json_str,
+            model_id=payload.model_id,
+            intent=intent,
+        )
+        if turn is None:
+            yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the chat session.", retryable=False)
+            return
+    yield _run_started_frame(run_id, turn)
     yield format_sse("status", {"stage": "clarify", "message": "Preparing clarification…"})
     safe = redact_pii(clarification)
     async for chunk in _stream_word_answer(
@@ -274,25 +245,44 @@ async def _stream_clarify_response(
         "confidence": 1.0,
         "answer": safe,
         "agent_mode": normalize_agent_mode(payload.agent_mode, research_mode=payload.research_mode),
+        "run_id": run_id,
     }
-    if payload.session_id:
-        persisted = _save_messages_to_session(
-            db=db,
-            session_id=payload.session_id,
-            user_id=current_user["id"],
-            user_message=payload.message,
-            assistant_message=safe,
-            parent_message_id=payload.parent_message_id,
-            attachments_json=attachments_json_str,
-            confidence=1.0,
-            model_id=payload.model_id,
-            skip_user_message_save=payload.skip_user_message_save,
-        )
+    if turn is not None:
+        persisted = finalize_turn(turn, status="completed", content=safe, confidence=1.0)
         if persisted is None:
             yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the completed chat session.")
             return
         done_payload.update(_persistence_done_fields(persisted))
     yield format_sse("done", done_payload)
+
+
+def _run_started_frame(run_id: str, turn: TurnRecord | None) -> bytes:
+    return format_sse(
+        "run_started",
+        {
+            "run_id": run_id,
+            "user_message_id": turn.user_message_id if turn else None,
+            "assistant_message_id": turn.assistant_message_id if turn else None,
+            "user_created_at": utc_isoformat(turn.user_created_at) if turn and turn.user_created_at else None,
+        },
+    )
+
+
+def _finalize_unfinished_turn(
+    turn: TurnRecord, redactor: StreamRedactor, error_code: str | None, interrupt_reason: str | None
+) -> None:
+    """Terminal write for Stop, disconnect and errors. Runs in a generator `finally`, so it never raises."""
+    status = "failed" if error_code else "interrupted"
+    trace = {"error_code": error_code} if error_code else {"interrupt_reason": interrupt_reason or "disconnect_timeout"}
+    try:
+        finalize_turn(
+            turn,
+            status=status,
+            content=redactor.emitted + redactor.flush(),
+            agent_trace_json=json.dumps(trace),
+        )
+    except Exception as exc:
+        logger.error("chat_turn_finalize_failed", run_id=turn.run_id, status=status, error=str(exc), exc_info=True)
 
 
 def _invoke_graph_to_queue(agent, invoke_input: dict, config: dict, stream_queue: queue.Queue) -> dict:
@@ -306,6 +296,55 @@ def _normalize_ws(text: str) -> str:
     return " ".join(text.split())
 
 
+def _drain_queued_tokens(first: str, stream_queue: queue.Queue) -> tuple[str, object | None]:
+    """Merge tokens already waiting in the queue; return the merged text and the first non-token item."""
+    parts = [first]
+    size = len(first)
+    while size < MAX_MERGED_TOKEN_CHARS:
+        try:
+            item = stream_queue.get_nowait()
+        except queue.Empty:
+            break
+        if not isinstance(item, str):
+            return "".join(parts), item
+        parts.append(item)
+        size += len(item)
+    return "".join(parts), None
+
+
+def _token_frames(text: str) -> list[bytes]:
+    return [
+        format_sse("token", {"text": text[i : i + MAX_MERGED_TOKEN_CHARS]})
+        for i in range(0, len(text), MAX_MERGED_TOKEN_CHARS)
+    ]
+
+
+def _frames_for_item(item, redactor: StreamRedactor) -> list[bytes]:
+    if is_answer_reset_event(item):
+        redactor.reset()
+        return [format_sse("answer_reset", {"reason": item["reason"], "pass": item["pass"]})]
+    if is_status_event(item):
+        frames = _token_frames(redactor.flush())
+        frames.append(format_sse("status", {"stage": item["stage"], "message": item.get("message", "")}))
+        return frames
+    if is_agent_step_event(item):
+        frames = _token_frames(redactor.flush())
+        frames.append(
+            format_sse(
+                "agent_step",
+                {
+                    "step": item.get("step", ""),
+                    "detail": item.get("detail", ""),
+                    "data": item.get("data"),
+                    "mode": item.get("mode"),
+                    "step_kind": item.get("step_kind"),
+                },
+            )
+        )
+        return frames
+    return _token_frames(redactor.feed(item))
+
+
 async def _stream_chat_response(
     agent,
     invoke_input: dict,
@@ -314,10 +353,32 @@ async def _stream_chat_response(
     payload: ChatRequest,
     current_user: dict,
     attachments_json_str: str | None,
-    request: Request,
+    stop: StopSignal,
     query_scope: QueryScope | None = None,
+    *,
+    intent: TurnIntent = PLAIN_TURN,
+    run_id: str | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Stream chat response with true LLM token streaming and pipeline status events."""
+    run_id = run_id or str(uuid.uuid4())
+    turn: TurnRecord | None = None
+    if payload.session_id:
+        turn = start_turn(
+            db,
+            run_id=run_id,
+            session_id=payload.session_id,
+            user_id=current_user["id"],
+            user_message=payload.message,
+            parent_message_id=payload.parent_message_id,
+            attachments_json=attachments_json_str,
+            model_id=payload.model_id,
+            intent=intent,
+        )
+        if turn is None:
+            yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the chat session.", retryable=False)
+            return
+    yield _run_started_frame(run_id, turn)
+
     if query_scope is not None and query_scope.is_all_authorized:
         searched = len(query_scope.searchable_tenant_ids)
         skipped = len(query_scope.skipped_scopes)
@@ -328,58 +389,70 @@ async def _stream_chat_response(
         yield format_sse("status", {"stage": "scope", "message": msg})
 
     stream_queue: queue.Queue = queue.Queue()
-    config = {"configurable": {"stream_queue": stream_queue, "token_queue": stream_queue}}
+    cancel_event = threading.Event()
+    config = {
+        "configurable": {"stream_queue": stream_queue, "token_queue": stream_queue, "cancel_event": cancel_event}
+    }
 
     task = asyncio.create_task(asyncio.to_thread(_invoke_graph_to_queue, agent, invoke_input, config, stream_queue))
-    streamed_text = ""
+    redactor = StreamRedactor(tenant_names)
+    heartbeat_seconds = get_settings().chat_sse_heartbeat_seconds
+    last_sent = time.monotonic()
+    pending_item = None
+    finalized = turn is None
+    error_code: str | None = None
+    interrupt_reason: str | None = None
     try:
         while True:
-            if await request.is_disconnected():
-                task.cancel()
-                logger.info("chat_stream_client_disconnected", streamed_chars=len(streamed_text))
+            interrupt_reason = await stop.stop_reason()
+            if interrupt_reason:
+                cancel_event.set()
+                logger.info("chat_run_stopped", reason=interrupt_reason, streamed_chars=len(redactor.emitted))
                 return
 
-            try:
-                item = await asyncio.to_thread(stream_queue.get, True, 0.5)
-            except queue.Empty:
-                continue
+            if pending_item is not None:
+                item, pending_item = pending_item, None
+            else:
+                try:
+                    item = await asyncio.to_thread(stream_queue.get, True, 0.5)
+                except queue.Empty:
+                    if time.monotonic() - last_sent >= heartbeat_seconds:
+                        last_sent = time.monotonic()
+                        yield SSE_PING
+                    continue
 
             if is_stream_end(item):
+                for frame in _token_frames(redactor.flush()):
+                    yield frame
                 break
-            if is_answer_reset_event(item):
-                streamed_text = ""
-                yield format_sse("answer_reset", {"reason": item["reason"], "pass": item["pass"]})
-                continue
-            if is_status_event(item):
-                yield format_sse("status", {"stage": item["stage"], "message": item.get("message", "")})
-                continue
-            if is_agent_step_event(item):
-                yield format_sse(
-                    "agent_step",
-                    {
-                        "step": item.get("step", ""),
-                        "detail": item.get("detail", ""),
-                        "data": item.get("data"),
-                        "mode": item.get("mode"),
-                        "step_kind": item.get("step_kind"),
-                    },
-                )
-                continue
+            if isinstance(item, str):
+                item, pending_item = _drain_queued_tokens(item, stream_queue)
 
-            streamed_text += item
-            yield format_sse("token", {"text": item})
+            frames = _frames_for_item(item, redactor)
+            for frame in frames:
+                yield frame
+            if frames:
+                last_sent = time.monotonic()
 
         try:
             result = await task
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, ChatCancelled):
+            logger.info("chat_run_cancelled", node="route", streamed_chars=len(redactor.emitted))
             return
         except Exception as exc:
-            logger.error("chat_invoke_failed", error=str(exc), exc_info=True)
-            yield _sse_error("STREAM_FAILED", "Something went wrong while processing your question.")
+            info = classify_llm_error(exc)
+            logger.error("chat_invoke_failed", error=str(exc), error_code=info.code, exc_info=True)
+            if info is GENERIC_PROVIDER_ERROR:
+                error_code = "STREAM_FAILED"
+                yield _sse_error(error_code, info.message)
+            else:
+                error_code = info.code
+                yield _sse_provider_error(info.as_dict())
             return
 
+        streamed_text = redactor.emitted
         if not streamed_text and result and not result.get("error_node"):
-            answer = redact_tenant_leaks(result.get("final_answer", {}).get("answer", ""), tenant_names)
+            answer = redact_pii(redact_tenant_leaks(result.get("final_answer", {}).get("answer", ""), tenant_names))
             async for chunk in _stream_word_answer(
                 answer,
                 [],
@@ -389,7 +462,9 @@ async def _stream_chat_response(
                 yield chunk
 
         if result.get("error_node"):
-            yield _sse_error("PIPELINE_ERROR", "Something went wrong while processing your question.")
+            detail = result.get("error_detail") or GENERIC_PROVIDER_ERROR.as_dict()
+            error_code = detail["code"]
+            yield _sse_provider_error(detail)
             return
 
         final_answer = result.get("final_answer") or {}
@@ -424,25 +499,25 @@ async def _stream_chat_response(
         done_payload["context_graph_result_count"] = result.get("context_graph_result_count", 0)
         done_payload["context_graph_latency_ms"] = result.get("context_graph_latency_ms", 0)
         done_payload["context_graph_degraded"] = result.get("context_graph_degraded", False)
+        graph_facts = resolution_display(result.get("retrieved_chunks"))
+        done_payload.update(graph_facts)
         done_payload["agent_mode"] = result.get("agent_mode", "pipeline")
         if result.get("mode_summary") is not None:
             done_payload["mode_summary"] = result.get("mode_summary")
 
-        if payload.session_id:
-            persisted = _save_messages_to_session(
-                db=db,
-                session_id=payload.session_id,
-                user_id=current_user["id"],
-                user_message=payload.message,
-                assistant_message=safe_answer,
-                parent_message_id=payload.parent_message_id,
-                attachments_json=attachments_json_str,
+        done_payload["run_id"] = run_id
+        if turn is not None:
+            finalized = True
+            persisted = finalize_turn(
+                turn,
+                status="completed",
+                content=safe_answer,
                 citations_json=json.dumps(citations) if citations else None,
                 confidence=confidence,
-                model_id=payload.model_id,
                 node_timings_json=json.dumps(node_timings) if node_timings else None,
                 agent_trace_json=json.dumps(
                     {
+                        "answer_revised": done_payload["answer_revised"],
                         "agent_mode": result.get("agent_mode"),
                         "mode_summary": result.get("mode_summary") or final_answer.get("mode_summary"),
                         "agent_steps": result.get("agent_steps") or [],
@@ -454,11 +529,11 @@ async def _stream_chat_response(
                         "context_graph_result_count": result.get("context_graph_result_count", 0),
                         "context_graph_latency_ms": result.get("context_graph_latency_ms", 0),
                         "context_graph_degraded": result.get("context_graph_degraded", False),
+                        **resolution_display(result.get("retrieved_chunks")),
                         "cited_chunk_ids": [str(c["id"]) for c in citations if c.get("id")],
                         "retrieved_chunk_ids": _retrieved_chunk_ids(result.get("retrieved_chunks")),
                     }
                 ),
-                skip_user_message_save=payload.skip_user_message_save,
             )
             if persisted is None:
                 yield _sse_error("SESSION_SAVE_FAILED", "Unable to save the completed chat session.")
@@ -469,14 +544,19 @@ async def _stream_chat_response(
         logger.info("chat_response_ready", confidence=confidence, citation_count=len(citations))
 
     except asyncio.CancelledError:
+        cancel_event.set()
         task.cancel()
         raise
     except Exception as e:
         logger.error("chat_stream_error", error=str(e), exc_info=True)
-        yield _sse_error("STREAM_FAILED", "Stream failed")
+        error_code = "STREAM_FAILED"
+        yield _sse_error(error_code, "Stream failed")
     finally:
         if not task.done():
+            cancel_event.set()
             task.cancel()
+        if not finalized:
+            _finalize_unfinished_turn(turn, redactor, error_code, interrupt_reason)
 
 
 def _build_invoke_input(
@@ -486,6 +566,7 @@ def _build_invoke_input(
     *,
     persona_prompt: str | None = None,
     query_scope: QueryScope | None = None,
+    task_id: int | None = None,
 ) -> dict:
     resolved_mode = normalize_agent_mode(
         payload.agent_mode,
@@ -497,6 +578,7 @@ def _build_invoke_input(
         "message": payload.message,
         "tenant_id": payload.tenant_id if scope is None else scope.tenant_id,
         "project_id": payload.project_id if scope is None else scope.project_id,
+        "task_id": task_id,
         "scope_mode": payload.scope_mode if scope is None else scope.scope_mode,
         "chat_history": chat_history,
         "attachments": processed_attachments,
@@ -632,13 +714,11 @@ async def chat(
         )
 
     chat_history = [{"role": msg.role, "content": msg.content} for msg in payload.chat_history]
-    effective_message = payload.message
-    effective_parent_id = payload.parent_message_id
-    skip_user_save = payload.skip_user_message_save
-
+    run_id = str(uuid.uuid4())
+    structlog.contextvars.bind_contextvars(run_id=run_id)
+    intent = PLAIN_TURN
+    prepared: PreparedTurn | None = None
     if payload.session_id and payload.regenerate_assistant_message_id:
-        from app.api.chat_session_ops import _prepare_regenerate  # noqa: PLC0415
-
         prepared = _prepare_regenerate(
             db,
             session_id=payload.session_id,
@@ -647,10 +727,7 @@ async def chat(
         )
         if not prepared:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
-        effective_message, chat_history, effective_parent_id, skip_user_save = prepared
     elif payload.session_id and payload.edit_user_message_id:
-        from app.api.chat_session_ops import _prepare_edit_branch  # noqa: PLC0415
-
         prepared = _prepare_edit_branch(
             db,
             session_id=payload.session_id,
@@ -660,20 +737,19 @@ async def chat(
         )
         if not prepared:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
-        effective_message, chat_history, effective_parent_id, skip_user_save = prepared
 
-    payload = payload.model_copy(
-        update={
-            "message": effective_message,
-            "parent_message_id": effective_parent_id,
-            "skip_user_message_save": skip_user_save,
-            "chat_history": [
-                ChatMessage(role=m["role"], content=m["content"])  # type: ignore[arg-type]
-                for m in chat_history
-            ],
+    update: dict = {"skip_user_message_save": False}
+    if prepared is not None:
+        intent = prepared.intent
+        update = {
+            "message": prepared.message,
+            "parent_message_id": prepared.parent_message_id,
+            "skip_user_message_save": True,
+            "chat_history": prepared.history,
         }
-    )
+    payload = payload.model_copy(update=update)
     chat_history = [{"role": msg.role, "content": msg.content} for msg in payload.chat_history]
+    session_task_id: int | None = None
 
     if payload.session_id:
         session = db.scalar(
@@ -701,6 +777,8 @@ async def chat(
             if session.tenant_id is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
             enforce_tenant_access(session.tenant_id, current_user["tenant_ids"])
+            # Task-scoped conversation memory recall (ADR-0007); only for scoped sessions.
+            session_task_id = session.task_id
             if payload.tenant_id != session.tenant_id:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -730,6 +808,7 @@ async def chat(
                         .where(
                             ChatMessageDB.session_id == payload.session_id,
                             ChatMessageDB.parent_message_id == payload.parent_message_id,
+                            VISIBLE_IN_HISTORY,
                         )
                         .order_by(ChatMessageDB.created_at)
                     ).all()
@@ -742,6 +821,7 @@ async def chat(
                     .where(
                         ChatMessageDB.session_id == payload.session_id,
                         ChatMessageDB.parent_message_id.is_(None),
+                        VISIBLE_IN_HISTORY,
                     )
                     .order_by(ChatMessageDB.created_at)
                 ).all()
@@ -762,19 +842,24 @@ async def chat(
         )
         attachments_json_str = json.dumps([a.model_dump() for a in payload.attachments])
 
+    log = get_run_event_log()
+    await log.touch_subscriber(run_id)
+    stop = RunStopSignal(log, run_id, settings.chat_disconnect_grace_seconds)
+    run_db = Session(bind=db.get_bind())
+
     pre_state = _gatekeeper_precheck(payload, chat_history, processed_attachments)
     if pre_state.get("needs_clarification"):
         clarification = pre_state.get("clarification") or "Can you clarify your question?"
-        return StreamingResponse(
-            _stream_clarify_response(
-                clarification,
-                db,
-                payload,
-                current_user,
-                attachments_json_str,
-            ),
-            media_type="text/event-stream",
+        frames = _stream_clarify_response(
+            clarification,
+            run_db,
+            payload,
+            current_user,
+            attachments_json_str,
+            intent=intent,
+            run_id=run_id,
         )
+        return _start_run_response(log, run_id, frames, stop, run_db)
 
     persona_prompt = None
     if not query_scope.is_all_authorized and payload.tenant_id is not None:
@@ -786,23 +871,45 @@ async def chat(
         processed_attachments,
         persona_prompt=persona_prompt,
         query_scope=query_scope,
+        task_id=session_task_id,
     )
     membership = current_user["tenant_ids"] or [-1]
     other_tenant_names = list(
         db.scalars(select(Tenant.name).where(~Tenant.id.in_(membership))).all()
     )
 
+    frames = _stream_chat_response(
+        agent=agent,
+        invoke_input=invoke_input,
+        tenant_names=other_tenant_names,
+        db=run_db,
+        payload=payload,
+        current_user=current_user,
+        attachments_json_str=attachments_json_str,
+        stop=stop,
+        query_scope=query_scope,
+        intent=intent,
+        run_id=run_id,
+    )
+    return _start_run_response(log, run_id, frames, stop, run_db)
+
+
+async def _produce_run(
+    log: RunEventLog, run_id: str, frames: AsyncGenerator[bytes, None], stop: StopSignal, run_db: Session
+) -> None:
+    try:
+        await pump_run(log, run_id, frames, stop)
+    finally:
+        run_db.close()
+
+
+def _start_run_response(
+    log: RunEventLog, run_id: str, frames: AsyncGenerator[bytes, None], stop: StopSignal, run_db: Session
+) -> StreamingResponse:
+    """The run outlives this response: reloads and other tabs reattach through `/api/chat/runs/{run_id}/events`."""
+    run_registry.start(run_id, _produce_run(log, run_id, frames, stop, run_db))
     return StreamingResponse(
-        _stream_chat_response(
-            agent=agent,
-            invoke_input=invoke_input,
-            tenant_names=other_tenant_names,
-            db=db,
-            payload=payload,
-            current_user=current_user,
-            attachments_json_str=attachments_json_str,
-            request=request,
-            query_scope=query_scope,
-        ),
+        tail_run(log, run_id, 0, heartbeat_seconds=get_settings().chat_sse_heartbeat_seconds),
         media_type="text/event-stream",
+        headers=SSE_HEADERS,
     )

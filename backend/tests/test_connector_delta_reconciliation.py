@@ -6,8 +6,9 @@ import json
 from collections.abc import Generator
 from datetime import datetime, timedelta
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -167,6 +168,164 @@ class TestAzureDevOpsPartialFailure:
         assert len(result.errors) == 1
         assert _deleted_names(ledger) == {"Good/work-items/2"}
         assert "Bad/work-items/9" in _ledger_names(db_session, inst)
+
+    @pytest.mark.parametrize("prior_cursor", [None, T0])
+    async def test_failed_project_does_not_advance_cursor(self, db_session, ledger, prior_cursor):
+        inst = _make_instance(
+            db_session,
+            "azure_devops",
+            {"organization": "org", "projects": ["Good", "Bad"], "source_types": ["work_items"]},
+        )
+        syncer = AzureDevOpsSyncer(inst)
+
+        async def fake_work_items(**kwargs: Any) -> tuple[int, datetime | None]:
+            if kwargs["project"] == "Bad":
+                raise RuntimeError("Bad unavailable")
+            return 1, T1
+
+        syncer._sync_work_items = fake_work_items
+        syncer._save_delta_cursor = AsyncMock()
+        with (
+            patch.object(AzureDevOpsSyncer, "_base_url", return_value="https://dev.azure.com/org"),
+            patch.object(AzureDevOpsSyncer, "_get_delta_cursor", return_value=prior_cursor),
+        ):
+            result = await syncer.sync()
+
+        assert len(result.errors) == 1
+        syncer._save_delta_cursor.assert_not_called()
+
+    async def test_complete_run_advances_cursor(self, db_session, ledger):
+        inst = _make_instance(
+            db_session,
+            "azure_devops",
+            {"organization": "org", "projects": ["Good"], "source_types": ["work_items"]},
+        )
+        syncer = AzureDevOpsSyncer(inst)
+
+        async def fake_work_items(**kwargs: Any) -> tuple[int, datetime | None]:
+            return 1, T1
+
+        syncer._sync_work_items = fake_work_items
+        syncer._save_delta_cursor = AsyncMock()
+        with (
+            patch.object(AzureDevOpsSyncer, "_base_url", return_value="https://dev.azure.com/org"),
+            patch.object(AzureDevOpsSyncer, "_get_delta_cursor", return_value=T0),
+        ):
+            result = await syncer.sync()
+
+        assert result.errors == []
+        syncer._save_delta_cursor.assert_awaited_once_with(T1)
+
+
+class TestAzureDevOpsSourceTypes:
+    @pytest.mark.parametrize(
+        ("enabled", "unlisted_name", "unlisted_type"),
+        [
+            ("wiki", "Proj/work-items/7", "ado_work_item"),
+            ("work_items", "Proj/wiki/Docs/Runbook", "ado_wiki"),
+        ],
+    )
+    async def test_disabled_source_type_is_not_reconciled(
+        self, db_session, ledger, enabled, unlisted_name, unlisted_type
+    ):
+        inst = _make_instance(
+            db_session,
+            "azure_devops",
+            {"organization": "org", "projects": ["Proj"], "source_types": [enabled]},
+        )
+        record_item(
+            connector_instance_id=inst.id,
+            source_name=unlisted_name,
+            source_type=unlisted_type,
+            content_hash="h",
+            seen_at=datetime.utcnow() - timedelta(hours=1),
+        )
+        syncer = AzureDevOpsSyncer(inst)
+
+        async def fake_work_items(**kwargs: Any) -> tuple[int, datetime | None]:
+            return 0, None
+
+        async def fake_wikis(**kwargs: Any) -> tuple[int, datetime | None, bool]:
+            return 0, None, True
+
+        syncer._sync_work_items = fake_work_items
+        syncer._sync_wikis = fake_wikis
+        syncer._save_delta_cursor = AsyncMock()
+        with (
+            patch.object(AzureDevOpsSyncer, "_base_url", return_value="https://dev.azure.com/org"),
+            patch.object(AzureDevOpsSyncer, "_get_delta_cursor", return_value=None),
+        ):
+            result = await syncer.sync()
+
+        assert result.errors == []
+        assert _deleted_names(ledger) == set()
+        assert unlisted_name in _ledger_names(db_session, inst)
+
+
+def _wiki_transport(pages_status: int, wiki: dict[str, str] | None = None) -> httpx.MockTransport:
+    listed_wiki = wiki or {"id": "w1", "name": "Docs"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_apis/wiki/wikis"):
+            return httpx.Response(200, json={"value": [listed_wiki]})
+        if request.url.path.endswith("/_apis/wiki/wikis/w1/pages"):
+            return httpx.Response(pages_status, json={"message": "unavailable"})
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+class TestAzureDevOpsWikiFetchFailure:
+    async def _run(self, db_session, pages_status: int, wiki: dict[str, str] | None = None):
+        inst = _make_instance(
+            db_session,
+            "azure_devops",
+            {"organization": "org", "projects": ["Proj"], "source_types": ["wiki"]},
+        )
+        record_item(
+            connector_instance_id=inst.id,
+            source_name="Proj/wiki/Docs/Runbook",
+            source_type="ado_wiki",
+            content_hash="h",
+            seen_at=datetime.utcnow() - timedelta(hours=1),
+        )
+        syncer = AzureDevOpsSyncer(inst)
+        syncer._save_delta_cursor = AsyncMock()
+        real_client = httpx.AsyncClient
+        transport = _wiki_transport(pages_status, wiki)
+        with (
+            patch.object(AzureDevOpsSyncer, "_base_url", return_value="https://dev.azure.com/org"),
+            patch.object(AzureDevOpsSyncer, "_get_delta_cursor", return_value=None),
+            patch(
+                "app.connectors.syncers.azure_devops.httpx.AsyncClient",
+                lambda **kwargs: real_client(transport=transport, **kwargs),
+            ),
+        ):
+            result = await syncer.sync()
+        return inst, syncer, result
+
+    async def test_failed_page_fetch_keeps_wiki_pages_and_cursor(self, db_session, ledger):
+        inst, syncer, result = await self._run(db_session, pages_status=500)
+
+        assert len(result.errors) == 1
+        assert _deleted_names(ledger) == set()
+        assert "Proj/wiki/Docs/Runbook" in _ledger_names(db_session, inst)
+        syncer._save_delta_cursor.assert_not_called()
+
+    async def test_missing_page_tree_skips_wiki_reconcile(self, db_session, ledger):
+        inst, syncer, result = await self._run(db_session, pages_status=404)
+
+        assert result.errors == []
+        assert _deleted_names(ledger) == set()
+        assert "Proj/wiki/Docs/Runbook" in _ledger_names(db_session, inst)
+        syncer._save_delta_cursor.assert_awaited_once()
+
+    async def test_wiki_without_id_skips_wiki_reconcile(self, db_session, ledger):
+        inst, _syncer, result = await self._run(db_session, pages_status=200, wiki={"name": "Docs"})
+
+        assert result.errors == []
+        assert _deleted_names(ledger) == set()
+        assert "Proj/wiki/Docs/Runbook" in _ledger_names(db_session, inst)
 
 
 class TestOneNoteSkippedSection:

@@ -184,6 +184,10 @@ def upsert_chunks_versioned(
             value = meta.get(key)
             if value is not None and value != "":
                 payload[key] = str(value)
+        # Promote task_id to top-level for task-scoped conversation memory (ADR-0007).
+        task_value = meta.get("task_id")
+        if task_value is not None and task_value != "":
+            payload["task_id"] = str(task_value)
         if repo is not None:
             payload["repo"] = repo
         if repo_provider is not None:

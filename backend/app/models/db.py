@@ -483,6 +483,25 @@ class ApiKey(Base):
     project: Mapped["Project | None"] = relationship()
 
 
+class Task(Base):
+    """A unit of work under a project. Groups chat sessions for cross-session memory (ADR-0007)."""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(255), default="New Task")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # "open" | "done"
+    created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
+
+    tenant: Mapped[Tenant] = relationship()
+    project: Mapped[Project | None] = relationship()
+    created_by_user: Mapped[User] = relationship()
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
@@ -491,6 +510,7 @@ class ChatSession(Base):
     scope_mode: Mapped[str] = mapped_column(String(32), default="scoped", index=True)
     tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), default="New Chat")
     is_resolved: Mapped[bool] = mapped_column(default=False)
     in_memory: Mapped[bool] = mapped_column(default=False)
@@ -500,6 +520,7 @@ class ChatSession(Base):
     user: Mapped[User] = relationship()
     tenant: Mapped[Tenant | None] = relationship()
     project: Mapped[Project | None] = relationship()
+    task: Mapped[Task | None] = relationship()
     messages: Mapped[list["ChatMessageDB"]] = relationship(back_populates="session", cascade="all,delete-orphan", order_by="ChatMessageDB.created_at")
 
 
@@ -521,6 +542,9 @@ class ChatMessageDB(Base):
     model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     node_timings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "streaming" | "completed" | "interrupted" | "failed" (STREAM-004)
+    status: Mapped[str] = mapped_column(String(16), default="completed", server_default="completed")
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
@@ -597,6 +621,7 @@ class KgEntityChunk(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_task_tables()
     _ensure_chat_session_columns()
     _ensure_chat_message_columns()
     _ensure_tenant_index_columns()
@@ -691,6 +716,8 @@ def _ensure_chat_session_columns() -> None:
         statements.append(
             "ALTER TABLE chat_sessions ADD COLUMN scope_mode VARCHAR(32) NOT NULL DEFAULT 'scoped'"
         )
+    if "task_id" not in columns:
+        statements.append("ALTER TABLE chat_sessions ADD COLUMN task_id INTEGER")
 
     if not statements:
         # Still may need to widen tenant_id nullability for all_authorized sessions.
@@ -808,6 +835,13 @@ def _ensure_automation_tables() -> None:
         Base.metadata.create_all(bind=engine, tables=tables)
 
 
+def _ensure_task_tables() -> None:
+    """Create the tasks table for local databases that skip Alembic (ADR-0007)."""
+    inspector = inspect(engine)
+    if "tasks" not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine, tables=[Task.__table__])
+
+
 def _ensure_incident_resolution_table() -> None:
     inspector = inspect(engine)
     if "incident_resolutions" not in inspector.get_table_names():
@@ -916,6 +950,11 @@ def _ensure_chat_message_columns() -> None:
         statements.append("ALTER TABLE chat_messages ADD COLUMN node_timings_json TEXT")
     if "agent_trace_json" not in columns:
         statements.append("ALTER TABLE chat_messages ADD COLUMN agent_trace_json TEXT")
+    if "status" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'completed'")
+    if "run_id" not in columns:
+        statements.append("ALTER TABLE chat_messages ADD COLUMN run_id VARCHAR(36)")
+        statements.append("CREATE INDEX IF NOT EXISTS ix_chat_messages_run_id ON chat_messages (run_id)")
 
     if not statements:
         return

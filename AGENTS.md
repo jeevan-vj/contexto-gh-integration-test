@@ -32,6 +32,7 @@ Retries are bounded. `agent_tools` and `web_search` run inside the retrieve path
 - Do not add nodes, tool loops or retrieval paths that bypass `Retrieve` or tenant/project filters without an ADR.
 - Synthesis stays evidence-bound and citation-first. Outputs separate what the team approved from what it applied and verified, and state what the evidence leaves unknown.
 - The chat route (`_invoke_graph_to_queue` in `backend/app/api/chat.py`) owns `STREAM_END`. Ruff blocks the import elsewhere. SSE contract: [`docs/API.md`](docs/API.md#chat).
+- A chat run outlives its HTTP response ([ADR-0006](docs/architecture/ADR-0006-chat-run-decoupled-from-response.md)). Frames go through `app/chat_runs/` so reattach can replay them. Every turn ends `completed`, `interrupted` or `failed`, and only `completed` answers feed history and memory.
 
 ## Environments
 
@@ -86,6 +87,7 @@ Design and recipe: [`docs/CONNECTOR_EXTENSION.md`](docs/CONNECTOR_EXTENSION.md).
 
 - Drafts never write Qdrant. Approve persists one `IncidentResolution` per session (idempotent) and rejects evidence IDs the session never retrieved.
 - Marking a session resolved indexes nothing.
+- Automatic Qdrant writes are allowed only as task-scoped `conversation_memory` (ADR-0007): one chunk per session on a `completed` turn, recalled strictly by `task_id`, ranked below `resolved_incident`. All other memory writes stay human-gated.
 
 ### Schema
 

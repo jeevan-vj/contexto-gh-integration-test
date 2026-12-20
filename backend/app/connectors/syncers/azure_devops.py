@@ -72,6 +72,7 @@ class AzureDevOpsSyncer(BaseSyncer):
         max_updated_at = cursor
         result = SyncResult()
         completed_projects: list[str] = []
+        unlisted_wiki_projects: set[str] = set()
 
         async with httpx.AsyncClient(timeout=60) as client:
             for idx, project in enumerate(projects, start=1):
@@ -91,7 +92,7 @@ class AzureDevOpsSyncer(BaseSyncer):
                             max_updated_at = project_max
 
                     if "wiki" in source_types:
-                        n, wiki_max = await self._sync_wikis(
+                        n, wiki_max, wikis_listed = await self._sync_wikis(
                             client=client,
                             base_url=base_url,
                             project=project,
@@ -101,6 +102,8 @@ class AzureDevOpsSyncer(BaseSyncer):
                         result.items_synced += n
                         if wiki_max and (max_updated_at is None or wiki_max > max_updated_at):
                             max_updated_at = wiki_max
+                        if not wikis_listed:
+                            unlisted_wiki_projects.add(project)
 
                     if "repos" in source_types:
                         n = await self._sync_repos(project)
@@ -111,17 +114,26 @@ class AzureDevOpsSyncer(BaseSyncer):
                     logger.exception("azure_devops_project_sync_error", project=project)
                     result.errors.append(f"{project}: {exc}")
 
-        # Only a cursor-less run lists every item, and only for projects that finished.
+        # Only a cursor-less run lists every item, and only for projects and source types it listed.
         if cursor is None:
+            listed_types = [
+                ledger_type
+                for config_type, ledger_type in (("work_items", "ado_work_item"), ("wiki", "ado_wiki"))
+                if config_type in source_types
+            ]
             for project in completed_projects:
-                for source_type in ("ado_work_item", "ado_wiki"):
+                for source_type in listed_types:
+                    if source_type == "ado_wiki" and project in unlisted_wiki_projects:
+                        continue
                     await self._reconcile_deletes(
                         run_started_at=run_started_at,
                         source_type=source_type,
                         source_name_prefix=f"{project}/",
                     )
 
-        await self._save_delta_cursor(max_updated_at or run_started_at)
+        # One cursor covers every project, so advancing it past a failed project would skip its changes.
+        if not result.errors:
+            await self._save_delta_cursor(max_updated_at or run_started_at)
         self._report_progress("Sync complete", result.items_synced)
         return result
 
@@ -225,7 +237,8 @@ class AzureDevOpsSyncer(BaseSyncer):
         project: str,
         updated_since: datetime | None,
         seen_at: datetime,
-    ) -> tuple[int, datetime | None]:
+    ) -> tuple[int, datetime | None, bool]:
+        """Return (ingested, newest change, whether every wiki's page tree was listed)."""
         resp = await client.get(
             f"{base_url}/{project}/_apis/wiki/wikis?api-version={AZURE_DEVOPS_API_VERSION}",
             headers=self._headers(),
@@ -234,11 +247,13 @@ class AzureDevOpsSyncer(BaseSyncer):
         wikis = resp.json().get("value", [])
         count = 0
         max_updated_at = updated_since
+        listed_all = True
 
         for wiki in wikis:
             wiki_id = wiki.get("id")
             wiki_name = wiki.get("name") or "wiki"
             if not wiki_id:
+                listed_all = False
                 continue
 
             page_resp = await client.get(
@@ -251,8 +266,12 @@ class AzureDevOpsSyncer(BaseSyncer):
                     "api-version": AZURE_DEVOPS_API_VERSION,
                 },
             )
-            if page_resp.status_code != 200:
+            # A 404 can mean an empty wiki or a permission or branch problem, so it is not a complete listing.
+            if page_resp.status_code == 404:
+                listed_all = False
                 continue
+            # Any other failure must fail the project, or reconciliation deletes this wiki's pages.
+            page_resp.raise_for_status()
             root = page_resp.json()
             pages = _flatten_wiki_pages(root)
             for page in pages:
@@ -277,7 +296,7 @@ class AzureDevOpsSyncer(BaseSyncer):
                     seen_at=seen_at,
                 )
                 count += n
-        return count, max_updated_at
+        return count, max_updated_at, listed_all
 
     async def _sync_repos(self, project: str) -> int:
         repos = [str(r).strip() for r in (self.config.get("repos") or []) if str(r).strip()]

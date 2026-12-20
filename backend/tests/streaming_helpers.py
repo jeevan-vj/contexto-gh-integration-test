@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -34,6 +35,15 @@ class FakeStreamingLLM:
         self.endless = endless
         self.yielded = 0
         self.closed = threading.Event()
+
+    @classmethod
+    def from_fixture(cls, path: Path, *, speed: float = 1.0) -> FakeStreamingLLM:
+        """Replay an NDJSON transcript from `tests/fixtures/llm_streams`. `speed=0` drops recorded delays."""
+        lines = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        chunks = [line for line in lines if line["t"] == "chunk"]
+        gaps = [(b["ms"] - a["ms"]) / 1000 for a, b in zip(chunks, chunks[1:])]
+        average_gap = sum(gaps) / len(gaps) if gaps else 0.0
+        return cls([line["text"] for line in chunks], delay_s=average_gap * speed)
 
     def stream(self, _messages) -> Iterator[FakeChunk]:
         try:
@@ -64,6 +74,9 @@ class FakeRequest:
     async def is_disconnected(self) -> bool:
         self.polls += 1
         return self.disconnect_after_polls is not None and self.polls > self.disconnect_after_polls
+
+    async def stop_reason(self) -> str | None:
+        return "client_disconnected" if await self.is_disconnected() else None
 
 
 def drain_queue(token_queue: queue.Queue) -> list:

@@ -115,7 +115,11 @@ class ChatRequest(BaseModel):
     web_search: bool = False
     regenerate_assistant_message_id: int | None = None
     edit_user_message_id: int | None = None
-    skip_user_message_save: bool = False
+    skip_user_message_save: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated and ignored: the server derives this from regenerate and edit requests.",
+    )
 
     @model_validator(mode="after")
     def validate_scope_contract(self) -> "ChatRequest":
@@ -133,7 +137,7 @@ class Citation(BaseModel):
     id: str | None = None
     source_name: str
     source_type: Literal[
-        "document", "video", "email", "resolved_chat", "source_code",
+        "document", "video", "email", "resolved_chat", "conversation_memory", "source_code",
         "github_issue", "github_pr", "github_wiki", "github_discussion", "github_commit",
         "slack_message", "confluence_page", "jira_issue",
         "ado_work_item", "ado_wiki", "sharepoint_document", "sharepoint_page",
@@ -246,6 +250,13 @@ class ChatMessageOut(BaseModel):
     mode_summary: dict[str, Any] | None = None
     agent_steps: list[AgentStepOut] = Field(default_factory=list)
     verification: VerificationOut | None = None
+    context_graph_used: bool = False
+    context_graph_result_count: int = 0
+    context_graph_root_causes: list[str] = Field(default_factory=list)
+    context_graph_actions: list[str] = Field(default_factory=list)
+    answer_revised: bool = False
+    status: Literal["streaming", "completed", "interrupted", "failed"] = "completed"
+    run_id: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -281,6 +292,7 @@ class ChatSessionOut(BaseModel):
     scope_mode: Literal["scoped", "all_authorized"] = "scoped"
     tenant_id: int | None
     project_id: int | None
+    task_id: int | None = None
     title: str
     is_resolved: bool
     in_memory: bool
@@ -298,6 +310,7 @@ class CreateChatSessionRequest(BaseModel):
     scope_mode: Literal["scoped", "all_authorized"] = "scoped"
     tenant_id: int | None = None
     project_id: int | None = None
+    task_id: int | None = None
     title: str = Field(default="New Chat", max_length=255)
 
     @model_validator(mode="after")
@@ -305,6 +318,8 @@ class CreateChatSessionRequest(BaseModel):
         if self.scope_mode == "all_authorized":
             if self.tenant_id is not None or self.project_id is not None:
                 raise ValueError("tenant_id and project_id must be omitted for all_authorized sessions")
+            if self.task_id is not None:
+                raise ValueError("task_id must be omitted for all_authorized sessions")
         elif self.tenant_id is None:
             raise ValueError("tenant_id is required for scoped sessions")
         return self
@@ -313,6 +328,33 @@ class CreateChatSessionRequest(BaseModel):
 class UpdateChatSessionRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     is_resolved: bool | None = None
+    # Omit to leave unchanged, send null to clear, send an int to assign. The endpoint reads
+    # model_fields_set to tell "omitted" from "explicit null".
+    task_id: int | None = None
+
+
+class TaskCreate(BaseModel):
+    tenant_id: int
+    project_id: int | None = None
+    title: str = Field(default="New Task", max_length=255)
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
+    status: Literal["open", "done"] | None = None
+
+
+class TaskOut(BaseModel):
+    id: int
+    tenant_id: int
+    project_id: int | None
+    title: str
+    status: Literal["open", "done"]
+    created_by_user_id: int
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class GitIngestRequest(BaseModel):

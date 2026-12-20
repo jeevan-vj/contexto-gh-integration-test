@@ -6,12 +6,16 @@ alwaysApply: false
 
 # Chat Streaming Workflow
 
-- Preserve the SSE event contract: `status`, `agent_step`, `token`, `answer_reset`, `citation`, `done`, and `error`. Additive fields must be backward compatible.
+- Preserve the SSE event contract: `run_started`, `status`, `agent_step`, `token`, `answer_reset`, `citation`, `done`, `error`, `run_interrupted`, and `snapshot` on reattach. Additive fields must be backward compatible.
 - Only the chat route ends the stream (`STREAM_END` from `_invoke_graph_to_queue`). Graph nodes, including synthesis, never put an end marker on the queue.
+- `/api/chat` frames go through `pump_run` into the run log so they get an `id:` sequence number. Do not write frames straight to the response (ADR-0006).
+- Every turn ends with a stored `status`. Only `completed` assistant rows feed history, drafts and memory (`VISIBLE_IN_HISTORY`).
+- Tests keep `CHAT_RUN_LOG_BACKEND=memory` and dead Redis URLs (`tests/conftest.py`). The default `REDIS_URL` is production Redis.
+- New local-model leak shapes: fix the shared rule in `synthesis.py` (`_is_meta_line`, `_strip_echoed_evidence_suffix`) so streamed and saved text agree, or `answer_revised` turns true.
 - Successful `done` payloads may include persisted `user_message_id` / `assistant_message_id` / timestamps / `session` summary; persist before emitting `done`.
 - Do not stream raw synthesis JSON wrappers to the UI. Local models may return `{"answer": "...", "confidence": ...}` instead of the delimiter format.
 - Keep backend streaming filters, frontend answer normalization, persisted history rendering, and tests aligned when answer shape changes.
 - Use request-scoped model selection through existing backend factories; do not hardcode provider/model assumptions in chat paths.
-- Frontend streaming must keep: scoped stream stores (main/thread), unified rAF flush for tokens+metadata, isolated live bubble, incremental markdown (plain-text tail), coalesced pinned scroll (no smooth scroll while streaming), stop/cancel, inline errors.
+- Frontend streaming must keep: scoped stream stores (main/thread), unified rAF flush for tokens+metadata, isolated live bubble, incremental markdown (plain-text tail), coalesced pinned scroll (no smooth scroll while streaming), Stop through `POST /api/chat/runs/{id}/cancel`, reattach through `streamChatRun`, errors shown on the kept failed row (not in the live bubble).
 - Do not refresh the full session after every send when `done` carries persisted IDs; append optimistically and paginate history via `GET /api/sessions/{id}/messages`.
 - Update tests for parser behavior, done payload fields, persisted message replay, pagination isolation, and mode-specific streaming metadata.

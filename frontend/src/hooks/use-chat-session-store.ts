@@ -26,6 +26,11 @@ type ChatSessionState = {
   nextBeforeId: number | null;
   loading: boolean;
   error: string;
+  /**
+   * Bumped when the transcript must be re-read from `currentSession.messages` (switch, older page,
+   * refresh). Not bumped by `applyDoneSessionUpdate`, so a finished answer keeps its optimistic append.
+   */
+  hydrationVersion: number;
 
   fetchSessions: (
     tenantId?: number | null,
@@ -56,6 +61,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   nextBeforeId: null,
   loading: false,
   error: "",
+  hydrationVersion: 0,
 
   fetchSessions: async (tenantId, projectId, scopeMode = "scoped") => {
     set({ loading: true, error: "" });
@@ -74,7 +80,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       set((state) => ({ sessions: [session, ...state.sessions] }));
       // Auto-select the new session
       const detail = await getChatSession(session.id);
-      set({ currentSession: detail, hasMore: false, nextBeforeId: null });
+      set({ currentSession: detail, hasMore: false, nextBeforeId: null, hydrationVersion: get().hydrationVersion + 1 });
       return session;
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to create session" });
@@ -93,6 +99,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
           hasMore: page.has_more,
           nextBeforeId: page.next_before_id,
           loading: false,
+          hydrationVersion: get().hydrationVersion + 1,
         });
       } catch {
         // Pagination route may be missing on a stale backend; detail still has main-thread messages.
@@ -101,6 +108,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
           hasMore: false,
           nextBeforeId: null,
           loading: false,
+          hydrationVersion: get().hydrationVersion + 1,
         });
       }
     } catch (err) {
@@ -152,6 +160,8 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       set((state) => ({
         sessions: state.sessions.filter((s) => s.id !== sessionId),
         currentSession: state.currentSession?.id === sessionId ? null : state.currentSession,
+        hydrationVersion:
+          state.currentSession?.id === sessionId ? state.hydrationVersion + 1 : state.hydrationVersion,
       }));
     } catch (err) {
       set({ error: err instanceof Error ? err.message : "Failed to delete session" });
@@ -159,7 +169,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   },
 
   clearCurrentSession: () => {
-    set({ currentSession: null, hasMore: false, nextBeforeId: null });
+    set({ currentSession: null, hasMore: false, nextBeforeId: null, hydrationVersion: get().hydrationVersion + 1 });
   },
 
   addMessageToCurrentSession: (message) => {
@@ -228,6 +238,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
           : state.currentSession,
       hasMore: page.has_more,
       nextBeforeId: page.next_before_id,
+      hydrationVersion: state.hydrationVersion + 1,
     }));
   },
 
@@ -250,6 +261,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
         },
         hasMore: page.has_more,
         nextBeforeId: page.next_before_id,
+        hydrationVersion: state.hydrationVersion + 1,
       };
     });
   },
@@ -260,7 +272,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
     
     try {
       const detail = await getChatSession(currentSession.id);
-      set({ currentSession: detail });
+      set({ currentSession: detail, hydrationVersion: get().hydrationVersion + 1 });
       
       // Also update the session in the list (for updated_at and title)
       set((state) => ({

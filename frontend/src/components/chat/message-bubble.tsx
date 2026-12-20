@@ -155,6 +155,62 @@ function AttachmentStrip({ attachments }: { attachments: ChatAttachment[] }) {
   );
 }
 
+function TurnStatusNote({
+  message,
+  onRetry,
+}: {
+  message: ChatMessageWithThread;
+  onRetry?: (message: ChatMessageWithThread) => void;
+}) {
+  const status = message.status ?? "completed";
+  switch (status) {
+    case "completed":
+      return message.answer_revised ? (
+        <p
+          className="text-xs text-sidebar-text-muted"
+          data-testid="answer-revised"
+          title="The saved answer differs from the text streamed while it was generated."
+        >
+          Revised after streaming
+        </p>
+      ) : null;
+    case "interrupted":
+      return (
+        <p className="text-xs text-amber-300" data-testid="turn-status">
+          Stopped. This partial answer is not used as context or saved to memory.
+        </p>
+      );
+    case "streaming":
+      return (
+        <p className="text-xs text-sidebar-text-muted" data-testid="turn-status">
+          Still generating in another window.
+        </p>
+      );
+    case "failed": {
+      const canRetry = Boolean(onRetry && message.id && message.id > 0 && message.retryable !== false);
+      return (
+        <div className="flex items-center gap-3 text-xs" data-testid="turn-status">
+          <span className="text-red-400">Failed before the answer completed.</span>
+          {canRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry?.(message)}
+              className="inline-flex items-center gap-1 text-sidebar-text-muted hover:text-sidebar-text transition-colors"
+            >
+              <RotateCcw size={12} />
+              Retry
+            </button>
+          )}
+        </div>
+      );
+    }
+    default: {
+      const unhandled: never = status;
+      return unhandled;
+    }
+  }
+}
+
 interface MessageBubbleProps {
   message: ChatMessageWithThread;
   onReplyClick?: (message: ChatMessageWithThread, selectedText?: string) => void;
@@ -267,7 +323,8 @@ export const MessageBubble = memo(function MessageBubble({
           />
         )}
         <ModeResultPanel mode={message.agent_mode} summary={message.mode_summary} />
-        {!isThreadMode && onRegenerate && message.id && message.id > 0 && (
+        <TurnStatusNote message={message} onRetry={!isThreadMode ? onRegenerate : undefined} />
+        {!isThreadMode && onRegenerate && message.id && message.id > 0 && message.status !== "failed" && (
           <button
             type="button"
             onClick={() => onRegenerate(message)}

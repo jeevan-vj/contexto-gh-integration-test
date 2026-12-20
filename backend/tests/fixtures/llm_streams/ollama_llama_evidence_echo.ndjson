@@ -1,0 +1,7 @@
+{"t": "meta", "provider": "ollama", "model": "llama3.2:1b", "source": "constructed", "shape": "answers in prose, then echoes the Evidence array instead of the CITATIONS_JSON block"}
+{"t": "chunk", "text": "This matches PG-001 connection pool exhaustion.", "ms": 0}
+{"t": "chunk", "text": " Raise pool_size, enable the PAYMENT_POOL_RETRY_* settings,", "ms": 35}
+{"t": "chunk", "text": " and deploy Payment Gateway v3.2.1 or later before reopening checkout.", "ms": 71}
+{"t": "chunk", "text": "\n\nEvidence:\n[\n  {\n    \"id\": \"shop-2201\",\n", "ms": 104}
+{"t": "chunk", "text": "    \"source_name\": \"tickets/SHOP-2201-resolved-pool-exhaustion.md\",\n    \"source_type\": \"jira_issue\",\n", "ms": 139}
+{"t": "chunk", "text": "    \"snippet\": \"Raised pool_size and enabled PAYMENT_POOL_RETRY_*\"\n  }\n]", "ms": 172}

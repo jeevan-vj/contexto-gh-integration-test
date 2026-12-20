@@ -59,6 +59,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
         settings = get_settings()
 
     provider = settings.llm_provider.lower()
+    timeout = settings.llm_request_timeout_seconds
+    retries = settings.llm_max_retries
 
     match provider:
         case "openai":
@@ -68,6 +70,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 model=settings.openai_chat_model,
                 api_key=settings.openai_api_key,
                 temperature=temperature,
+                timeout=timeout,
+                max_retries=retries,
             )
         case "ollama":
             from langchain_ollama import ChatOllama
@@ -76,6 +80,7 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 model=settings.ollama_chat_model,
                 base_url=settings.ollama_base_url,
                 temperature=temperature,
+                client_kwargs={"timeout": timeout},
             )
         case "anthropic":
             from langchain_anthropic import ChatAnthropic
@@ -84,6 +89,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 model=settings.anthropic_chat_model,
                 api_key=settings.anthropic_api_key,
                 temperature=temperature,
+                default_request_timeout=timeout,
+                max_retries=retries,
             )
         case "azure_openai":
             from langchain_openai import AzureChatOpenAI
@@ -94,14 +101,21 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 api_version=settings.azure_openai_api_version,
                 api_key=settings.azure_openai_api_key,
                 temperature=temperature,
+                timeout=timeout,
+                max_retries=retries,
             )
         case "bedrock":
+            from botocore.config import Config as BotoConfig
             from langchain_aws import ChatBedrockConverse
 
             kwargs: dict = {
                 "model_id": settings.aws_bedrock_chat_model,
                 "region_name": settings.aws_bedrock_region,
                 "temperature": temperature,
+                "config": BotoConfig(
+                    read_timeout=int(timeout),
+                    retries={"max_attempts": retries + 1, "mode": "standard"},
+                ),
             }
             if settings.aws_bedrock_profile:
                 import boto3
@@ -117,6 +131,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 model=settings.gemini_chat_model,
                 google_api_key=settings.google_api_key,
                 temperature=temperature,
+                timeout=timeout,
+                max_retries=retries,
             )
         case "groq":
             from langchain_groq import ChatGroq
@@ -125,6 +141,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 model=settings.groq_chat_model,
                 api_key=settings.groq_api_key,
                 temperature=temperature,
+                request_timeout=timeout,
+                max_retries=retries,
             )
         case "generic_openai":
             from langchain_openai import ChatOpenAI
@@ -134,6 +152,8 @@ def get_chat_llm(settings: Settings | None = None, temperature: float = 0.1) -> 
                 api_key=settings.generic_openai_api_key,
                 model=settings.generic_openai_chat_model,
                 temperature=temperature,
+                timeout=timeout,
+                max_retries=retries,
             )
         case _:
             supported = ", ".join(SUPPORTED_LLM_PROVIDERS)

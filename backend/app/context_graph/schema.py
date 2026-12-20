@@ -92,68 +92,106 @@ WHERE ($label IS NULL OR $label IN labels(n))
 RETURN count(n) AS count
 """
 
-_TRAVERSE_REL_TYPES = (
-    "BELONGS_TO|RESOLVED_BY|HAS_ROOT_CAUSE|HAS_ACTION|VERIFIED_BY|"
-    "SUPPORTED_BY|DERIVED_FROM|HAS_FACT"
-)
 _TRAVERSE_HOP_CAP = 5
 
 
+def _visible(alias: str) -> str:
+    return (
+        f"{alias}.tenant_id = $tenant_id "
+        f"AND ($project_id IS NULL OR {alias}.project_id = $project_id) "
+        f"AND {alias}.valid_from <= $as_of "
+        f"AND ({alias}.valid_to IS NULL OR {alias}.valid_to > $as_of)"
+    )
+
+
 def traverse_evidence_cypher(max_hops: int) -> str:
-    """Static Cypher with a clamped hop depth. Neo4j cannot parameterize *1..n."""
+    """Directed patterns from an incident to its evidence and approved resolution.
+
+    A variable-length undirected walk through BELONGS_TO reaches every other
+    incident in the project. These patterns do not.
+    """
     hops = max(1, min(int(max_hops), _TRAVERSE_HOP_CAP))
-    return """
-MATCH (seed:ContextNode)
-WHERE seed.tenant_id = $tenant_id
-  AND ($project_id IS NULL OR seed.project_id = $project_id)
+    resolution_branch = ""
+    if hops >= 2:
+        resolution_branch = f"""
+UNION
+MATCH (incident)-[r1:RESOLVED_BY]->(res:IncidentResolution)-[r2:SUPPORTED_BY]->(chunk:EvidenceChunk)
+WHERE {_visible("res")}
+  AND {_visible("chunk")}
+  AND {_visible("r1")}
+  AND {_visible("r2")}
+RETURN chunk, 2 AS hops, [type(r1), type(r2)] AS path_rel_types, res AS resolution
+"""
+    cause_list = f"""[
+         (resolution)-[cause_rel:HAS_ROOT_CAUSE]->(cause:RootCause)
+         WHERE {_visible("cause")} AND {_visible("cause_rel")}
+         | {{title: cause.title, ordinal: coalesce(cause.ordinal, 0)}}
+       ]"""
+    action_list = f"""[
+         (resolution)-[action_rel:HAS_ACTION]->(action:ResolutionAction)
+         WHERE {_visible("action")} AND {_visible("action_rel")}
+         | {{title: action.title, ordinal: coalesce(action.ordinal, 0)}}
+       ]"""
+    verification_list = f"""head([
+         (resolution)-[verify_rel:VERIFIED_BY]->(verification:Verification)
+         WHERE {_visible("verification")} AND {_visible("verify_rel")}
+         | verification.summary
+       ])"""
+    return f"""
+MATCH (incident:Incident)
+WHERE {_visible("incident")}
   AND (
-    seed.node_id IN $seed_node_ids
-    OR coalesce(seed.issue_key, '') IN $issue_keys
-    OR coalesce(seed.chunk_id, '') IN $chunk_ids
+    incident.node_id IN $seed_node_ids
+    OR incident.issue_key IN $issue_keys
+    OR EXISTS {{
+      MATCH (incident)-[seed_rel:SUPPORTED_BY]->(seed_chunk:EvidenceChunk)
+      WHERE (seed_chunk.chunk_id IN $chunk_ids OR seed_chunk.node_id IN $seed_node_ids)
+        AND {_visible("seed_chunk")}
+        AND {_visible("seed_rel")}
+    }}
+    OR EXISTS {{
+      MATCH (incident)-[seed_res:RESOLVED_BY]->(seed_resolution:IncidentResolution)
+            -[seed_sup:SUPPORTED_BY]->(seed_chunk:EvidenceChunk)
+      WHERE (
+          seed_chunk.chunk_id IN $chunk_ids
+          OR seed_chunk.node_id IN $seed_node_ids
+          OR seed_resolution.node_id IN $seed_node_ids
+        )
+        AND {_visible("seed_resolution")}
+        AND {_visible("seed_chunk")}
+        AND {_visible("seed_res")}
+        AND {_visible("seed_sup")}
+    }}
+    OR EXISTS {{
+      MATCH (incident)<-[seed_derived:DERIVED_FROM]-(seed_pr:PullRequest)
+            -[seed_rel:SUPPORTED_BY]->(seed_chunk:EvidenceChunk)
+      WHERE (
+          seed_chunk.chunk_id IN $chunk_ids
+          OR seed_chunk.node_id IN $seed_node_ids
+          OR seed_pr.node_id IN $seed_node_ids
+        )
+        AND {_visible("seed_pr")}
+        AND {_visible("seed_chunk")}
+        AND {_visible("seed_derived")}
+        AND {_visible("seed_rel")}
+    }}
   )
-  AND seed.valid_from <= $as_of
-  AND (seed.valid_to IS NULL OR seed.valid_to > $as_of)
-OPTIONAL MATCH path = (seed)-[r:__RELS__*1..__HOPS__]-(linked:EvidenceChunk)""".replace(
-        "__RELS__", _TRAVERSE_REL_TYPES
-    ).replace("__HOPS__", str(hops)) + """
-WHERE linked.tenant_id = $tenant_id
-  AND ($project_id IS NULL OR linked.project_id = $project_id)
-  AND linked.valid_from <= $as_of
-  AND (linked.valid_to IS NULL OR linked.valid_to > $as_of)
-  AND ALL(rel IN relationships(path) WHERE rel.tenant_id = $tenant_id
-        AND rel.valid_from <= $as_of
-        AND (rel.valid_to IS NULL OR rel.valid_to > $as_of))
-  AND ALL(node IN nodes(path) WHERE node.tenant_id = $tenant_id
-        AND ($project_id IS NULL OR node.project_id = $project_id)
-        AND node.valid_from <= $as_of
-        AND (node.valid_to IS NULL OR node.valid_to > $as_of))
-WITH linked, path
-WHERE linked IS NOT NULL
-WITH linked.chunk_id AS chunk_id,
-     length(path) AS hops,
-     coalesce(linked.authority, 'connector') AS authority,
-     linked.valid_to IS NULL AS current,
-     [rel IN relationships(path) | type(rel)] AS path_rel_types
-ORDER BY current DESC,
-         CASE WHEN 'RESOLVED_BY' IN path_rel_types THEN 0 ELSE 1 END,
-         CASE WHEN authority = 'human_approved' THEN 0 ELSE 1 END,
-         hops ASC
-WITH chunk_id, collect({
-    hops: hops,
-    authority: authority,
-    current: current,
-    path_rel_types: path_rel_types
-})[0] AS best
-RETURN chunk_id,
-       best.hops AS hops,
-       best.authority AS authority,
-       best.current AS current,
-       best.path_rel_types AS path_rel_types
-ORDER BY best.current DESC,
-         CASE WHEN 'RESOLVED_BY' IN best.path_rel_types THEN 0 ELSE 1 END,
-         CASE WHEN best.authority = 'human_approved' THEN 0 ELSE 1 END,
-         best.hops ASC
-LIMIT $limit
+CALL (incident) {{
+  MATCH (incident)-[r:SUPPORTED_BY]->(chunk:EvidenceChunk)
+  WHERE {_visible("chunk")}
+    AND {_visible("r")}
+  RETURN chunk, 1 AS hops, [type(r)] AS path_rel_types, null AS resolution
+  {resolution_branch}
+}}
+WITH chunk, hops, path_rel_types, resolution
+RETURN chunk.chunk_id AS chunk_id,
+       hops,
+       coalesce(chunk.authority, 'connector') AS authority,
+       chunk.valid_to IS NULL AS current,
+       path_rel_types,
+       CASE WHEN resolution IS NULL THEN [] ELSE {cause_list} END AS root_causes,
+       CASE WHEN resolution IS NULL THEN [] ELSE {action_list} END AS actions,
+       CASE WHEN resolution IS NULL THEN null ELSE {verification_list} END AS verification
 """
 
 

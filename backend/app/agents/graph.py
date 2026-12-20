@@ -24,10 +24,11 @@ from app.agents.planner import planner_node, route_after_planner
 from app.agents.rerank import rerank_node
 from app.agents.retrieval import retrieval_node
 from app.agents.state import AgentState
-from app.agents.stream_events import emit_status, get_stream_queue
+from app.agents.stream_events import ChatCancelled, emit_status, get_stream_queue, raise_if_cancelled
 from app.agents.synthesis import synthesis_node
 from app.agents.verify import route_after_verify, verify_node
 from app.agents.web_search import web_search_node
+from app.llm.errors import classify_llm_error
 from app.logging import get_logger
 
 logger = get_logger(__name__)
@@ -49,9 +50,11 @@ def _safe_node(name: str, fn):
     """
 
     def wrapper(state: AgentState) -> AgentState:
+        config = get_config()
+        raise_if_cancelled(config)
         timings = dict(state.get("node_timings") or {})
         start = time.perf_counter()
-        emit_status(get_stream_queue(get_config()), name)
+        emit_status(get_stream_queue(config), name)
         try:
             result = fn(state)
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
@@ -59,12 +62,16 @@ def _safe_node(name: str, fn):
             result["node_timings"] = timings
             logger.info("node_completed", node=name, elapsed_ms=elapsed_ms)
             return result
+        except ChatCancelled:
+            logger.info("chat_run_cancelled", node=name, elapsed_ms=round((time.perf_counter() - start) * 1000, 1))
+            raise
         except Exception as exc:
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
             timings[name] = elapsed_ms
             logger.error("node_failed", node=name, error=str(exc), elapsed_ms=elapsed_ms, exc_info=True)
             state["node_timings"] = timings
             state["error_node"] = name
+            state["error_detail"] = classify_llm_error(exc).as_dict()
             state["final_answer"] = dict(SAFE_ERROR_RESPONSE)
             state["needs_clarification"] = False
             return state

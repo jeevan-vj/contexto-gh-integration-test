@@ -149,6 +149,36 @@ class TestGetChatLlm:
         with pytest.raises(ValueError, match="Unknown LLM provider"):
             get_chat_llm(s)
 
+    @pytest.mark.parametrize(
+        ("provider", "target", "expected"),
+        [
+            ("openai", "langchain_openai.ChatOpenAI", {"timeout": 42.0, "max_retries": 3}),
+            ("generic_openai", "langchain_openai.ChatOpenAI", {"timeout": 42.0, "max_retries": 3}),
+            ("azure_openai", "langchain_openai.AzureChatOpenAI", {"timeout": 42.0, "max_retries": 3}),
+            ("ollama", "langchain_ollama.ChatOllama", {"client_kwargs": {"timeout": 42.0}}),
+            ("anthropic", "langchain_anthropic.ChatAnthropic", {"default_request_timeout": 42.0, "max_retries": 3}),
+            ("groq", "langchain_groq.ChatGroq", {"request_timeout": 42.0, "max_retries": 3}),
+            ("gemini", "langchain_google_genai.ChatGoogleGenerativeAI", {"timeout": 42.0, "max_retries": 3}),
+        ],
+    )
+    def test_factory_passes_timeout_and_retries(self, provider, target, expected):
+        mock_cls = MagicMock(return_value=MagicMock())
+        with patch(target, mock_cls, create=True):
+            get_chat_llm(_settings(llm_provider=provider, llm_request_timeout_seconds=42.0, llm_max_retries=3))
+
+        kwargs = mock_cls.call_args.kwargs
+        for key, value in expected.items():
+            assert kwargs[key] == value, key
+
+    def test_bedrock_gets_botocore_timeout_and_retries(self):
+        mock_cls = MagicMock(return_value=MagicMock())
+        with patch("langchain_aws.ChatBedrockConverse", mock_cls, create=True):
+            get_chat_llm(_settings(llm_provider="bedrock", llm_request_timeout_seconds=42.0, llm_max_retries=3))
+
+        config = mock_cls.call_args.kwargs["config"]
+        assert config.read_timeout == 42
+        assert config.retries == {"max_attempts": 4, "mode": "standard"}
+
     def test_temperature_passed_through(self):
         mock_cls = MagicMock(return_value=MagicMock())
         with patch("langchain_openai.ChatOpenAI", mock_cls):

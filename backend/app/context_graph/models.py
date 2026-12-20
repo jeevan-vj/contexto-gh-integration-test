@@ -307,6 +307,9 @@ class GraphHit:
     authority: str = AUTHORITY_CONNECTOR
     current: bool = True
     path_rel_types: tuple[str, ...] = ()
+    root_causes: tuple[str, ...] = ()
+    actions: tuple[str, ...] = ()
+    verification: str | None = None
 
 
 @dataclass

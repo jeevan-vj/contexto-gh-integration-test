@@ -1,0 +1,7 @@
+{"t": "meta", "provider": "ollama", "model": "llama3.2:1b", "source": "constructed", "shape": "CITATIONS_JSON marker without its trailing underscores and an empty JSON answer"}
+{"t": "chunk", "text": "This matches PG-001 connection pool exhaustion. Raise pool_size,", "ms": 0}
+{"t": "chunk", "text": " enable the PAYMENT_POOL_RETRY_* settings, and deploy Payment Gateway", "ms": 44}
+{"t": "chunk", "text": " v3.2.1 or later before reopening checkout.", "ms": 83}
+{"t": "chunk", "text": "\n___CITATIONS_JSON\n", "ms": 120}
+{"t": "chunk", "text": "{\"answer\": \"\", \"citation_ids\": [\"checkout-runbook\"], ", "ms": 158}
+{"t": "chunk", "text": "\"confidence\": 0.4, \"has_sufficient_evidence\": false}", "ms": 197}

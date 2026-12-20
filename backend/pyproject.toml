@@ -79,6 +79,7 @@ markers = [
   "integration: tests that need extra services",
   "neo4j: tests that need a live Neo4j Community instance",
   "slow: long-running tests",
+  "redis: tests that need a live Redis (set CONTEXTO_TEST_REDIS_URL to the dev Redis on :6380)",
 ]
 filterwarnings = [
   "ignore::DeprecationWarning",
@@ -126,6 +127,7 @@ source_modules = [
   "app.automations",
   "app.background",
   "app.briefings",
+  "app.chat_runs",
   "app.connectors",
   "app.context_graph",
   "app.eval",

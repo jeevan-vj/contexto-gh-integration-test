@@ -101,7 +101,11 @@ Do not file these again unless a new run differs.
 
 Tenant 13, project 14, GitHub instance 10. `--check --expect-approval` returned `ok: true` with `graph_resolved_by: true` after the browser approval. The first answer cited the runbook, the known-issues article, closed GitHub issue 1, the README, and pull request 2, and stated window 420. The follow-up cited `resolved_incident_2` and related NL-3104 to CHG-441 and KI-017. The written answer did not restate window 420. The context graph badge did not appear. Neo4j still had NL-3104 `RESOLVED_BY` the approval.
 
-Also observed: the pull request citation text said `Merged: False` after the pull request was merged, and the email point's Qdrant `source_name` is the temp upload filename.
+Also observed, and left as-is:
+
+- Pull request 2 is stored `merged: false` (`backend/app/connectors/syncers/github.py` reads `merged` from the list payload and defaults to false). The citation text says `Merged: False`. State is `closed`.
+- Issue and pull-request chunks have no `file_path`. The file citation is separate: `src/webhook_replay.py` lines 1-20, `WEBHOOK_REPLAY_WINDOW_SEC = 300`, URL `.../blob/HEAD/src/webhook_replay.py`. Issue 3 does not name that file or the window 420. That window stays in the known-issues article and the approved NL-3104 record. Writing it back to GitHub is out of scope.
+- The email point's Qdrant `source_name` is the temp upload filename.
 
 Screenshots: `/tmp/contexto-ui-e2e/northline-01-documents.png` through `northline-05-followup.png`.
 

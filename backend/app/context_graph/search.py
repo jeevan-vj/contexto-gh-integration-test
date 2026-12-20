@@ -153,8 +153,36 @@ def _fetch_chunks_by_ids(
                     "current": current,
                     "authority": hit.authority if hit else "connector",
                     "path_rel_types": path,
+                    "root_causes": list(hit.root_causes) if hit else [],
+                    "actions": list(hit.actions) if hit else [],
+                    "verification": hit.verification if hit else None,
                 },
             }
         )
     result.sort(key=lambda item: item["score"], reverse=True)
     return result
+
+
+def resolution_display(chunks: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """Approved fact strings from graph hits, for the chat done payload."""
+    causes: list[str] = []
+    actions: list[str] = []
+    verification = ""
+    for chunk in chunks or []:
+        graph = chunk.get("context_graph") or {}
+        if not isinstance(graph, dict):
+            continue
+        if not causes:
+            causes = [str(item) for item in (graph.get("root_causes") or []) if str(item).strip()]
+        if not actions:
+            actions = [str(item) for item in (graph.get("actions") or []) if str(item).strip()]
+        if not verification:
+            verification = str(graph.get("verification") or "").strip()
+    payload: dict[str, Any] = {}
+    if causes:
+        payload["context_graph_root_causes"] = causes
+    if actions:
+        payload["context_graph_actions"] = actions
+    if verification:
+        payload["context_graph_verification"] = verification
+    return payload

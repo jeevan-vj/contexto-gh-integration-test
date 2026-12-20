@@ -1,0 +1,7 @@
+{"t": "meta", "provider": "openai", "model": "gpt-4o-mini", "source": "constructed", "shape": "an email address and a card number each split across chunk boundaries"}
+{"t": "chunk", "text": "Escalate to the on-call lead at jordan.lee", "ms": 0}
+{"t": "chunk", "text": "@shopmax.exam", "ms": 19}
+{"t": "chunk", "text": "ple if the pool alarm returns. The failing order used test card 4111 1111", "ms": 41}
+{"t": "chunk", "text": " 1111 1111.", "ms": 60}
+{"t": "chunk", "text": "\n___CITATIONS_JSON___\n", "ms": 82}
+{"t": "chunk", "text": "{\"citation_ids\": [\"checkout-runbook\"], \"confidence\": 0.6, \"has_sufficient_evidence\": true}", "ms": 101}

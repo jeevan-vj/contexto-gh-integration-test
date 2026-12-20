@@ -43,6 +43,49 @@ def _add_messages(db_session: Session, session_id: int, count: int) -> list[Chat
     return messages
 
 
+class TestMessageRunStatus:
+    def test_messages_page_returns_status_and_run_id(
+        self, client: TestClient, db_session: Session, auth_headers: dict,
+        test_user: User, test_tenant: Tenant, test_project: Project,
+    ):
+        session = _create_session(db_session, test_user, test_tenant, test_project)
+        db_session.add_all(
+            [
+                ChatMessageDB(session_id=session.id, role="user", content="q", run_id="run-1"),
+                ChatMessageDB(session_id=session.id, role="assistant", content="partial", status="interrupted",
+                              run_id="run-1"),
+            ]
+        )
+        db_session.commit()
+
+        body = client.get(f"/api/sessions/{session.id}/messages", headers=auth_headers).json()
+
+        assert [(m["status"], m["run_id"]) for m in body["messages"]] == [
+            ("completed", "run-1"),
+            ("interrupted", "run-1"),
+        ]
+
+    def test_messages_page_marks_stale_streaming_interrupted(
+        self, client: TestClient, db_session: Session, auth_headers: dict,
+        test_user: User, test_tenant: Tenant, test_project: Project,
+    ):
+        session = _create_session(db_session, test_user, test_tenant, test_project)
+        stale = ChatMessageDB(session_id=session.id, role="assistant", content="", status="streaming",
+                              created_at=datetime.utcnow() - timedelta(hours=1))
+        fresh = ChatMessageDB(session_id=session.id, role="assistant", content="", status="streaming",
+                              created_at=datetime.utcnow())
+        db_session.add_all([stale, fresh])
+        db_session.commit()
+
+        body = client.get(f"/api/sessions/{session.id}/messages", headers=auth_headers).json()
+        detail = client.get(f"/api/sessions/{session.id}", headers=auth_headers).json()
+
+        assert [m["status"] for m in body["messages"]] == ["interrupted", "streaming"]
+        assert [m["status"] for m in detail["messages"]] == ["interrupted", "streaming"]
+        db_session.expire_all()
+        assert db_session.get(ChatMessageDB, stale.id).status == "interrupted"
+
+
 class TestSessionMessagesPagination:
     def test_returns_newest_page_then_older_page(
         self,

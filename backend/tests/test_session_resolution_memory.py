@@ -69,6 +69,35 @@ def _seed_scoped_session(
     return session
 
 
+def test_incident_draft_ignores_interrupted_answers(
+    client: TestClient,
+    auth_headers: dict,
+    db_session: Session,
+    test_tenant: Tenant,
+    test_project: Project,
+    test_user: User,
+):
+    session = _seed_scoped_session(db_session, test_tenant, test_project, test_user)
+    db_session.add_all(
+        [
+            ChatMessageDB(session_id=session.id, role="user", content="Did SHOP-9999 cause it?"),
+            ChatMessageDB(
+                session_id=session.id,
+                role="assistant",
+                content="SHOP-9999 half answer",
+                status="interrupted",
+                agent_trace_json=json.dumps({"mode_summary": {"environment": "wrong-env"}}),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    payload = client.post(f"/api/incident-memory/sessions/{session.id}/draft", headers=auth_headers).json()
+
+    assert payload["environment"] == "checkout-prod"
+    assert "half answer" not in json.dumps(payload)
+
+
 def test_draft_requires_auth(client: TestClient, db_session: Session, test_tenant: Tenant, test_project: Project, test_user: User):
     session = _seed_scoped_session(db_session, test_tenant, test_project, test_user)
     response = client.post(f"/api/incident-memory/sessions/{session.id}/draft")

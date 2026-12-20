@@ -8,6 +8,7 @@ import type {
   ChatMessageWithThread,
   Citation,
   DonePayload,
+  MessageStatus,
   Verification,
 } from "@/types";
 
@@ -24,9 +25,18 @@ export type ChatMessage = {
   mode_summary?: Record<string, unknown> | null;
   agent_steps?: AgentStep[];
   verification?: Verification | null;
+  context_graph_used?: boolean;
+  context_graph_result_count?: number;
+  context_graph_root_causes?: string[];
+  context_graph_actions?: string[];
   parent_message_id?: number | null;
   reply_count?: number;
   created_at?: string;
+  answer_revised?: boolean;
+  status?: MessageStatus;
+  run_id?: string | null;
+  /** Client-only: whether the error that ended this turn can be retried. */
+  retryable?: boolean;
 };
 
 export type ChatStreamState = {
@@ -44,6 +54,9 @@ export type ChatStreamState = {
   contextGraphUsed: boolean;
   contextGraphResultCount: number;
   contextGraphDegraded: boolean;
+  contextGraphRootCauses: string[];
+  contextGraphActions: string[];
+  contextGraphVerification: string | null;
 };
 
 type ChatStreamActions = {
@@ -78,6 +91,9 @@ const initialStreamFields: ChatStreamState = {
   contextGraphUsed: false,
   contextGraphResultCount: 0,
   contextGraphDegraded: false,
+  contextGraphRootCauses: [],
+  contextGraphActions: [],
+  contextGraphVerification: null,
 };
 
 function normalizeHistory(messages: ChatMessage[] | ChatMessageWithThread[]): ChatMessage[] {
@@ -92,9 +108,17 @@ function normalizeHistory(messages: ChatMessage[] | ChatMessageWithThread[]): Ch
     mode_summary: message.mode_summary,
     agent_steps: message.agent_steps,
     verification: message.verification,
+    context_graph_used: message.context_graph_used,
+    context_graph_result_count: message.context_graph_result_count,
+    context_graph_root_causes: message.context_graph_root_causes,
+    context_graph_actions: message.context_graph_actions,
     parent_message_id: message.parent_message_id,
     reply_count: message.reply_count,
     created_at: message.created_at,
+    answer_revised: message.answer_revised,
+    status: message.status,
+    run_id: message.run_id,
+    retryable: message.retryable,
   }));
 }
 
@@ -122,6 +146,9 @@ export function createChatStreamStore(_scope: StreamScope = "main") {
         contextGraphUsed: payload.context_graph_used ?? state.contextGraphUsed,
         contextGraphResultCount: payload.context_graph_result_count ?? state.contextGraphResultCount,
         contextGraphDegraded: payload.context_graph_degraded ?? state.contextGraphDegraded,
+        contextGraphRootCauses: payload.context_graph_root_causes ?? state.contextGraphRootCauses,
+        contextGraphActions: payload.context_graph_actions ?? state.contextGraphActions,
+        contextGraphVerification: payload.context_graph_verification ?? state.contextGraphVerification,
         statusMessage: "",
       })),
     resetStreamFields: () =>
@@ -139,6 +166,9 @@ export function createChatStreamStore(_scope: StreamScope = "main") {
         contextGraphUsed: false,
         contextGraphResultCount: 0,
         contextGraphDegraded: false,
+        contextGraphRootCauses: [],
+        contextGraphActions: [],
+        contextGraphVerification: null,
       }),
   }));
 }

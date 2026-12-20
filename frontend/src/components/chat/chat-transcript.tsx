@@ -53,6 +53,19 @@ const TranscriptRow = memo(function TranscriptRow({
         onEditSubmit={actions.onEditSubmit}
         onEditCancel={actions.onEditCancel}
       />
+      {message.role === "assistant" && message.context_graph_used ? (
+        <div className="mb-2 ml-12 space-y-1 text-[11px] text-sidebar-text-muted">
+          <span className="inline-flex rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-medium text-cyan-300">
+            Context graph · {message.context_graph_result_count ?? 0} linked
+          </span>
+          {message.context_graph_root_causes?.length ? (
+            <p>Previous resolution: {message.context_graph_root_causes.join("; ")}</p>
+          ) : null}
+          {message.context_graph_actions?.length ? (
+            <p>Approved fix: {message.context_graph_actions.join("; ")}</p>
+          ) : null}
+        </div>
+      ) : null}
       {message.role === "assistant" && message.citations?.length ? (
         <div className="mb-4 ml-12 mt-2">
           <button

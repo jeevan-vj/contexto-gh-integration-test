@@ -132,6 +132,136 @@ Found while comparing Contexto's streaming with t3code (`docs/CHAT_STREAMING_HAR
 
 ## Issue
 
+Backend tests wrote chat run keys to the production Redis and hung the suite
+
+### Symptoms
+
+- The full backend suite hung at `test_chat_clarify_fast_path_skips_graph` after the STREAM-008 run log landed.
+- Chat route tests created `chat:run:<uuid>` streams on `localhost:6379`, the production Redis.
+
+### Root Cause
+
+- Test settings kept `USE_CELERY=true` and the default `REDIS_URL=redis://localhost:6379/0`, so `get_run_event_log()` picked `RedisRunEventLog`.
+- `get_run_event_log()` is `lru_cache`d. Its `redis.asyncio` client bound to the event loop of the first `TestClient`. Later `TestClient` instances run their own loops, and calls on the old client blocked.
+
+### Investigation
+
+The hang started with the STREAM-008 run log. Under test settings `get_run_event_log()` returned `RedisRunEventLog`, and forcing the in-memory backend removed the hang.
+
+### Solution
+
+`backend/tests/conftest.py` sets `CHAT_RUN_LOG_BACKEND=memory`, and points `REDIS_URL` and `CELERY_BROKER_URL` at `redis://127.0.0.1:9/0` so an unmocked Redis call fails instead of reaching 6379 (same pattern as `QDRANT_URL`). `test_chat_runs.py::test_tests_never_use_the_redis_run_log` asserts the backend type.
+
+### Verification
+
+Backend suite 1475 passed, 15 skipped with the dead URLs. The Redis backend test passes with `CONTEXTO_TEST_REDIS_URL=redis://127.0.0.1:6380/15 pytest -m redis tests/test_chat_runs.py`.
+
+### Prevention
+
+Every new client with a production default (`*_URL` in `app/config.py`) needs a dead address in `conftest.py`. Keys already written to 6379 before the fix match `chat:run:*`. Streams that reached a terminal frame expire after an hour; others have no TTL.
+
+### Related Files
+
+`backend/tests/conftest.py`, `backend/app/chat_runs/event_log.py`, `backend/tests/test_chat_runs.py`
+
+### Date
+
+2026-12-18
+
+## Issue
+
+Echoed evidence object saved as an empty answer
+
+### Symptoms
+
+With the `ollama_llama_evidence_echo` stream fixture (prose, then an `Evidence:` JSON array, no delimiter), the saved answer was empty although the user watched a full streamed answer.
+
+### Root Cause
+
+`_parse_synthesis_response` took the first JSON object in the output as the answer envelope. The first object was an echoed evidence item (`id`, `source_name`, `snippet`) with no `answer` key, so the answer became `""`.
+
+### Solution
+
+The envelope check now requires an `answer` key (`backend/app/agents/synthesis.py`). Otherwise parsing falls through to the prose path, which strips the echoed evidence.
+
+### Verification
+
+`test_synthesis_streaming.py::TestParseEvidenceEchoWithoutMarker`, `test_stream_fixtures.py` (9 tests).
+
+### Related Files
+
+`backend/app/agents/synthesis.py`, `backend/tests/fixtures/llm_streams/`
+
+### Date
+
+2026-12-18
+
+## Issue
+
+qwen3.5 streamed `has_sufficient_evidence` and every such answer showed "Revised"
+
+### Symptoms
+
+In the browser on :3100, an insufficient-evidence answer from `qwen3.5` on Ollama showed `**has_sufficient_evidence:** false` while streaming, then the saved answer dropped it and the message showed "Revised after verification" with verification off.
+
+### Root Cause
+
+The model wrote the metadata field as a prose line before `___CITATIONS_JSON___`. The stream filter only cut at the delimiter, while `_clean_answer_text` drops meta lines from the saved answer. The texts differed, so `done.answer_revised` was true.
+
+### Investigation
+
+Rebuilt the streamed text from the dev Redis run log (`chat:run:<id>` on 6380) and diffed it against the saved row. The only difference was the meta line.
+
+### Solution
+
+- `_is_meta_line` is shared by `_clean_answer_text` and the new `_withhold_meta_lines`, which cuts streamed prose at the first meta line and holds back an unfinished last line that could still become one.
+- The saved-message note reads "Revised after streaming", because redaction and cleanup also set `answer_revised`.
+
+### Verification
+
+`test_synthesis_streaming.py::TestInvokeLlmStreamingMetaFieldLine` (3 tests). Live rerun of an insufficient-evidence question: no meta line on screen, streamed and saved text equal after whitespace normalization, no "Revised" note.
+
+### Related Files
+
+`backend/app/agents/synthesis.py`, `frontend/src/components/chat/message-bubble.tsx`
+
+### Date
+
+2026-12-18
+
+## Issue
+
+Failed turn showed the error three times, and Retry dropped the question
+
+### Symptoms
+
+- A provider failure showed "Failed before the answer completed" with Retry, an extra assistant bubble with the error text, and the error banner.
+- After Retry or Regenerate completed, the user's question disappeared from the transcript until reload.
+
+### Root Cause
+
+- `LiveAssistantBubble` still rendered `error` from before STREAM-004, when no failed row was kept.
+- Regenerate and edit remove the user row from in-memory history before sending. `consumeRun` set `skipUser` for them, so `done` never appended it back. A full session refetch after `done` used to hide this; STREAM-010 removed the refetch.
+
+### Solution
+
+- `LiveAssistantBubble` no longer renders errors. The failed row and the input banner cover it.
+- `skipUser` is true only for `resumeRun`, where the user row is on screen. Regenerate and edit re-append the user row with its server id, and `appendTurnMessages` dedups by id.
+
+### Verification
+
+Browser on :3100: `nomic-embed-text` (embedding-only) produced one failed row with Retry; Retry with `qwen3.5` saved a completed answer and kept the question once. `chat-turn.test.ts` covers the dedup rules.
+
+### Related Files
+
+`frontend/src/components/chat/live-assistant-bubble.tsx`, `frontend/src/hooks/use-chat-stream.ts`, `frontend/src/lib/chat-turn.ts`
+
+### Date
+
+2026-12-18
+
+## Issue
+
 Property tests found a source-key collision and a partial-delimiter stream leak
 
 ### Symptoms
@@ -1423,7 +1553,7 @@ Self-registration joined existing tenants by name (EKR-001)
 ### Symptoms
 
 - `POST /api/auth/register` with the `tenant_name` of an existing tenant returned `200` and a JWT.
-- The new user received a `member` role in that tenant without an invitation.
+- The new user received a `member` role in that tenant without an invitation. Registration worked as self-enrollment into any tenant whose name the caller knew.
 
 ### Root Cause
 
@@ -1447,7 +1577,7 @@ Self-registration joined existing tenants by name (EKR-001)
 
 ### Prevention
 
-- Joining an existing tenant requires SSO (`OIDC_DEFAULT_TENANT_ID`) or an admin-managed membership. Do not add name-based joining back.
+- Joining an existing tenant requires SSO (`OIDC_DEFAULT_TENANT_ID`) or an admin-managed membership. Do not add name-based joining or any other self-enrollment path back.
 - E2E and demo scripts fall back to login on `409`. On a database where the tenant exists but the script user does not, that login fails. Create the user through an admin path instead of changing `register`.
 
 ### Related Files
@@ -1492,6 +1622,16 @@ Jira and Confluence incremental syncs deleted unchanged evidence (EKR-004)
 
 - `pytest tests/test_connector_delta_reconciliation.py tests/test_connector_delta.py -q`: 24 passed. All 19 reconciliation tests failed before the change.
 - `pytest -q` (backend): 880 passed, 4 skipped.
+
+### Update 2026-12-19: framework path and Azure DevOps gaps
+
+- Jira and Confluence now run as native framework connectors. Their syncs never delete. Deletes run only in `framework/prune.py`, and the per-instance `full_reconcile_interval_hours` key is not read. `docs/CONNECTOR_EXTENSION.md` Decision 3a describes the current rules.
+- EKR-004 validation review found two Azure DevOps data-loss paths in `backend/app/connectors/syncers/azure_devops.py`:
+  - One cursor covers all projects, and `sync()` saved it even when a project failed. The framework applies the cursor on `completed_with_errors`, so the failed project's changes in that window were never fetched. Fix: skip `_save_delta_cursor` when `result.errors` is non-empty.
+  - `_sync_wikis` skipped a wiki whose page-tree fetch returned non-200, the project still counted as complete, and a cursor-less run then deleted every page of that wiki. Fix: any non-200 other than `404` raises and fails the project. A `404` keeps the project's other work but skips `ado_wiki` reconciliation for it, since the response does not prove the wiki is empty.
+  - A cursor-less run reconciled `ado_work_item` and `ado_wiki` for every finished project, even when that source type was disabled in `source_types` and never listed. A validator probe deleted a work item from a wiki-only instance. Fix: reconcile only enabled source types. A wiki entry without an `id` also skips wiki reconciliation for its project.
+- Tests: `TestAzureDevOpsPartialFailure` cursor cases, `TestAzureDevOpsSourceTypes` and `TestAzureDevOpsWikiFetchFailure` in `backend/tests/test_connector_delta_reconciliation.py`. Each case failed before its fix.
+- Still open: Azure DevOps reconciles only on its first, cursor-less run, so later upstream deletions stay indexed.
 
 ### Prevention
 
@@ -1716,6 +1856,38 @@ A chat that reached verify could fail the whole answer with `PIPELINE_ERROR` and
 ### Related files
 
 `backend/app/agents/verify.py`, `backend/tests/test_verify.py`, `backend/app/agents/synthesis.py`
+
+### Date
+
+2026-12-15
+
+## Issue
+
+Context graph walk crossed the project hub
+
+### Symptoms
+
+Seeding one incident returned other incidents' evidence from the same project. Root-cause titles, action titles, and the verification summary were stored on the resolution and never reached synthesis.
+
+### Root Cause
+
+`traverse_evidence_cypher` walked every allow-listed relationship undirected for up to 3 hops. Every incident has `BELONGS_TO` one `Project` node, so hop 3 is another incident's chunk. `HAS_ROOT_CAUSE`, `HAS_ACTION`, and `VERIFIED_BY` were on that walk and were not returned as text.
+
+### Solution
+
+Retrieval is two directed patterns: `SUPPORTED_BY` from the incident, and `RESOLVED_BY` then `SUPPORTED_BY` for the approved evidence. The second pattern returns the stored titles and verification summary. `BELONGS_TO` is still written. It is not walked. The in-memory store uses the same patterns. Rank fusion kept the vector copy of a chunk and dropped `context_graph`, so the `done` event had a link count and no fact strings. Fusion now copies the fact-bearing graph onto the merged chunk. The chat `done` event and the saved session message carry the strings for the badge. Citations do not.
+
+### Verification
+
+`tests/test_context_graph_recall.py`, `tests/test_context_graph_retrieval.py::TestContextGraphRetrieval::test_overlapping_chunk_keeps_graph_facts`, and `tests/test_neo4j_integration.py::test_neo4j_project_hub_does_not_cross_incidents` against Bolt `:7688`. Daily `RAG_CONTEXT_GRAPH_ENABLED` stays false.
+
+### Prevention
+
+Do not put `BELONGS_TO` back on a variable-length walk. Keep the in-memory store and `traverse_evidence_cypher()` on the same two patterns.
+
+### Related files
+
+`backend/app/context_graph/schema.py`, `backend/app/context_graph/store.py`, `backend/app/context_graph/search.py`, `backend/app/agents/retrieval.py`, `backend/app/agents/synthesis.py`, `backend/app/api/sessions.py`, `docs/INCIDENT_CONTEXT_GRAPH_SPEC.md`
 
 ### Date
 

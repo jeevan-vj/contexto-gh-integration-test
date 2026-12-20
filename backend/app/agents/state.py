@@ -10,6 +10,7 @@ class AgentState(TypedDict, total=False):
     message: str
     tenant_id: int | None
     project_id: int | None
+    task_id: int | None
     scope_mode: str
     authorized_tenant_ids: list[int]
     searchable_tenant_ids: list[int]
@@ -28,6 +29,7 @@ class AgentState(TypedDict, total=False):
     final_answer: dict[str, Any]
     node_timings: dict[str, float]
     error_node: str | None
+    error_detail: dict[str, Any] | None
     hybrid_search_used: bool
     rerank_used: bool
     rerank_degraded: bool

@@ -3,7 +3,7 @@
 import { memo, useMemo } from "react";
 
 import { ChatMarkdown } from "@/components/chat/chat-markdown";
-import { splitIncrementalMarkdown } from "@/lib/incremental-markdown";
+import { keyedBlocks, splitIncrementalMarkdown } from "@/lib/incremental-markdown";
 
 const MemoBlock = memo(function MemoBlock({ text }: { text: string }) {
   return <ChatMarkdown text={text} />;
@@ -14,8 +14,8 @@ function StreamingMarkdown({ text }: { text: string }) {
 
   return (
     <>
-      {completedBlocks.map((block, index) => (
-        <MemoBlock key={index} text={block} />
+      {keyedBlocks(completedBlocks).map((block) => (
+        <MemoBlock key={block.key} text={block.text} />
       ))}
       {tail && <div className="whitespace-pre-wrap">{tail}</div>}
     </>

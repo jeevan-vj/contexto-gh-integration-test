@@ -25,8 +25,8 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 - GitHub issues/PRs and issue-keyed documents project as incidents; `source_code` citations attach as evidence.
 - Slack, email, Teams, Confluence, and documents also project when the body names an issue key (at most five keys). A later mention keeps an existing ticket's `source_name`, `source_type`, and `status`, and appends the mention onto `search_text`. `source_code` stays out of `SUPPORTED_SOURCE_TYPES`.
 - A question with no issue key can seed up to three current incidents by distinctive token overlap on `search_text`. An explicit issue key does not fuzzy-add other incidents.
-- Neo4j traversal clamps hops to 1..5, drops closed relationships and intermediate nodes, and keeps the best path per chunk (`RESOLVED_BY`, then `human_approved`, then fewer hops).
-- Synthesis evidence may include `prior_resolution`, `graph_hops`, and `graph_path`. Citations stay Qdrant fields only.
+- Neo4j retrieval uses two directed patterns. A hop cap of 1 returns the incident's own evidence. A cap of 2 or more also returns the approved resolution and its root-cause, action, and verification strings. Closed relationships stay out. `BELONGS_TO` is stored and is not a traversal edge.
+- Synthesis evidence may include `prior_resolution`, `graph_hops`, `graph_path`, and, on an approved path, `root_causes`, `actions`, and `verification`. Citations stay Qdrant fields only.
 - Source delete closes temporal facts (`valid_to`) instead of `DETACH DELETE`.
 - SSE `done` and `agent_trace_json` expose `context_graph_*` metrics; the UI badge is not a citation.
 - `GET /health` and `GET /health/live` stay process liveness. `GET /health/ready` is structured (Postgres, Qdrant, Redis, production config, optional chat LLM). When the graph flag is on, Neo4j must also be reachable or ready returns 503. Chat remains fail-soft.
@@ -62,11 +62,11 @@ Every node/edge carries `tenant_id`, `project_id`, stable source identity, `obse
 
 1. Extract Jira-style keys (`[A-Z][A-Z0-9]+-\d+`), GitHub refs (`owner/repo#123` / `#123` with seed repo), plus vector-result chunk IDs as seeds.
 2. When the question itself has no issue key, add up to three issue keys whose `search_text` contains at least two distinctive tokens from the question (stopwords dropped, token length at least 5).
-3. Traverse only the allow-listed edge types. Hop depth is `CONTEXT_GRAPH_MAX_HOPS`, clamped to 1..5 inside the Cypher pattern because Neo4j cannot parameterize `*1..n`.
+3. From each seed incident, follow `SUPPORTED_BY` to that incident's evidence. When `CONTEXT_GRAPH_MAX_HOPS` is at least 2, also follow `RESOLVED_BY` then `SUPPORTED_BY` to the approved evidence. A vector chunk id walks back along `SUPPORTED_BY` to the incident (through the resolution or pull request that owns the chunk when needed) and then uses those same patterns. `BELONGS_TO`, `HAS_FACT`, `HAS_ROOT_CAUSE`, `HAS_ACTION`, and `VERIFIED_BY` are not traversal edges. The resolution path reads root-cause titles, action titles, and the verification summary.
 4. Drop relationships and intermediate nodes outside the `as_of` window (`valid_to` included). Re-projection keeps the earlier `valid_from` on nodes and edges.
 5. Resolve hits to Qdrant point IDs and defense-in-depth filter tenant/project.
 6. Keep one path per chunk: current, then a path through `RESOLVED_BY`, then `human_approved`, then fewer hops. Merge that list via existing RRF.
-7. Synthesis sees `prior_resolution` / `graph_path` on evidence items and is told to prefer an approved prior fix. Those fields are not copied onto citations.
+7. Synthesis sees `prior_resolution`, `graph_path`, and, on the resolution path, `root_causes`, `actions`, and `verification`. Those fields are not copied onto citations. The `done` event may include `context_graph_root_causes`, `context_graph_actions`, and `context_graph_verification` for the badge.
 
 Request state: `context_graph_used`, `context_graph_result_count`, `context_graph_latency_ms`, `context_graph_degraded`.
 

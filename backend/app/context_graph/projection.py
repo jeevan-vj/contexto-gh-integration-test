@@ -123,6 +123,18 @@ def _first_metadata(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     return {}
 
 
+def _verification_summary(verification: dict[str, Any]) -> str:
+    summary = verification.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        return summary.strip()[:500]
+    passed = verification.get("passed")
+    if passed is True:
+        return "passed"
+    if passed is False:
+        return "failed"
+    return str(verification)[:500]
+
+
 def _chunk_id(chunk: dict[str, Any]) -> str:
     return str(chunk.get("id") or (chunk.get("payload") or {}).get("id") or "")
 
@@ -444,7 +456,7 @@ def _project_resolved_incident(store: ContextGraphStore, source: ProjectSource) 
             GraphNode(
                 ver_id,
                 ("Verification",),
-                {**base, "verified": bool(verification.get("passed", True)), "summary": str(verification)[:500]},
+                {**base, "verified": bool(verification.get("passed", True)), "summary": _verification_summary(verification)},
             )
         )
         store.merge_edge(

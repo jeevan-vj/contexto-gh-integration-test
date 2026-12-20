@@ -1,9 +1,12 @@
 """Retrieval expands vector seeds through the incident context graph."""
 
+import json
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 from app.agents.retrieval import retrieval_node
 from app.agents.state import AgentState
+from app.api.sessions import _message_to_out
 
 
 def _settings(*, context_graph=True):
@@ -92,6 +95,61 @@ class TestContextGraphRetrieval:
     @patch("app.agents.retrieval.get_settings")
     @patch("app.agents.retrieval.search_chunks")
     @patch("app.agents.retrieval.get_embeddings")
+    def test_overlapping_chunk_keeps_graph_facts(
+        self,
+        mock_get_embeddings,
+        mock_search,
+        mock_get_settings,
+        mock_graph_search,
+    ):
+        mock_get_settings.return_value = _settings(context_graph=True)
+        mock_get_embeddings.return_value.embed_query.return_value = [0.1] * 8
+        mock_search.return_value = [
+            {
+                "id": "c-jira",
+                "score": 0.91,
+                "payload": {
+                    "tenant_id": "1",
+                    "project_id": "10",
+                    "source_type": "jira_issue",
+                    "chunk_text": "OPS-123 checkout outage",
+                },
+            }
+        ]
+        mock_graph_search.return_value = (
+            [
+                {
+                    "id": "c-jira",
+                    "score": 0.7,
+                    "payload": {
+                        "tenant_id": "1",
+                        "project_id": "10",
+                        "source_type": "jira_issue",
+                        "chunk_text": "OPS-123 checkout outage",
+                    },
+                    "context_graph": {
+                        "hops": 2,
+                        "path_rel_types": ["RESOLVED_BY", "SUPPORTED_BY"],
+                        "root_causes": ["replay window"],
+                        "actions": ["set window to 420"],
+                        "verification": "retry stayed inside the window",
+                    },
+                }
+            ],
+            {"used": True, "result_count": 1, "latency_ms": 4, "degraded": False},
+        )
+
+        result = retrieval_node({"message": "OPS-123", "tenant_id": 1, "project_id": 10})
+        chunk = next(item for item in result["retrieved_chunks"] if item["id"] == "c-jira")
+        graph = chunk["context_graph"]
+        assert graph["root_causes"] == ["replay window"]
+        assert graph["actions"] == ["set window to 420"]
+        assert graph["verification"] == "retry stayed inside the window"
+
+    @patch("app.agents.retrieval.search_incident_context")
+    @patch("app.agents.retrieval.get_settings")
+    @patch("app.agents.retrieval.search_chunks")
+    @patch("app.agents.retrieval.get_embeddings")
     def test_foreign_tenant_graph_hits_are_rejected(
         self,
         mock_get_embeddings,
@@ -157,3 +215,31 @@ class TestContextGraphRetrieval:
         assert result["retrieved_chunks"][0]["id"] == "c-vec"
         assert result["context_graph_degraded"] is True
         assert result["insufficient_evidence"] is False
+
+
+def test_session_message_keeps_graph_facts():
+    msg = MagicMock()
+    msg.id = 1
+    msg.role = "assistant"
+    msg.content = "answer"
+    msg.created_at = datetime(2026, 12, 15, 2, 0, 0)
+    msg.parent_message_id = None
+    msg.attachments = []
+    msg.citations_json = None
+    msg.confidence = 0.6
+    msg.model_id = "ollama/llama3.2:1b"
+    msg.status = "completed"
+    msg.run_id = None
+    msg.agent_trace_json = json.dumps(
+        {
+            "context_graph_used": True,
+            "context_graph_result_count": 6,
+            "context_graph_root_causes": ["replay window"],
+            "context_graph_actions": ["set window to 420"],
+        }
+    )
+    out = _message_to_out(msg)
+    assert out.context_graph_used is True
+    assert out.context_graph_result_count == 6
+    assert out.context_graph_root_causes == ["replay window"]
+    assert out.context_graph_actions == ["set window to 420"]

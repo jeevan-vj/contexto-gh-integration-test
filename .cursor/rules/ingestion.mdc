@@ -71,6 +71,8 @@ Use `app/vectordb/` for search, delete and collections, and `upsert_chunks` in `
 
 ## Source Types (Citation.source_type)
 ```
-document | video | email | resolved_chat | source_code |
+document | video | email | resolved_chat | conversation_memory | source_code |
 github_issue | github_pr | github_wiki | github_discussion
 ```
+
+`conversation_memory` is auto-written task-scoped chat memory (ADR-0007), ranked below `resolved_incident`. Keep the full literal in sync with `Citation.source_type`, the synthesis label map and the frontend union (`test_source_type_contract.py`).

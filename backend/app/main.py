@@ -12,6 +12,7 @@ from app.api import (
     automations,
     briefings,
     chat,
+    chat_runs,
     connectors,
     documents,
     incident_memory,
@@ -20,6 +21,7 @@ from app.api import (
     local_health,
     openai_compat,
     sessions,
+    tasks,
     tenants,
 )
 from app.config import get_settings
@@ -135,10 +137,12 @@ app.include_router(auth.router)
 app.include_router(tenants.router)
 app.include_router(api_keys.router)
 app.include_router(chat.router)
+app.include_router(chat_runs.router)
 app.include_router(llm_status.router)
 app.include_router(local_health.router)
 app.include_router(openai_compat.router)
 app.include_router(sessions.router)
+app.include_router(tasks.router)
 app.include_router(ingest.router)
 app.include_router(documents.router)
 app.include_router(connectors.router)

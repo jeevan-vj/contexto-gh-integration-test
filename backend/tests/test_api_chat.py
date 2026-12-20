@@ -6,6 +6,10 @@ from fastapi.testclient import TestClient
 
 from app.models.db import Project, Tenant
 
+STREAMED_ANSWER = (
+    "Restart the payment worker, drain the retry queue, then confirm the settlement batch "
+    "completes before you reopen the checkout path for customers."
+)
 
 class TestChatEndpoint:
     @patch("app.api.chat.get_graph")
@@ -55,6 +59,8 @@ class TestChatEndpoint:
                 agent_default_mode="pipeline",
                 rate_limit_enabled=False,
                 rate_limit_chat_per_minute=60,
+                chat_disconnect_grace_seconds=30.0,
+                chat_sse_heartbeat_seconds=15.0,
             )
             response = client.post(
                 "/api/chat",
@@ -84,6 +90,8 @@ class TestChatEndpoint:
                 tavily_api_key=api_key,
                 rate_limit_enabled=False,
                 rate_limit_chat_per_minute=60,
+                chat_disconnect_grace_seconds=30.0,
+                chat_sse_heartbeat_seconds=15.0,
             )
             response = client.post(
                 "/api/chat",
@@ -105,6 +113,8 @@ class TestChatEndpoint:
                 policy_mode_strict=True,
                 rate_limit_enabled=False,
                 rate_limit_chat_per_minute=60,
+                chat_disconnect_grace_seconds=30.0,
+                chat_sse_heartbeat_seconds=15.0,
             )
             response = client.post(
                 "/api/chat",
@@ -207,6 +217,17 @@ class TestChatEndpoint:
         assert '"type": "status"' in content or '"type":"status"' in content
         assert '"type": "token"' in content or '"type":"token"' in content
         assert "clarify" in content.lower()
+
+    @patch("app.api.chat.get_graph")
+    def test_chat_response_sse_headers(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
+        mock_compile.return_value = MagicMock(
+            invoke=MagicMock(return_value={"final_answer": {"answer": "Hi", "confidence": 0.9, "citations": []}})
+        )
+
+        for message in ("help", "How do we restart the payment worker?"):
+            response = client.post("/api/chat", json={"message": message, "tenant_id": test_tenant.id}, headers=auth_headers)
+            assert response.headers["cache-control"] == "no-cache, no-transform", message
+            assert response.headers["x-accel-buffering"] == "no", message
 
     @patch("app.api.chat.get_graph")
     def test_chat_sse_error_event_on_invoke_failure(self, mock_compile, client: TestClient, auth_headers: dict, test_tenant: Tenant):
@@ -377,7 +398,7 @@ class TestChatEndpoint:
                 "context_graph_degraded": False,
                 "needs_clarification": False,
                 "final_answer": {
-                    "answer": "First Second Third",
+                    "answer": STREAMED_ANSWER,
                     "confidence": 0.85,
                     "citations": [],
                 },
@@ -429,7 +450,7 @@ class TestChatEndpoint:
         agent_step_events = [e for e in events if '"type": "agent_step"' in e or '"type":"agent_step"' in e]
         done_events = [e for e in events if '"type": "done"' in e or '"type":"done"' in e]
 
-        assert len(token_events) >= 3
+        assert token_events
         assert len(agent_step_events) == 1
         assert len(done_events) == 1
         step_data = json.loads(agent_step_events[0].replace("data: ", ""))
@@ -438,7 +459,9 @@ class TestChatEndpoint:
         assert step_data["payload"]["step_kind"] == "verification"
         done_data = json.loads(done_events[0].replace("data: ", ""))
         assert done_data["payload"]["confidence"] == 0.85
-        assert done_data["payload"]["answer"] == "First Second Third"
+        assert done_data["payload"]["answer"] == STREAMED_ANSWER
+        streamed = "".join(json.loads(e.replace("data: ", ""))["payload"]["text"] for e in token_events)
+        assert streamed.split() == STREAMED_ANSWER.split()
         assert "node_timings" in done_data["payload"]
         assert done_data["payload"]["verification"]["faithfulness"] == 0.88
         assert done_data["payload"]["agent_steps"][0]["step"] == "verify"

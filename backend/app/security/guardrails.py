@@ -11,18 +11,18 @@ PII_PATTERNS = [
 logger = get_logger(__name__)
 
 
-def redact_pii(text: str) -> str:
+def redact_pii(text: str, *, log: bool = True) -> str:
     output = text
     redaction_count = 0
     for pattern in PII_PATTERNS:
         output, count = pattern.subn("[REDACTED]", output)
         redaction_count += count
-    if redaction_count > 0:
+    if log and redaction_count > 0:
         logger.warning("pii_redacted", redaction_count=redaction_count)
     return output
 
 
-def redact_tenant_leaks(text: str, forbidden_names: list[str]) -> str:
+def redact_tenant_leaks(text: str, forbidden_names: list[str], *, log: bool = True) -> str:
     output = text
     redaction_count = 0
     for name in forbidden_names:
@@ -30,6 +30,6 @@ def redact_tenant_leaks(text: str, forbidden_names: list[str]) -> str:
             continue
         output, count = re.subn(re.escape(name), "[REDACTED_TENANT]", output, flags=re.IGNORECASE)
         redaction_count += count
-    if redaction_count > 0:
+    if log and redaction_count > 0:
         logger.warning("tenant_leak_redacted", redaction_count=redaction_count)
     return output

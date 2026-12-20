@@ -31,7 +31,6 @@ export function LiveAssistantBubble({
   const store = scope === "thread" ? threadChatStreamStore : mainChatStreamStore;
   const answer = store((state) => state.answer);
   const loading = store((state) => state.loading);
-  const error = store((state) => state.error);
   const statusMessage = store((state) => state.statusMessage);
   const citations = store((state) => state.citations);
   const confidence = store((state) => state.confidence);
@@ -42,6 +41,8 @@ export function LiveAssistantBubble({
   const contextGraphUsed = store((state) => state.contextGraphUsed);
   const contextGraphResultCount = store((state) => state.contextGraphResultCount);
   const contextGraphDegraded = store((state) => state.contextGraphDegraded);
+  const contextGraphRootCauses = store((state) => state.contextGraphRootCauses);
+  const contextGraphActions = store((state) => state.contextGraphActions);
   const firstPaintMarked = useRef(false);
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export function LiveAssistantBubble({
     if (answer) onAnswerChange?.();
   }, [answer.length, onAnswerChange]);
 
-  if (!answer && !loading && !error) return null;
+  if (!answer && !loading) return null;
 
   return (
     <div className="mb-2 flex w-full gap-4">
@@ -69,26 +70,28 @@ export function LiveAssistantBubble({
         )}
         {answer ? (
           <StreamingText text={answer} />
-        ) : loading ? (
+        ) : (
           <div className="flex h-6 items-center gap-1">
             <span className="h-2 w-2 animate-bounce rounded-full bg-sidebar-text-muted" />
             <span className="h-2 w-2 animate-bounce rounded-full bg-sidebar-text-muted delay-150" />
             <span className="h-2 w-2 animate-bounce rounded-full bg-sidebar-text-muted delay-300" />
           </div>
-        ) : (
-          <p className="text-sm text-red-400">{error}</p>
         )}
         {(agentSteps.length > 0 || verification) && (
           <AgentTrace steps={agentSteps} verification={verification} />
         )}
         <ModeResultPanel mode={agentMode} summary={modeSummary} />
         {(contextGraphUsed || contextGraphDegraded) && (
-          <div className="flex items-center gap-2 text-[11px] text-sidebar-text-muted">
-            <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-medium text-cyan-300">
+          <div className="space-y-1 text-[11px] text-sidebar-text-muted">
+            <span className="inline-flex rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-medium text-cyan-300">
               {contextGraphDegraded
                 ? "Context graph unavailable"
                 : `Context graph · ${contextGraphResultCount} linked`}
             </span>
+            {contextGraphRootCauses.length > 0 && (
+              <p>Previous resolution: {contextGraphRootCauses.join("; ")}</p>
+            )}
+            {contextGraphActions.length > 0 && <p>Approved fix: {contextGraphActions.join("; ")}</p>}
           </div>
         )}
         {citations.length > 0 && (

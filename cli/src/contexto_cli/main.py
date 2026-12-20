@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
+import httpx
 import typer
 
 from .config import (
@@ -66,6 +67,15 @@ def _iter_sse_events(lines: Iterator[str]) -> Iterator[dict]:
             yield event
 
 
+def _cancel_run(base_url: str, headers: Mapping[str, str], run_id: str) -> None:
+    """Best effort: without this the server keeps the run going for its disconnect grace period."""
+    try:
+        with create_client(base_url=base_url) as client:
+            client.post(f"/api/chat/runs/{run_id}/cancel", headers=dict(headers), timeout=5.0)
+    except httpx.HTTPError:
+        pass
+
+
 def normalize_argv(argv: list[str]) -> list[str]:
     if not argv:
         return argv
@@ -107,6 +117,7 @@ def ask_command(
     citations: list[dict] = []
     mode_summary: dict | None = None
     resolved_mode = mode or runtime.default_mode
+    run_id: str | None = None
 
     try:
         with create_client(base_url=runtime.base_url) as client:
@@ -119,7 +130,9 @@ def ask_command(
                     event_type = event.get("type")
                     payload = event.get("payload") or {}
 
-                    if event_type == "status":
+                    if event_type == "run_started":
+                        run_id = str(payload.get("run_id") or "") or None
+                    elif event_type == "status":
                         if not json_output:
                             status_text = payload.get("message") or payload.get("detail") or payload.get("status")
                             if status_text:
@@ -147,6 +160,8 @@ def ask_command(
                         typer.echo(f"error: {message}", err=True)
                         raise typer.Exit(code=API_ERROR)
     except KeyboardInterrupt:
+        if run_id:
+            _cancel_run(runtime.base_url, headers, run_id)
         typer.echo("error: request cancelled", err=True)
         raise typer.Exit(code=API_ERROR)
 

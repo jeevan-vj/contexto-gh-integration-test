@@ -128,3 +128,51 @@ describe("useChatSessionStore.selectSession", () => {
     expect(state.nextBeforeId).toBe(1);
   });
 });
+
+describe("useChatSessionStore.hydrationVersion", () => {
+  const session = {
+    id: 22,
+    scope_mode: "scoped" as const,
+    tenant_id: 1,
+    project_id: 1,
+    title: "Payments",
+    is_resolved: false,
+    in_memory: false,
+    created_at: "2026-08-14T00:00:00Z",
+    updated_at: "2026-08-14T00:00:00Z",
+    messages: [{ id: 5, role: "user" as const, content: "q", created_at: "2026-08-14T00:00:00Z" }],
+  };
+
+  beforeEach(() => {
+    vi.resetModules();
+    listSessionMessages.mockReset();
+  });
+
+  async function loadStore() {
+    const { useChatSessionStore } = await import("@/hooks/use-chat-session-store");
+    useChatSessionStore.setState({ currentSession: session, hasMore: true, nextBeforeId: 5, hydrationVersion: 0 });
+    return useChatSessionStore;
+  }
+
+  it("applyDoneSessionUpdate does not bump hydrationVersion", async () => {
+    const store = await loadStore();
+    store.getState().applyDoneSessionUpdate(
+      { session: { id: 22, title: "Payments", updated_at: "2026-08-14T00:01:00Z" } } as never,
+      [{ id: 6, role: "assistant", content: "a", created_at: "2026-08-14T00:01:00Z", parent_message_id: null, reply_count: 0 }]
+    );
+    expect(store.getState().currentSession?.messages).toHaveLength(2);
+    expect(store.getState().hydrationVersion).toBe(0);
+  });
+
+  it("loadOlderMessages bumps hydrationVersion", async () => {
+    listSessionMessages.mockResolvedValue({
+      messages: [{ id: 4, role: "assistant", content: "older", created_at: "2026-08-13T00:00:00Z" }],
+      has_more: false,
+      next_before_id: null,
+    });
+    const store = await loadStore();
+    await store.getState().loadOlderMessages();
+    expect(store.getState().currentSession?.messages.map((message) => message.id)).toEqual([4, 5]);
+    expect(store.getState().hydrationVersion).toBe(1);
+  });
+});

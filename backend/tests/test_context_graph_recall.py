@@ -64,13 +64,67 @@ def _resolution(*, chunk_id="c-res"):
 
 
 class TestTraversalContract:
-    def test_cypher_honors_hop_limit_and_closed_edges(self):
+    def test_cypher_uses_directed_incident_patterns(self):
+        full = traverse_evidence_cypher(3)
         one_hop = traverse_evidence_cypher(1)
-        assert "*1..1" in one_hop
-        assert "rel.valid_to IS NULL OR rel.valid_to > $as_of" in one_hop
-        assert "node.valid_to IS NULL OR node.valid_to > $as_of" in one_hop
-        assert "*1..5" in traverse_evidence_cypher(99)
-        assert "RESOLVED_BY" in one_hop
+        assert "*1.." not in full
+        assert "BELONGS_TO" not in full
+        assert "HAS_FACT" not in full
+        assert "RESOLVED_BY" in full
+        assert "SUPPORTED_BY" in full
+        assert "2 AS hops" in full
+        assert "valid_to IS NULL OR" in full
+        assert "2 AS hops" not in one_hop
+        assert "SUPPORTED_BY" in one_hop
+
+    def test_project_hub_does_not_return_another_incident(self):
+        store = InMemoryContextGraphStore()
+        project_source(store, _jira())
+        project_source(store, _resolution())
+        other = _jira(chunk_id="c-other", text="PAY-2 unrelated billing export")
+        other.extra["issue_key"] = "PAY-2"
+        other.source_name = "OPS/PAY-2"
+        other.chunks[0]["payload"]["metadata"]["issue_key"] = "PAY-2"
+        project_source(store, other)
+        hits = store.traverse_evidence(tenant_id=1, project_id=10, seed_issue_keys=["OPS-123"])
+        found = {hit.chunk_id for hit in hits}
+        assert "c-jira" in found
+        assert "c-res" in found
+        assert "c-other" not in found
+
+    def test_chunk_seed_expands_within_the_incident(self):
+        store = InMemoryContextGraphStore()
+        project_source(store, _jira())
+        project_source(store, _resolution())
+        other = _jira(chunk_id="c-other", text="PAY-2 unrelated billing export")
+        other.extra["issue_key"] = "PAY-2"
+        other.source_name = "OPS/PAY-2"
+        other.chunks[0]["payload"]["metadata"]["issue_key"] = "PAY-2"
+        project_source(store, other)
+        hits = store.traverse_evidence(tenant_id=1, project_id=10, seed_chunk_ids=["c-jira"])
+        found = {hit.chunk_id for hit in hits}
+        assert "c-res" in found
+        assert "c-other" not in found
+
+    def test_resolution_path_returns_stored_facts(self):
+        store = InMemoryContextGraphStore()
+        project_source(store, _jira())
+        resolution = _resolution()
+        resolution.extra["mode_summary"] = {
+            "root_causes": [{"title": "channel cap"}],
+            "fix_steps": [{"title": "raise MAX_CHANNELS to 80"}],
+        }
+        resolution.extra["verification"] = {"passed": True, "summary": "window held at 80"}
+        project_source(store, resolution)
+        hits = store.traverse_evidence(tenant_id=1, project_id=10, seed_issue_keys=["OPS-123"])
+        approved = next(hit for hit in hits if hit.chunk_id == "c-res")
+        direct = next(hit for hit in hits if hit.chunk_id == "c-jira")
+        assert approved.root_causes == ("channel cap",)
+        assert approved.actions == ("raise MAX_CHANNELS to 80",)
+        assert approved.verification == "window held at 80"
+        assert direct.root_causes == ()
+        assert direct.actions == ()
+        assert direct.verification is None
 
     def test_closed_edge_is_not_walked(self):
         store = InMemoryContextGraphStore()
@@ -283,18 +337,28 @@ class TestSynthesisPath:
                     "current": True,
                     "authority": "human_approved",
                     "path_rel_types": ["RESOLVED_BY", "SUPPORTED_BY"],
+                    "root_causes": ["channel cap"],
+                    "actions": ["raise MAX_CHANNELS to 80"],
+                    "verification": "window held at 80",
                 },
             }
         ]
         evidence, lookup = _build_evidence_with_ids(chunks)
         assert evidence[0]["prior_resolution"] is True
         assert evidence[0]["graph_path"] == ["RESOLVED_BY", "SUPPORTED_BY"]
+        assert evidence[0]["root_causes"] == ["channel cap"]
+        assert evidence[0]["actions"] == ["raise MAX_CHANNELS to 80"]
+        assert evidence[0]["verification"] == "window held at 80"
         citations = _build_citations_from_ids(["c-res"], lookup, max_citations=4)
         assert "prior_resolution" not in citations[0]
         assert "graph_path" not in citations[0]
+        assert "root_causes" not in citations[0]
+        assert "actions" not in citations[0]
+        assert "verification" not in citations[0]
         prompt = _build_synthesis_system_prompt(
             grounding_instruction="",
             attachment_instruction="",
             streaming=False,
         )
         assert "prior_resolution" in prompt
+        assert "root_causes" in prompt

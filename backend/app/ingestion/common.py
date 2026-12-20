@@ -169,6 +169,9 @@ def upsert_chunks_legacy_delete_before(
             "created_at": now,
             "metadata": meta,
         }
+        task_value = meta.get("task_id")
+        if task_value is not None and task_value != "":
+            payload["task_id"] = str(task_value)
         if repo is not None:
             payload["repo"] = repo
         if repo_provider is not None:

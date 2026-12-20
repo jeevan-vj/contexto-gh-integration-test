@@ -179,6 +179,22 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_chat_per_minute: int = 30
 
+    # Chat LLM client limits (STREAM-006). Streaming clients apply the timeout per read, so slow local
+    # models with a long first-token wait may need a higher value.
+    llm_request_timeout_seconds: float = 120.0
+    llm_max_retries: int = 2
+
+    # Chat SSE (STREAM-005): send ": ping" after this many idle seconds so proxies keep the stream open
+    chat_sse_heartbeat_seconds: float = 15.0
+    # /v1/chat/completions streaming (STREAM-007): "final" streams the verified done.answer;
+    # "live" streams tokens as generated and marks verify retries with a separator chunk.
+    chat_v1_stream_mode: Literal["final", "live"] = "final"
+    # Durable turns (STREAM-004): assistant rows still "streaming" after this age read as "interrupted"
+    chat_run_stale_seconds: int = 900
+    chat_disconnect_grace_seconds: float = 30.0
+    chat_run_log_ttl_seconds: int = 3600
+    chat_run_log_backend: Literal["auto", "memory", "redis"] = "auto"
+
     # Async document ingest (E5)
     async_ingest_enabled: bool = False
     async_ingest_min_bytes: int = 2_000_000

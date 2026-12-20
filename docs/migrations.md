@@ -1,5 +1,31 @@
 # Migrations
 
+## 2026-12-19: Tasks and task-scoped chat sessions (EKR-033, ADR-0007)
+
+**Alembic:** [`backend/alembic/versions/0010_tasks.py`](../backend/alembic/versions/0010_tasks.py)
+
+- New table `tasks` (`tenant_id` NOT NULL, `project_id` nullable, `title`, `status` default `open`, `created_by_user_id`, timestamps) with indexes on `tenant_id`, `project_id`, `status`, `created_by_user_id`.
+- `chat_sessions.task_id` (`INTEGER`, nullable, FK `tasks.id` `ON DELETE SET NULL`, indexed `ix_chat_sessions_task_id`). Null means the session is not task-scoped and behaves as before.
+- Runtime backfill: `_ensure_task_tables()` (table) and `_ensure_chat_session_columns()` (column) in [`backend/app/models/db.py`](../backend/app/models/db.py) for local DBs that skip Alembic.
+- Enables auto `conversation_memory` recall keyed by `task_id` (ADR-0007). No Qdrant schema change; `conversation_memory` chunks reuse the shared collection with `task_id` in the payload.
+
+**Apply:**
+
+```bash
+cd backend && alembic upgrade head
+# or restart backend so init_db() runs _ensure_task_tables / _ensure_chat_session_columns
+```
+
+## 2026-12-18: Durable chat turns (STREAM-004, STREAM-008)
+
+**Alembic:** [`backend/alembic/versions/0009_chat_message_run_status.py`](../backend/alembic/versions/0009_chat_message_run_status.py)
+
+- `chat_messages.status` (`VARCHAR(16)`, NOT NULL, server default `completed`): `streaming`, `completed`, `interrupted` or `failed`. Existing rows become `completed`.
+- `chat_messages.run_id` (`VARCHAR(36)`, nullable, indexed `ix_chat_messages_run_id`). Both rows of a turn share it; the reattach and cancel routes look up the assistant row by it.
+- Runtime backfill: `_ensure_chat_message_columns()` in [`backend/app/models/db.py`](../backend/app/models/db.py).
+- History, prompts, drafts and chat ingestion read only user rows and `completed` assistant rows (`VISIBLE_IN_HISTORY` in `backend/app/api/chat_persistence.py`).
+- Applied on the dev Postgres (5433) by `./start-dev.sh` on 2026-12-18: `0008_sync_cancel_requested -> 0009_chat_message_run_status`. Production is not migrated until `./scripts/deploy-prod.sh`.
+
 ## 2026-12-15: Sync stop signal (CF-3)
 
 **Alembic:** [`backend/alembic/versions/0008_sync_cancel_requested.py`](../backend/alembic/versions/0008_sync_cancel_requested.py)

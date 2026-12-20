@@ -6,10 +6,12 @@ from unittest.mock import MagicMock
 
 from app.agents.synthesis import (
     CITATIONS_JSON_DELIMITER,
+    _clean_answer_text,
     _detect_synthesis_stream_format,
     _extract_answer_from_json_response,
     _invoke_llm_streaming,
     _parse_streaming_response,
+    _parse_synthesis_response,
     _streamable_synthesis_delta,
 )
 from tests.streaming_helpers import drain_queue
@@ -164,10 +166,20 @@ class TestInvokeLlmStreaming:
         assert parsed.citation_ids == ["cab"]
 
 
+class TestParseEvidenceEchoWithoutMarker:
+    def test_echoed_evidence_object_is_not_taken_as_the_answer_envelope(self):
+        prose = "Raise pool_size and enable PAYMENT_POOL_RETRY_* before reopening checkout after the PG-001 fix."
+        content = prose + "\n\nEvidence:\n" + json.dumps(
+            [{"id": "shop-2201", "source_name": "tickets/SHOP-2201.md", "snippet": "pool_size"}], indent=2
+        )
+
+        parsed = _parse_synthesis_response(content, [{"id": "shop-2201"}], MagicMock(rag_max_citations=4))
+
+        assert parsed.answer == prose
+
+
 class TestCleanAnswerTextEvidenceEcho:
     def test_strips_evidence_heading_and_json_array(self):
-        from app.agents.synthesis import _clean_answer_text
-
         answer = (
             "This is a technical support project for an e-commerce platform.\n\n"
             "Evidence:\n"
@@ -187,8 +199,6 @@ class TestCleanAnswerTextEvidenceEcho:
         assert "source_name" not in cleaned
 
     def test_strips_bold_evidence_heading(self):
-        from app.agents.synthesis import _clean_answer_text
-
         answer = "Short answer.\n\n**Evidence:**\n" + json.dumps(
             [{"id": "1", "source_name": "a.md", "snippet": "x"}]
         )
@@ -196,8 +206,6 @@ class TestCleanAnswerTextEvidenceEcho:
         assert cleaned == "Short answer."
 
     def test_strips_trailing_evidence_json_without_heading(self):
-        from app.agents.synthesis import _clean_answer_text
-
         payload = json.dumps(
             [
                 {
@@ -213,8 +221,6 @@ class TestCleanAnswerTextEvidenceEcho:
         assert cleaned == "The gateway handles charges."
 
     def test_keeps_legitimate_evidence_wording(self):
-        from app.agents.synthesis import _clean_answer_text
-
         answer = "Based on the evidence in the KB, checkout uses Stripe."
         assert _clean_answer_text(answer) == answer
 
@@ -255,3 +261,40 @@ class TestInvokeLlmStreamingEvidenceEcho:
         assert streamed.strip() == prose
         assert "Evidence" not in streamed
         assert "source_name" not in streamed
+
+
+class TestInvokeLlmStreamingMetaFieldLine:
+    """qwen3.5 on Ollama writes `**has_sufficient_evidence:** false` as prose before the delimiter."""
+
+    def _stream(self, chunks: list[str]) -> tuple[str, str]:
+        llm = MagicMock()
+        llm.stream.return_value = [MagicMock(content=chunk) for chunk in chunks]
+        token_queue: Queue = Queue()
+        content = _invoke_llm_streaming(llm, "system", "user", [], MagicMock(llm_provider="ollama"), token_queue)
+        return content, "".join(drain_queue(token_queue))
+
+    def test_meta_field_line_split_across_chunks_is_not_streamed(self):
+        prose = "**Escalation contacts**\n\nThe evidence does not record escalation contacts."
+        tail = json.dumps({"citation_ids": ["a"], "confidence": 0.4})
+        content, streamed = self._stream(
+            [prose, "\n\n**has_suff", "icient_evidence:** false\n", f"{CITATIONS_JSON_DELIMITER}\n{tail}"]
+        )
+
+        assert "has_sufficient" not in streamed
+        assert "has_suff" not in streamed
+        assert " ".join(streamed.split()) == " ".join(_clean_answer_text(prose).split())
+        assert content.startswith(prose)
+
+    def test_streamed_text_matches_saved_answer_so_it_is_not_flagged_revised(self):
+        prose = "Restore NTP on the IdP, then set SAML_CLOCK_SKEW_SECONDS=120 on the portal."
+        content, streamed = self._stream([prose, "\n\nConfidence: 0.8\n", "Citation IDs: a, b\n"])
+
+        parsed = _parse_synthesis_response(content, [{"id": "a"}], MagicMock(rag_max_citations=5))
+
+        assert " ".join(streamed.split()) == " ".join(parsed.answer.split())
+
+    def test_prose_line_that_starts_like_a_field_still_streams(self):
+        prose = "Confidence in the fix is high because SSO success stayed above 99.5%."
+        _content, streamed = self._stream(["Con", "fidence in the fix", prose[len("Confidence in the fix") :]])
+
+        assert streamed == prose

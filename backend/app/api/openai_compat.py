@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.graph import get_graph
+from app.agents.stream_events import SSE_HEADERS
 from app.api.chat import (
     _build_invoke_input,
     _gatekeeper_precheck,
@@ -22,6 +24,7 @@ from app.api.chat import (
 )
 from app.api.deps import get_db
 from app.api.deps_chat_auth import get_chat_principal
+from app.chat_runs.runner import RequestStopSignal
 from app.models.db import Tenant
 from app.models.schemas import ChatRequest
 from app.security.guardrails import redact_pii
@@ -84,42 +87,84 @@ def _openai_chunk(content: str | None, completion_id: str, *, finish: bool = Fal
     return f"data: {json.dumps(payload)}\n\n"
 
 
-async def _adapt_contexto_sse_to_openai(
-    source: AsyncGenerator[bytes, None],
-    completion_id: str,
-) -> AsyncGenerator[bytes, None]:
-    citations: list[dict] = []
+REVISED_SEPARATOR = "\n\n[Revised after verification]\n\n"
+FINAL_ANSWER_CHUNK_CHARS = 40
+
+
+def _chunk_answer(answer: str) -> list[str]:
+    chunks: list[str] = []
+    current = ""
+    for word in re.findall(r"\S+\s*|\s+", answer):
+        current += word
+        if len(current) >= FINAL_ANSWER_CHUNK_CHARS:
+            chunks.append(current)
+            current = ""
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _openai_error_chunk(payload: dict) -> bytes:
+    error = {
+        "message": payload.get("message") or "Stream failed",
+        "type": "contexto_error",
+        "code": payload.get("code") or "STREAM_FAILED",
+    }
+    return f"data: {json.dumps({'error': error})}\n\n".encode("utf-8")
+
+
+async def _iter_contexto_frames(source: AsyncGenerator[bytes, None]) -> AsyncGenerator[tuple[str, Any], None]:
+    """Yield ("comment", raw_bytes) for SSE comments and ("event", dict) for data frames."""
     buffer = b""
     async for chunk in source:
         buffer += chunk
         while b"\n\n" in buffer:
             part, buffer = buffer.split(b"\n\n", 1)
             line = part.decode("utf-8", errors="ignore").strip()
+            if line.startswith(":"):
+                yield "comment", part + b"\n\n"
+                continue
             if not line.startswith("data:"):
                 continue
             raw = line[5:].strip()
             if not raw:
                 continue
             try:
-                event = json.loads(raw)
+                yield "event", json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            etype = event.get("type")
-            payload = event.get("payload") or {}
-            if etype == "token":
-                text = payload.get("text", "")
-                if text:
-                    yield _openai_chunk(text, completion_id).encode("utf-8")
-            elif etype == "citation":
-                citations.append(payload)
-            elif etype == "error":
-                raise HTTPException(
-                    status_code=500,
-                    detail=payload.get("message", "Stream failed"),
-                )
-            elif etype == "done":
-                yield _openai_chunk(None, completion_id, finish=True).encode("utf-8")
-                yield b"data: [DONE]\n\n"
+
+
+async def _adapt_contexto_sse_to_openai(
+    source: AsyncGenerator[bytes, None],
+    completion_id: str,
+    mode: str = "final",
+) -> AsyncGenerator[bytes, None]:
+    citations: list[dict] = []
+    async for kind, frame in _iter_contexto_frames(source):
+        if kind == "comment":
+            yield frame
+            continue
+        etype = frame.get("type")
+        payload = frame.get("payload") or {}
+        if etype == "token" and mode == "live":
+            text = payload.get("text", "")
+            if text:
+                yield _openai_chunk(text, completion_id).encode("utf-8")
+        elif etype == "answer_reset" and mode == "live":
+            yield _openai_chunk(REVISED_SEPARATOR, completion_id).encode("utf-8")
+        elif etype == "citation":
+            citations.append(payload)
+        elif etype == "error":
+            yield _openai_error_chunk(payload)
+            yield b"data: [DONE]\n\n"
+            return
+        elif etype == "done":
+            if mode == "final":
+                for piece in _chunk_answer(payload.get("answer") or ""):
+                    yield _openai_chunk(piece, completion_id).encode("utf-8")
+            yield _openai_chunk(None, completion_id, finish=True).encode("utf-8")
+            yield b"data: [DONE]\n\n"
     if citations:
         meta = json.dumps({"contexto_citations": citations})
         yield f": contexto-meta {meta}\n\n".encode("utf-8")
@@ -183,37 +228,30 @@ async def chat_completions(
             payload=chat_payload,
             current_user=principal,
             attachments_json_str=None,
-            request=request,
+            stop=RequestStopSignal(request),
         )
 
     if body.stream:
         return StreamingResponse(
-            _adapt_contexto_sse_to_openai(source, completion_id),
+            _adapt_contexto_sse_to_openai(source, completion_id, mode=settings.chat_v1_stream_mode),
             media_type="text/event-stream",
-            headers={"X-Contexto-Completion-Id": completion_id},
+            headers={**SSE_HEADERS, "X-Contexto-Completion-Id": completion_id},
         )
 
-    # Non-streaming: collect full answer from internal SSE
-    answer_parts: list[str] = []
+    answer = ""
     citations: list[dict] = []
-    async for chunk in source:
-        text = chunk.decode("utf-8", errors="ignore")
-        for line in text.split("\n"):
-            if not line.startswith("data:"):
-                continue
-            raw = line[5:].strip()
-            if not raw:
-                continue
-            try:
-                event = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "token":
-                answer_parts.append(event.get("payload", {}).get("text", ""))
-            elif event.get("type") == "citation":
-                citations.append(event.get("payload", {}))
+    async for kind, frame in _iter_contexto_frames(source):
+        if kind != "event":
+            continue
+        payload = frame.get("payload") or {}
+        if frame.get("type") == "citation":
+            citations.append(payload)
+        elif frame.get("type") == "error":
+            error = {"code": payload.get("code") or "STREAM_FAILED", "message": payload.get("message") or "Stream failed"}
+            return JSONResponse(status_code=502, content={"error": error})
+        elif frame.get("type") == "done":
+            answer = redact_pii(payload.get("answer") or "")
 
-    answer = redact_pii("".join(answer_parts))
     return {
         "id": completion_id,
         "object": "chat.completion",

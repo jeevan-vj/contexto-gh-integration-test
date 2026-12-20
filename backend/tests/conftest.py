@@ -14,6 +14,10 @@ os.environ["JWT_SECRET_KEY"] = "test_secret_key_for_testing"
 os.environ["OPENAI_API_KEY"] = "test-key"
 # Unroutable on purpose: :6333 is the production Qdrant, so an unmocked call must fail instead of writing there.
 os.environ["QDRANT_URL"] = "http://127.0.0.1:9"
+# Redis defaults to :6379, the production Redis. Unroutable here, and chat run logs stay in-process.
+os.environ["REDIS_URL"] = "redis://127.0.0.1:9/0"
+os.environ["CELERY_BROKER_URL"] = "redis://127.0.0.1:9/0"
+os.environ["CHAT_RUN_LOG_BACKEND"] = "memory"
 os.environ["CONNECTOR_ENCRYPTION_KEY"] = "aWiimNxnpjoO9DlYNcU0Xz0zWwqEoHzGhzmoKvjU3kg="
 os.environ["RAG_RERANKER_ENABLED"] = "false"
 os.environ["RAG_GRADE_EVIDENCE_ENABLED"] = "false"
