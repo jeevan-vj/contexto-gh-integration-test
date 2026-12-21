@@ -95,6 +95,17 @@ Design and recipe: [`docs/CONNECTOR_EXTENSION.md`](docs/CONNECTOR_EXTENSION.md).
 - Add an `_ensure_*` backfill in `init_db()` only when local databases that skip Alembic need the column. `create_all()` never adds columns to existing tables.
 - The Neo4j context graph is a rebuildable projection with no Alembic revision. Postgres stays canonical and Qdrant stays the evidence index.
 
+## Verification gate for every change
+
+Use `contexto-verify` and [the verification strategy](docs/verification/STRATEGY.md).
+Run `python3 scripts/verification/verify.py plan` before editing and on the final diff.
+For branches pass `--base` with the merge base. Add behavior impacts the paths miss.
+Map changes to [acceptance criteria](docs/verification/ACCEPTANCE_MATRIX.md), test first,
+run `/verify-slice` and the required suites, and retain final-diff evidence. Use the guarded
+browser suite on :3100/:8100, never the default production ports. A fresh factory-validator
+reruns required checks before handoff. Missing, stale, skipped or failed required evidence
+blocks completion. Stop after two failed fix loops. CI alone does not approve a release.
+
 ## Local model quirks
 
 - Small Ollama models return the non-streaming JSON object or echo `Evidence:` arrays. Fix new leak shapes in `backend/app/agents/synthesis.py` and `frontend/src/lib/assistant-answer.ts`, with a test in `backend/tests/test_synthesis_streaming.py`.

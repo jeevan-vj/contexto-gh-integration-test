@@ -1,3 +1,6 @@
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.agents.modes import get_mode_capabilities
 from app.agents.ranking import apply_recency_decay, parse_half_lives_json
 from app.agents.state import AgentState
@@ -7,6 +10,7 @@ from app.context_graph.search import search_incident_context
 from app.llm import get_embeddings
 from app.llm.factory import get_chat_llm_for_request
 from app.logging import get_logger
+from app.models.db import ChatSession, SessionLocal, Task
 from app.security.query_scope import balance_chunks_by_tenant, filter_chunks_to_authorized
 from app.vectordb.search import search_chunks
 
@@ -71,6 +75,33 @@ def _search_for_query(
     return chunks[:limit]
 
 
+def _memory_session_id(chunk: dict, tenant_id: int, project_id: int | None, task_id: int) -> int | None:
+    """Match the canonical payload written by chat_ingest and ingestion.common."""
+    payload = chunk.get("payload")
+    if not isinstance(payload, dict) or payload.get("source_type") != "conversation_memory":
+        return None
+    meta = payload.get("metadata")
+    if not isinstance(meta, dict):
+        return None
+    session_id = meta.get("session_id")
+    if type(session_id) is not int or not 0 < session_id <= 2_147_483_647:
+        return None
+    if (
+        payload.get("tenant_id") != str(tenant_id)
+        or payload.get("project_id") != str(project_id or 0)
+        or payload.get("task_id") != str(task_id)
+        or type(meta.get("task_id")) is not int
+        or meta["task_id"] != task_id
+        or "project_id" not in meta
+        or type(meta["project_id"]) is not type(project_id)
+        or meta["project_id"] != project_id
+        or payload.get("source_name") != f"conversation_memory_{session_id}"
+        or payload.get("source_url") != f"/api/sessions/{session_id}"
+    ):
+        return None
+    return session_id
+
+
 def _search_task_conversation_memory(
     *,
     query_vector: list[float],
@@ -90,7 +121,35 @@ def _search_task_conversation_memory(
         source_types=["conversation_memory"],
         task_id=task_id,
     )
-    return filter_chunks_to_authorized(chunks, [tenant_id])
+    # The index may still describe a session's previous assignment. Check the
+    # current task and session together, without limiting team recall to the author.
+    candidates = [
+        (session_id, chunk)
+        for chunk in chunks
+        if (session_id := _memory_session_id(chunk, tenant_id, project_id, task_id)) is not None
+    ]
+    if not candidates:
+        return []
+    query = (
+        select(ChatSession.id)
+        .join(Task, Task.id == ChatSession.task_id)
+        .where(
+            ChatSession.id.in_({session_id for session_id, _ in candidates}),
+            ChatSession.scope_mode == "scoped",
+            ChatSession.tenant_id == tenant_id,
+            ChatSession.project_id == project_id,
+            Task.id == task_id,
+            Task.tenant_id == tenant_id,
+            (Task.project_id == project_id) | Task.project_id.is_(None),
+        )
+    )
+    try:
+        with SessionLocal() as db:
+            eligible = set(db.scalars(query))
+    except SQLAlchemyError:
+        logger.warning("task_memory_membership_unavailable", candidate_count=len(candidates))
+        return []
+    return [chunk for session_id, chunk in candidates if session_id in eligible]
 
 
 def _expand_query_with_context(message: str, chat_history: list[dict], settings, model_id: str | None = None) -> str:

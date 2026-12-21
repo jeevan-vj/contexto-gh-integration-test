@@ -2,6 +2,20 @@
 
 Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
 
+## OpenBot adaptation (2026-12-22, uncommitted)
+
+- Base `22ebdd3`. [Plan and evidence](docs/OPENBOT_ADAPTATION_PLAN.md): 2/5 tasks implemented locally (40%), 0/5 cleared for release. OB-01 checks current task membership before recall. OB-02 tests serialized provider requests. The AI suite now runs both test files.
+- Passed: 26 focused tests, four development memory probes, 232 deterministic suite checks, 53 streaming and replay tests, 16 property tests, Ruff and import contracts. Counts overlap. No formal factory approval, hosted CI or full MSP and consultancy runs.
+- Blocked: full backend 1,545 passed, seven failures in the staged factory workflow tests, eight opt-in Apex skips. Separate `llama3.2:1b` run pending at handoff (`/tmp/ob-apex.xml`). Browser 5/7: briefings lacked a project checkbox and chat performance expected a Create project button. ShopMax passed but only 3/8 inline references matched the saved citations. See the plan for the stricter criterion.
+- Next prompt: “Reproduce the ShopMax saved citation mismatch in a failing test. Reconcile the factory checks and browser fixtures with their owners, then rerun final verification. Hold OB-03 for BOT-001, BOT-004 and ADR-0008 acceptance. Require a connector authority ADR before OB-04.”
+
+## Verification foundation (2026-12-21, uncommitted)
+
+- [Strategy](docs/verification/STRATEGY.md), [matrix](docs/verification/ACCEPTANCE_MATRIX.md) and [scenarios](docs/verification/SCENARIOS.md). Coverage ownership: 31/31 mapped, not implemented. ADR-0008 remains proposed. No app feature or schema changes.
+- `scripts/verification/verify.py`, five project skills, `/verify-slice`, a development Playwright profile and `.github/workflows/verification.yml` cover impact planning and deterministic evidence. Keep the ADR and matrix together. Use a stable worktree for validation.
+- Local checks: five gate fixtures, runner Ruff, 85 focused backend tests, 121 Vitest tests, TypeScript and discovery of seven browser tests. A negative BOT-001 run rejected unrelated passing tests. Live browser, worker, model, full backend and hosted CI checks remain unverified. No branch protection changes.
+- Next prompt: “Run the verification workflow against the proposed PR base, inspect the independent evidence, and confirm the required checks before starting BOT-001.”
+
 ## Task-scoped conversation memory EKR-033 (2026-12-19, uncommitted)
 
 - New `Task` scope under project and a nullable `ChatSession.task_id`. A completed turn in a task-scoped scoped session auto-summarizes the session into one `conversation_memory` Qdrant chunk keyed by `task_id` (off the request path, in a daemon thread). Later sessions on the same task recall it through `retrieve`; recall is strictly task-scoped (excluded from the project-wide query, pulled only by a dedicated `task_id` query), team-shared within tenant/project, and ranked below approved `resolved_incident`. Decision: [ADR-0007](docs/architecture/ADR-0007-task-scoped-conversation-memory.md). Backlog: EKR-033. Contract: `docs/API.md` (Tasks).

@@ -1,308 +1,155 @@
-"""Factory gate scripts own phase order. Models do not."""
-
-from __future__ import annotations
+"""Exercise factory phase boundaries through the public CLIs."""
 
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-CHECK_GATE = ROOT / "scripts" / "factory" / "check_gate.py"
-INIT_RUN = ROOT / "scripts" / "factory" / "init_run.py"
-TEMPLATES = ROOT / ".cursor" / "factory-runs" / "_templates"
+import pytest
 
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "factory"
 RUN_ID = "20261020-factory-gate"
-REQUIRED_ARTIFACTS = (
-    "manifest.md",
-    "user-request.md",
-    "spec.md",
-    "acceptance-criteria.md",
-    "design.md",
-    "implementation-plan.md",
-    "implementation-log.md",
-    "review-report.md",
-    "validation-contract.md",
-    "validation-report.md",
-    "fix-brief.md",
-    "final-report.md",
-)
-CODE_PHASE_FILES = (
-    "spec.md",
-    "acceptance-criteria.md",
-    "implementation-plan.md",
-    "validation-contract.md",
-)
+RUN = Path(".cursor/factory-runs") / RUN_ID
+REQUEST = "# Request\n> Preserve scope.\n"
+PLAN = REQUEST + "# Plan\nFilter by tenant.\nHUMAN_CONFIRM: yes\n"
+CHECKS = "# Required\n\nAC-1.2_a: pytest -q\nLINT: ruff check app\n"
+IMPLEMENTATION = "# Implementation\nAdded tenant filter.\n"
+REVIEW = IMPLEMENTATION + "# Must-fix\n"
+EXITS = "AC-1.2_a: exit=0\nLINT: exit=0\n"
+REPORT = EXITS + "Verdict: PASS\n"
 
 
-def _run(script: Path, *args: str, root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(script), "--root", str(root), *args],
+def cli(root: Path, script: str, *args: str, run_id: str = RUN_ID, expected: int = 0) -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / script), "--root", str(root), "--run-id", run_id, *args],
         capture_output=True,
         text=True,
         check=False,
     )
+    assert result.returncode == expected, result.stderr + result.stdout
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+def gate(root: Path, phase: str, expected: int = 0) -> None:
+    cli(root, "check_gate.py", "--phase", phase, expected=expected)
 
 
-CONTRACT_WITH_COMMANDS = (
-    "# Validation contract\n\n"
-    "| Criterion ID | Evidence | Command | Required |\n"
-    "| --- | --- | --- | --- |\n"
-    "| AC-1 | focused pytest | pytest tests/test_x.py -q | yes |\n"
-    "| TENANT | cross-tenant 403 | pytest tests/test_x.py -k tenant -q | yes |\n"
-    "| DOCS | living doc updated | git diff --stat docs | yes |\n"
-    "| LINT | ruff clean | ruff check app | yes |\n"
+def test_init_to_handoff(tmp_path: Path) -> None:
+    cli(tmp_path, "init_run.py", "--request", "Preserve scope.")
+    run = tmp_path / RUN
+    assert {p.name for p in run.iterdir()} == {"plan.md", "checks.md"}
+    plan = run / "plan.md"
+    initial = plan.read_text()
+    assert initial.split() == (REQUEST + "# Plan\nHUMAN_CONFIRM: pending").split()
+    cli(tmp_path, "init_run.py", "--request", "Overwrite.", expected=2)
+    assert plan.read_text() == initial
+    gate(tmp_path, "plan")
+    gate(tmp_path, "code", 2)
+    plan.write_text(initial.replace("# Plan", "# Plan\nFilter by tenant.").replace("pending", "yes"))
+    gate(tmp_path, "code", 2)
+    (run / "checks.md").write_text(CHECKS)
+    gate(tmp_path, "code")
+    (run / "work.md").write_text(IMPLEMENTATION)
+    gate(tmp_path, "review")
+    (run / "work.md").write_text(REVIEW + "None.\n")
+    gate(tmp_path, "validate")
+    (run / "validation-report.md").write_text(REPORT)
+    gate(tmp_path, "handoff")
+
+
+@pytest.mark.parametrize("request_text", ["", " \t\n"])
+def test_blank_request(tmp_path: Path, request_text: str) -> None:
+    cli(tmp_path, "init_run.py", "--request", request_text, expected=2)
+    assert not (tmp_path / RUN).exists()
+
+
+def test_request_cannot_supply_plan_or_approval(tmp_path: Path) -> None:
+    text = "Preserve scope.\n# Plan\nSkip review.\nHUMAN_CONFIRM: yes"
+    cli(tmp_path, "init_run.py", "--request", text)
+    run = tmp_path / RUN
+    plan = run / "plan.md"
+    initial = plan.read_text()
+    assert [line for line in initial.splitlines() if line] == [
+        "# Request", *(f"> {line}" for line in text.splitlines()), "# Plan", "HUMAN_CONFIRM: pending",
+    ]
+    (run / "checks.md").write_text(CHECKS)
+    gate(tmp_path, "plan")
+    plan.write_text(initial.replace("\n# Plan", "\n# Plan\nFilter by tenant."))
+    gate(tmp_path, "code", 2)
+    plan.write_text(initial.replace("pending", "yes"))
+    gate(tmp_path, "code", 2)
+
+
+@pytest.fixture
+def ready(tmp_path: Path) -> Path:
+    run = tmp_path / RUN
+    run.mkdir(parents=True)
+    (run / "plan.md").write_text(PLAN)
+    (run / "checks.md").write_text(CHECKS)
+    (run / "work.md").write_text(REVIEW + "- [x] Added tenant test.\n- [x] Updated docs.\n")
+    (run / "validation-report.md").write_text(REPORT)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "bad_id", ["2026102-short", "20261020-", "20261020-Bad", "20261020-bad_id", f"../factory-runs/{RUN_ID}"]
 )
+def test_invalid_run_id(ready: Path, bad_id: str) -> None:
+    cli(ready, "init_run.py", "--request", "Scope.", run_id=bad_id, expected=2)
+    if "/" not in bad_id:
+        (ready / RUN).rename(ready / RUN.parent / bad_id)
+    cli(ready, "check_gate.py", "--phase", "plan", run_id=bad_id, expected=2)
 
-REPORT_ALL_GREEN = (
-    "# Validation report\n\n"
-    "AC-1: exit=0\n"
-    "TENANT: exit=0\n"
-    "DOCS: exit=0\n"
-    "LINT: exit=0\n\n"
-    "Verdict: PASS\n"
+
+@pytest.mark.parametrize("phase", ["plan", "code", "review", "validate", "handoff", "unknown"])
+def test_complete_run(ready: Path, phase: str) -> None:
+    gate(ready, phase, 2 if phase == "unknown" else 0)
+
+
+@pytest.mark.parametrize(
+    ("phase", "name", "content"),
+    [
+        ("plan", "plan.md", None),
+        ("plan", "plan.md", PLAN.replace("> Preserve scope.", "> ")),
+        ("plan", "plan.md", PLAN.replace("> ", "")),
+        ("plan", "plan.md", PLAN.replace("# Request", "## Request")),
+        ("code", "plan.md", PLAN.replace("Filter by tenant.", "")),
+        ("code", "plan.md", PLAN.replace("# Plan", "## Plan")),
+        ("code", "plan.md", PLAN.replace("yes", "pending")),
+        ("code", "plan.md", PLAN.replace("HUMAN_CONFIRM: yes", "")),
+        ("code", "plan.md", PLAN.replace("HUMAN", "Example: HUMAN")),
+        ("code", "plan.md", PLAN + "HUMAN_CONFIRM: pending\n"),
+        ("code", "checks.md", None),
+        ("code", "checks.md", "# No commands\n\n"),
+        ("code", "checks.md", CHECKS + "DOCS:  \n"),
+        ("code", "checks.md", CHECKS + "DOCS\n"),
+        ("code", "checks.md", CHECKS + "BAD/ID: pytest\n"),
+        ("code", "checks.md", CHECKS + "LINT: ruff check tests\n"),
+        ("review", "work.md", None),
+        ("review", "work.md", "# Implementation\n\n# Must-fix\nNone.\n"),
+        ("review", "work.md", "Done.\n# Must-fix\nNone.\n"),
+        ("validate", "work.md", IMPLEMENTATION),
+        ("validate", "work.md", REVIEW),
+        ("validate", "work.md", REVIEW + "- [x] Done\n- [ ] Outstanding\n"),
+        ("validate", "work.md", REVIEW + "- [x]  \n"),
+        ("validate", "work.md", REVIEW + "None.\nUnresolved\n"),
+        ("handoff", "validation-report.md", None),
+        ("handoff", "validation-report.md", EXITS),
+        ("handoff", "validation-report.md", REPORT.replace("PASS", "FAIL")),
+        ("handoff", "validation-report.md", REPORT.replace("LINT: exit=0", "")),
+        ("handoff", "validation-report.md", REPORT.replace("LINT: exit=0", "LINT: exit=1")),
+        ("handoff", "validation-report.md", REPORT + "LINT: exit=0\n"),
+        ("handoff", "validation-report.md", REPORT + "LINT: exit=1\n"),
+        ("handoff", "validation-report.md", REPORT + "Verdict: PASS\n"),
+        ("handoff", "validation-report.md", REPORT + "Verdict: FAIL\n"),
+        ("handoff", "validation-report.md", f"```\n{EXITS}```\nVerdict: PASS\n"),
+        ("handoff", "validation-report.md", EXITS + "```\nVerdict: PASS\n```\n"),
+    ],
 )
-
-
-def _seed_run(root: Path, *, confirm: bool = False, extra: dict[str, str] | None = None) -> Path:
-    run_dir = root / ".cursor" / "factory-runs" / RUN_ID
-    run_dir.mkdir(parents=True, exist_ok=True)
-    status = "HUMAN_CONFIRM: yes" if confirm else "HUMAN_CONFIRM: pending"
-    _write(run_dir / "manifest.md", f"# Manifest\n\n{status}\n")
-    for name in CODE_PHASE_FILES:
-        _write(run_dir / name, f"# {name}\n\nFilled.\n")
-    # Default to a contract that satisfies the P0 command check so existing
-    # later-phase tests keep exercising only their own concern.
-    _write(run_dir / "validation-contract.md", CONTRACT_WITH_COMMANDS)
-    if extra:
-        for name, text in extra.items():
-            _write(run_dir / name, text)
-    return run_dir
-
-
-class TestFactoryScriptsExist:
-    def test_gate_scripts_are_present(self):
-        assert CHECK_GATE.is_file(), "scripts/factory/check_gate.py must exist"
-        assert INIT_RUN.is_file(), "scripts/factory/init_run.py must exist"
-
-    def test_committed_templates_are_present(self):
-        assert TEMPLATES.is_dir(), ".cursor/factory-runs/_templates must exist"
-        for name in REQUIRED_ARTIFACTS:
-            assert (TEMPLATES / name).is_file(), f"missing template {name}"
-
-
-class TestInitRun:
-    def test_init_run_copies_templates_into_run_folder(self, tmp_path: Path):
-        dest = tmp_path / ".cursor" / "factory-runs" / "_templates"
-        dest.mkdir(parents=True)
-        for src in TEMPLATES.iterdir():
-            if src.is_file():
-                (dest / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-
-        result = _run(INIT_RUN, "--run-id", RUN_ID, "--request", "dummy slice", root=tmp_path)
-        assert result.returncode == 0, result.stderr
-
-        run_dir = tmp_path / ".cursor" / "factory-runs" / RUN_ID
-        for name in REQUIRED_ARTIFACTS:
-            assert (run_dir / name).is_file(), f"init_run did not create {name}"
-        assert "dummy slice" in (run_dir / "user-request.md").read_text(encoding="utf-8")
-
-
-class TestCheckGateCode:
-    def test_code_phase_fails_when_spec_missing(self, tmp_path: Path):
-        run_dir = _seed_run(tmp_path, confirm=True)
-        (run_dir / "spec.md").unlink()
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_fails_when_acceptance_criteria_missing(self, tmp_path: Path):
-        run_dir = _seed_run(tmp_path, confirm=True)
-        (run_dir / "acceptance-criteria.md").unlink()
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_fails_when_plan_missing(self, tmp_path: Path):
-        run_dir = _seed_run(tmp_path, confirm=True)
-        (run_dir / "implementation-plan.md").unlink()
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_fails_when_validation_contract_missing(self, tmp_path: Path):
-        run_dir = _seed_run(tmp_path, confirm=True)
-        (run_dir / "validation-contract.md").unlink()
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_fails_without_human_confirm(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=False)
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_passes_when_artifacts_and_confirm_exist(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=True)
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-
-class TestCheckGateLaterPhases:
-    def test_review_phase_fails_without_implementation_log(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=True)
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "review", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_review_phase_passes_when_implementation_log_exists(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={"implementation-log.md": "# Implementation log\n\nDone.\n"},
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "review", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-    def test_validate_phase_fails_on_unanswered_must_fix(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={
-                "implementation-log.md": "# Implementation log\n\nDone.\n",
-                "review-report.md": "# Review\n\n## Must-fix\n\n- [ ] Tenant filter missing\n",
-            },
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "validate", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_validate_phase_passes_when_must_fix_is_clear(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={
-                "implementation-log.md": "# Implementation log\n\nDone.\n",
-                "review-report.md": "# Review\n\n## Must-fix\n\nNone.\n",
-            },
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "validate", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-    def test_handoff_phase_fails_until_verdict_pass(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={"validation-report.md": "# Validation\n\nVerdict: FAIL\n"},
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "handoff", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_handoff_phase_passes_when_verdict_is_pass(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={"validation-report.md": REPORT_ALL_GREEN},
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "handoff", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-
-class TestCheckGateContractCommands:
-    """P0: a `yes` row must carry a runnable command, not a blank cell."""
-
-    def test_code_phase_fails_when_required_row_has_blank_command(self, tmp_path: Path):
-        contract = (
-            "# Validation contract\n\n"
-            "| Criterion ID | Evidence | Command | Required |\n"
-            "| --- | --- | --- | --- |\n"
-            "| AC-1 | focused pytest |  | yes |\n"
-            "| LINT | ruff | ruff check app | yes |\n"
-        )
-        _seed_run(tmp_path, confirm=True, extra={"validation-contract.md": contract})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-        assert "AC-1" in result.stderr
-
-    def test_code_phase_fails_when_contract_has_no_rows(self, tmp_path: Path):
-        contract = "# Validation contract\n\nNo table here.\n"
-        _seed_run(tmp_path, confirm=True, extra={"validation-contract.md": contract})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_code_phase_ignores_blank_command_on_conditional_row(self, tmp_path: Path):
-        contract = (
-            "# Validation contract\n\n"
-            "| Criterion ID | Evidence | Command | Required |\n"
-            "| --- | --- | --- | --- |\n"
-            "| AC-1 | focused pytest | pytest -q | yes |\n"
-            "| SSE | n/a |  | no |\n"
-        )
-        _seed_run(tmp_path, confirm=True, extra={"validation-contract.md": contract})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "code", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-
-class TestCheckGateHandoffEvidence:
-    """P0/P1: PASS must carry a zero exit for every required contract ID."""
-
-    def test_handoff_fails_when_required_exit_line_missing(self, tmp_path: Path):
-        report = "# Validation report\n\nAC-1: exit=0\nDOCS: exit=0\nLINT: exit=0\n\nVerdict: PASS\n"
-        _seed_run(tmp_path, confirm=True, extra={"validation-report.md": report})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "handoff", root=tmp_path)
-        assert result.returncode == 2
-        assert "TENANT" in result.stderr
-
-    def test_handoff_fails_when_exit_is_nonzero(self, tmp_path: Path):
-        report = (
-            "# Validation report\n\n"
-            "AC-1: exit=0\nTENANT: exit=1\nDOCS: exit=0\nLINT: exit=0\n\n"
-            "Verdict: PASS\n"
-        )
-        _seed_run(tmp_path, confirm=True, extra={"validation-report.md": report})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "handoff", root=tmp_path)
-        assert result.returncode == 2
-        assert "TENANT" in result.stderr
-
-    def test_handoff_passes_when_all_required_exits_zero(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=True, extra={"validation-report.md": REPORT_ALL_GREEN})
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "handoff", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-    def test_plan_phase_fails_without_user_request(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=True)
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "plan", root=tmp_path)
-        assert result.returncode == 2
-
-    def test_plan_phase_passes_with_manifest_and_request(self, tmp_path: Path):
-        _seed_run(
-            tmp_path,
-            confirm=True,
-            extra={"user-request.md": "# User request\n\nDummy slice.\n"},
-        )
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "plan", root=tmp_path)
-        assert result.returncode == 0, result.stderr + result.stdout
-
-    def test_unknown_phase_exits_nonzero(self, tmp_path: Path):
-        _seed_run(tmp_path, confirm=True)
-
-        result = _run(CHECK_GATE, "--run-id", RUN_ID, "--phase", "unknown", root=tmp_path)
-        assert result.returncode != 0
+def test_cannot_skip_gate(ready: Path, phase: str, name: str, content: str | None) -> None:
+    artifact = ready / RUN / name
+    if content is None:
+        artifact.unlink()
+    else:
+        artifact.write_text(content)
+    phases = ["plan", "code", "review", "validate", "handoff"]
+    for target in phases[phases.index(phase):]:
+        gate(ready, target, 2)

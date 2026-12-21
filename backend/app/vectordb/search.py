@@ -92,6 +92,9 @@ def _build_tenant_filter(
         )
 
     must_not_conditions: list[qm.FieldCondition] = []
+    # Only the dedicated retrieval path validates current session membership.
+    if task_id is None or source_types != ["conversation_memory"]:
+        exclude_source_types = sorted({*(exclude_source_types or []), "conversation_memory"})
     if exclude_source_types:
         must_not_conditions.append(
             qm.FieldCondition(key="source_type", match=qm.MatchAny(any=list(exclude_source_types)))
@@ -302,7 +305,10 @@ def search_chunks_by_source(
     started_at = time.perf_counter()
     result, _next_offset = client.scroll(
         collection_name=settings.qdrant_collection,
-        scroll_filter=qm.Filter(must=must_conditions),
+        scroll_filter=qm.Filter(
+            must=must_conditions,
+            must_not=[qm.FieldCondition(key="source_type", match=qm.MatchValue(value="conversation_memory"))],
+        ),
         limit=limit,
         with_payload=True,
         with_vectors=False,

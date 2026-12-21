@@ -6,6 +6,21 @@ Use this file to capture difficult bugs and platform constraints that should not
 
 Moved from `AGENTS.md` on 2026-12-15. Commands assume the isolated checkout on :8100.
 
+### A moved or deleted conversation still appears in task recall (2026-12-22)
+
+`chat_ingest.py` can finish indexing a summary after a session changes tasks.
+The old vector still matches the original task filter. A delayed-write probe on
+development Postgres and Qdrant reproduced one raw hit after reassignment.
+
+`agents/retrieval.py` checks the indexed identity against the current session
+and task together before ranking. A database error omits optional task memory
+without dropping ordinary evidence. `vectordb/search.py` excludes conversation
+memory from general and by-source lookups. Preserve both controls.
+
+Run `tests/test_task_conversation_memory.py` and `tests/test_provider_context_contract.py`
+to check eligibility and serialized model input. This check does not purge vectors
+or distinguish a move away and back to the same task. That requires a membership revision.
+
 ### Backend will not start
 
 - Check that `.env` exists (copy `.env.example`), and that Postgres and Qdrant are up (`docker compose -f docker-compose.dev.yml up -d postgres qdrant redis neo4j`).

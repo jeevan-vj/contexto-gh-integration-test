@@ -1,39 +1,5 @@
-# Factory run artifacts
+# Factory run records
 
-Each `/factory-run` writes a folder here. Skills are playbooks. `scripts/factory/check_gate.py` owns phase order.
+Start [/factory-run](../commands/factory-run.md) with a nonblank request. Each local `YYYYMMDD-slug/` starts with `plan.md` and `checks.md`. The coder and reviewer share `work.md`. The validator owns `validation-report.md`.
 
-## Layout
-
-```text
-.cursor/factory-runs/<YYYYMMDD-slug>/
-  manifest.md
-  user-request.md
-  spec.md
-  acceptance-criteria.md
-  design.md
-  implementation-plan.md
-  implementation-log.md
-  review-report.md
-  validation-contract.md
-  validation-report.md
-  fix-brief.md
-  final-report.md
-```
-
-`_templates/` is committed. Concrete runs are gitignored unless you opt a run into a PR.
-
-## Commands
-
-Create a run:
-
-```bash
-python scripts/factory/init_run.py --run-id 20261020-slice-name --request "the slice request"
-```
-
-Check a phase. Exit 0 proceeds. Exit 2 stops:
-
-```bash
-python scripts/factory/check_gate.py --run-id 20261020-slice-name --phase code
-```
-
-Phases: `plan`, `code`, `review`, `validate`, `handoff`.
+See the [factory contract](../../docs/SOFTWARE_FACTORY.md) for commands and gates. Leave legacy folders untouched. Continue legacy work under a new ID.

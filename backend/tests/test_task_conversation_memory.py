@@ -8,13 +8,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents.retrieval import _boost_resolved_incident_chunks, retrieval_node
+from app.agents.retrieval import _boost_resolved_incident_chunks, _search_task_conversation_memory, retrieval_node
 from app.api.chat_persistence import TurnIntent, finalize_turn, start_turn
 from app.ingestion.chat_ingest import vectorize_conversation_memory
-from app.models.db import ChatMessageDB, ChatSession, Task
-from app.vectordb.search import _build_tenant_filter
+from app.models.db import ChatMessageDB, ChatSession, Task, User
+from app.vectordb.search import _build_tenant_filter, search_chunks_by_source
 
 # ---------------------------------------------------------------------------
 # Task API + session assignment
@@ -303,6 +304,109 @@ def test_task_scope_adds_dedicated_memory_query():
     memory_calls = [c for c in recorder.calls if c.get("task_id") == 42]
     assert len(memory_calls) == 1
     assert memory_calls[0]["source_types"] == ["conversation_memory"]
+
+
+def _memory_hit(session_id, tenant_id, project_id, task_id):
+    return {
+        "id": str(session_id),
+        "score": 0.9,
+        "payload": {
+            "tenant_id": str(tenant_id),
+            "project_id": str(project_id or 0),
+            "task_id": str(task_id),
+            "source_name": f"conversation_memory_{session_id}",
+            "source_type": "conversation_memory",
+            "source_url": f"/api/sessions/{session_id}",
+            "metadata": {"session_id": session_id, "task_id": task_id, "project_id": project_id},
+            "chunk_text": "prior discussion",
+        },
+    }
+
+
+@pytest.mark.parametrize("project_bound", [True, False])
+def test_ob01_recall_checks_current_membership_in_one_batch(
+    db_session, test_tenant, test_project, test_user, other_tenant, project_bound
+):
+    tenant = test_tenant.id
+    project = test_project.id if project_bound else None
+    teammate = User(email="teammate@example.org", hashed_password="unused", tenants=[test_tenant])
+    first, second = [
+        Task(tenant_id=tenant, project_id=project, title=name, created_by_user_id=test_user.id)
+        for name in ("first", "second")
+    ]
+    db_session.add_all([teammate, first, second])
+    db_session.commit()
+    sessions = [
+        ChatSession(user_id=owner.id, tenant_id=tenant, project_id=project, scope_mode="scoped", task_id=first.id)
+        for owner in (teammate, test_user, test_user, test_user, test_user, test_user, test_user)
+    ]
+    db_session.add_all(sessions)
+    db_session.commit()
+    task = first.id
+    hits = [_memory_hit(s.id, tenant, project, task) for s in sessions]
+    sessions[1].task_id = second.id
+    sessions[2].task_id = None
+    db_session.delete(sessions[3])
+    sessions[4].project_id = None if project_bound else test_project.id
+    sessions[5].tenant_id = other_tenant.id
+    db_session.commit()
+    for changes in (
+        {"metadata": None}, {"task_id": "bogus"}, {"project_id": "42"}, {"tenant_id": "99"},
+        {"source_name": "wrong"}, {"source_url": "/api/sessions/999"}, {"source_type": "document"},
+        {"metadata": {**hits[0]["payload"]["metadata"], "session_id": True}},
+        {"metadata": {**hits[0]["payload"]["metadata"], "task_id": second.id}},
+    ):
+        hits.append({"id": "invalid", "payload": {**hits[0]["payload"], **changes}})
+    with (
+        patch("app.agents.retrieval.search_chunks", return_value=hits),
+        patch("app.agents.retrieval.SessionLocal", sessionmaker(bind=db_session.get_bind()), create=True),
+        patch.object(Session, "scalars", autospec=True, side_effect=Session.scalars) as query,
+    ):
+        actual = _search_task_conversation_memory(
+            query_vector=[0.1], sparse_vector=None, tenant_id=tenant, project_id=project, task_id=task, limit=20
+        )
+    assert [hit["id"] for hit in actual] == [hits[0]["id"], hits[6]["id"]]
+    assert query.call_count == 1
+
+
+def test_ob01_lookup_failure_drops_only_memory():
+    doc = {"id": "doc", "score": 0.8, "payload": {"source_type": "document", "tenant_id": "7",
+           "project_id": "3", "source_name": "runbook", "chunk_text": "checkout timeout"}}
+    embeddings = MagicMock()
+    embeddings.embed_query.return_value = [0.1]
+
+    def search(**kwargs):
+        return [_memory_hit(1, 7, 3, 42)] if kwargs.get("task_id") else [doc]
+
+    with (
+        patch("app.agents.retrieval.search_chunks", side_effect=search),
+        patch("app.agents.retrieval.get_embeddings", return_value=embeddings),
+        patch("app.agents.retrieval.SessionLocal", side_effect=OperationalError("", {}, None), create=True),
+    ):
+        result = retrieval_node({"message": "checkout timeout", "tenant_id": 7, "project_id": 3,
+                                 "scope_mode": "scoped", "task_id": 42, "chat_history": []})
+    assert [hit["id"] for hit in result["retrieved_chunks"]] == ["doc"]
+
+
+def test_ob01_generic_chat_never_queries_memory():
+    recorder = _run_retrieval({"scope_mode": "all_authorized", "task_id": 42})
+    assert recorder.calls and all("task_id" not in call for call in recorder.calls)
+
+
+def test_ob01_general_tools_exclude_task_memory_by_default():
+    flt = _build_tenant_filter(tenant_id=7, exclude_source_types=["email"])
+    assert set(flt.must_not[0].match.any) == {"email", "conversation_memory"}
+    dedicated = _build_tenant_filter(tenant_id=7, task_id=42, source_types=["conversation_memory"])
+    assert not dedicated.must_not
+
+
+def test_ob01_source_lookup_excludes_task_memory():
+    with patch("app.vectordb.search.get_qdrant_client") as factory:
+        factory.return_value.scroll.return_value = ([], None)
+        search_chunks_by_source(tenant_id=7, project_id=3, source_name="conversation_memory_1")
+    flt = factory.return_value.scroll.call_args.kwargs["scroll_filter"]
+    assert flt.must_not and flt.must_not[0].key == "source_type"
+    assert flt.must_not[0].match.value == "conversation_memory"
 
 
 # ---------------------------------------------------------------------------
