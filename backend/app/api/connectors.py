@@ -37,6 +37,7 @@ from app.models.schemas import (
     SyncLogOut,
     SyncStatusOut,
 )
+from app.security.audit import audit_webhook
 from app.security.oidc import create_connector_oauth_state, verify_connector_oauth_state
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
@@ -929,6 +930,14 @@ def _run_webhook_sync(instance_id: int, event_type: str, payload: dict) -> None:
         log.completed_at = datetime.now(UTC)
         inst.last_sync_at = datetime.now(UTC)
         db.commit()
+        audit_webhook(
+            db,
+            actor_id=inst.id,
+            tenant_id=inst.tenant_id,
+            project_id=inst.project_id,
+            resource_id=event_type,
+            metadata={"items_synced": result.items_synced},
+        )
     except Exception as exc:
         logger.exception("webhook_sync_failed", instance_id=instance_id, event_type=event_type)
         try:

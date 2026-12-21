@@ -28,7 +28,6 @@ class TestContextGraphEnqueue:
         with _patch_upsert() as (mock_enqueue, mock_settings):
             mock_settings.return_value = Settings(
                 rag_context_graph_enabled=False,
-                rag_kg_enabled=False,
                 use_celery=True,
                 rag_hybrid_search_enabled=False,
                 rag_parent_child_chunks_enabled=False,
@@ -48,7 +47,6 @@ class TestContextGraphEnqueue:
         with _patch_upsert() as (mock_enqueue, mock_settings):
             mock_settings.return_value = Settings(
                 rag_context_graph_enabled=True,
-                rag_kg_enabled=False,
                 use_celery=True,
                 rag_hybrid_search_enabled=False,
                 rag_parent_child_chunks_enabled=False,
@@ -71,7 +69,6 @@ class TestContextGraphEnqueue:
         with _patch_upsert() as (mock_enqueue, mock_settings):
             mock_settings.return_value = Settings(
                 rag_context_graph_enabled=True,
-                rag_kg_enabled=False,
                 use_celery=True,
                 rag_hybrid_search_enabled=False,
                 rag_parent_child_chunks_enabled=False,
@@ -91,7 +88,6 @@ class TestContextGraphEnqueue:
         with _patch_upsert() as (mock_enqueue, mock_settings):
             mock_settings.return_value = Settings(
                 rag_context_graph_enabled=True,
-                rag_kg_enabled=False,
                 use_celery=True,
                 rag_hybrid_search_enabled=False,
                 rag_parent_child_chunks_enabled=False,

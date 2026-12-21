@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.models.db import Project, Tenant
+from app.security.rbac import allowed_project_ids, enforce_project_access, load_tenant_roles_for_principal
 from app.security.tenant import resolve_tenant_project
 
 
@@ -42,6 +43,9 @@ class QueryScope:
     skipped_scopes: tuple[SkippedScope, ...] = field(default_factory=tuple)
     tenant_names: dict[int, str] = field(default_factory=dict)
     project_names: dict[int, str] = field(default_factory=dict)
+    # None: every project in the resolved tenants. A tuple is the only set Qdrant and
+    # the context graph may return.
+    allowed_project_ids: tuple[int, ...] | None = None
 
     @property
     def is_all_authorized(self) -> bool:
@@ -68,6 +72,38 @@ def _tenant_embedding_compatible(tenant: Tenant, settings: Settings) -> tuple[bo
             f"current is {settings.embedding_provider}/{current_model}"
         )
     return True, None
+
+
+def _concrete_allowed_project_ids(
+    db: Session,
+    principal: dict,
+    tenants: list[Tenant],
+    projects: list[Project],
+    roles: dict[int, str],
+) -> tuple[int, ...] | None:
+    """Union of readable projects. None when every tenant is unrestricted."""
+    per_tenant: list[list[int] | None] = []
+    for tenant in tenants:
+        per_tenant.append(
+            allowed_project_ids(
+                db,
+                user_id=int(principal["id"]),
+                tenant_id=tenant.id,
+                tenant_roles=roles,
+            )
+        )
+    if all(item is None for item in per_tenant):
+        return None
+    concrete: set[int] = set()
+    projects_by_tenant: dict[int, list[int]] = {}
+    for project in projects:
+        projects_by_tenant.setdefault(project.tenant_id, []).append(project.id)
+    for tenant, allowed in zip(tenants, per_tenant, strict=True):
+        if allowed is None:
+            concrete.update(projects_by_tenant.get(tenant.id, []))
+        else:
+            concrete.update(allowed)
+    return tuple(sorted(concrete))
 
 
 def _validate_project_belongs_to_tenant(
@@ -124,6 +160,11 @@ def resolve_query_scope(
                 select(Project).where(Project.tenant_id.in_(membership_ids)).order_by(Project.id)
             ).all()
         )
+        roles = load_tenant_roles_for_principal(db, principal)
+        allowed_ids = _concrete_allowed_project_ids(db, principal, tenants, projects, roles)
+        if allowed_ids is not None:
+            allowed_set = set(allowed_ids)
+            projects = [project for project in projects if project.id in allowed_set]
         tenant_names = {t.id: t.name for t in tenants}
         project_names = {p.id: p.name for p in projects}
 
@@ -161,11 +202,20 @@ def resolve_query_scope(
             skipped_scopes=tuple(skipped),
             tenant_names=tenant_names,
             project_names=project_names,
+            allowed_project_ids=allowed_ids,
         )
 
     # scoped mode
     resolved_tenant, resolved_project = resolve_tenant_project(principal, tenant_id, project_id)
     _validate_project_belongs_to_tenant(db, resolved_tenant, resolved_project)
+    roles = load_tenant_roles_for_principal(db, principal)
+    allowed = enforce_project_access(
+        db,
+        user_id=int(principal["id"]),
+        tenant_id=resolved_tenant,
+        project_id=resolved_project,
+        tenant_roles=roles,
+    )
 
     tenant = db.scalar(select(Tenant).where(Tenant.id == resolved_tenant))
     tenant_name = tenant.name if tenant else str(resolved_tenant)
@@ -192,6 +242,7 @@ def resolve_query_scope(
         skipped_scopes=(),
         tenant_names={resolved_tenant: tenant_name},
         project_names={resolved_project: project_name} if resolved_project and project_name else {},
+        allowed_project_ids=None if allowed is None else tuple(allowed),
     )
 
 

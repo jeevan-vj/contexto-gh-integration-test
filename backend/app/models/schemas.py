@@ -179,20 +179,6 @@ class IngestionStatusOut(BaseModel):
     source_type: str
 
 
-class TriggerKgExtractionRequest(BaseModel):
-    tenant_id: int
-    project_id: int
-    source_name: str = Field(min_length=1)
-    source_type: str = Field(min_length=1)
-
-
-class KgExtractionOut(BaseModel):
-    status: str
-    chunks_processed: int = 0
-    entities_created: int = 0
-    relations_created: int = 0
-
-
 class ReindexStatusOut(BaseModel):
     job_id: int
     status: str

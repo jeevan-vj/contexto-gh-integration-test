@@ -18,6 +18,7 @@ class AgentState(TypedDict, total=False):
     skipped_scopes: list[dict[str, Any]]
     tenant_names: dict[int, str]
     project_names: dict[int, str]
+    allowed_project_ids: list[int] | None
     chat_history: list[ChatMessage]
     attachments: list[dict[str, Any]]
     model_id: str | None

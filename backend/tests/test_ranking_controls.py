@@ -225,7 +225,6 @@ class TestRetrievalNodeRecencyWiring:
             rag_hybrid_search_enabled=False,
             rag_reranker_enabled=False,
             rag_top_k=8,
-            rag_kg_enabled=False,
             rag_expansion_score_threshold=0.0,
             rag_expansion_min_chunks=0,
             rag_recency_decay_enabled=True,

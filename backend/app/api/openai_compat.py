@@ -27,7 +27,9 @@ from app.api.deps_chat_auth import get_chat_principal
 from app.chat_runs.runner import RequestStopSignal
 from app.models.db import Tenant
 from app.models.schemas import ChatRequest
+from app.security.audit import audit_chat_query
 from app.security.guardrails import redact_pii
+from app.security.query_scope import resolve_query_scope
 from app.security.tenant import resolve_tenant_project
 
 router = APIRouter(tags=["openai-compat"])
@@ -182,6 +184,16 @@ async def chat_completions(
     tenant_id, project_id = resolve_tenant_project(
         principal, x_contexto_tenant_id, x_contexto_project_id
     )
+    scope = resolve_query_scope(db, principal, tenant_id=tenant_id, project_id=project_id)
+    tenant_id, project_id = scope.tenant_id, scope.project_id
+    audit_chat_query(
+        db,
+        actor_id=int(principal["id"]),
+        tenant_id=tenant_id,
+        project_id=project_id,
+        resource_id=None,
+        metadata={"scope_mode": scope.scope_mode, "route": "openai"},
+    )
 
     from app.config import get_settings  # noqa: PLC0415
     from app.security.rate_limit import check_tenant_rate_limit  # noqa: PLC0415
@@ -216,7 +228,7 @@ async def chat_completions(
         )
     else:
         agent = get_graph()
-        invoke_input = _build_invoke_input(chat_payload, [], processed_attachments)
+        invoke_input = _build_invoke_input(chat_payload, [], processed_attachments, query_scope=scope)
         other_tenant_names = list(
             db.scalars(select(Tenant.name).where(~Tenant.id.in_(principal["tenant_ids"]))).all()
         )

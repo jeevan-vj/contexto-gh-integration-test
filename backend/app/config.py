@@ -240,14 +240,7 @@ class Settings(BaseSettings):
     rag_dense_prefetch_limit: int = 20
     rag_sparse_prefetch_limit: int = 20
 
-    # Knowledge Graph (Postgres LLM extract — keep separate from the context graph)
-    rag_kg_enabled: bool = False
-    kg_test_endpoint_enabled: bool = False  # Enables POST /api/ingest/trigger-kg-extraction for E2E testing
-    kg_extract_max_chunks_per_source: int = 1  # Onyx: chunk 0 only
-    kg_max_traversal_hops: int = 2
-    kg_entity_types: str = "PERSON,ORGANIZATION,CONCEPT,PRODUCT,LOCATION,EVENT"
-
-    # Incident context graph (rebuildable Neo4j projection)
+    # Incident context graph (rebuildable Neo4j projection). The Postgres LLM KG was removed.
     rag_context_graph_enabled: bool = False
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_username: str = "neo4j"

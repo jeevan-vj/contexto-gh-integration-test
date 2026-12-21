@@ -1,5 +1,20 @@
 # Migrations
 
+## 2026-12-21: Project ACLs, audit log, drop Postgres LLM KG (Phase 0)
+
+**Alembic:** [`backend/alembic/versions/0011_project_acl_audit_drop_kg.py`](../backend/alembic/versions/0011_project_acl_audit_drop_kg.py)
+
+- New table `project_members` (`user_id`, `project_id`, `tenant_id`, unique `(user_id, project_id)`). A non-admin with any row in a tenant can read only those projects. Admins, and members with zero rows, keep tenant-wide access. No backfill: existing installs stay open until a membership is assigned.
+- New append-only table `audit_log` (`actor_id`, `initiator_kind`, `action`, `tenant_id`, `project_id`, `resource_type`, `resource_id`, `metadata`, `created_at`). SQLAlchemy and database triggers reject updates and deletes. `GET /api/audit` is the only HTTP method.
+- Drops `kg_entity_chunks`, `kg_relations`, and `kg_entities`. The Neo4j context graph is unchanged.
+- Runtime backfill: `_ensure_project_acl_tables()` in [`backend/app/models/db.py`](../backend/app/models/db.py) for local databases that skip Alembic. `init_db()` no longer creates the Postgres KG tables.
+
+**Apply:**
+
+```bash
+cd backend && alembic upgrade head
+```
+
 ## 2026-12-19: Tasks and task-scoped chat sessions (EKR-033, ADR-0007)
 
 **Alembic:** [`backend/alembic/versions/0010_tasks.py`](../backend/alembic/versions/0010_tasks.py)

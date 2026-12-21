@@ -12,6 +12,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    event,
     inspect,
     text,
 )
@@ -75,6 +76,19 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
+
+
+class ProjectMember(Base):
+    """Explicit project ACL. A row limits a non-admin to that project."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (UniqueConstraint("user_id", "project_id", name="uq_project_members_user_project"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 
 class ReindexJob(Base):
@@ -573,50 +587,31 @@ class ChatMessageDB(Base):
     )
 
 
-class KgEntity(Base):
-    """Normalized knowledge graph entity."""
+class AuditLog(Base):
+    """Append-only record of queries, syncs, webhooks, approvals and external writes."""
 
-    __tablename__ = "kg_entities"
+    __tablename__ = "audit_log"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    initiator_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    name: Mapped[str] = mapped_column(String(512), index=True)
-    type: Mapped[str] = mapped_column(String(64))  # PERSON, ORGANIZATION, CONCEPT, etc.
-    canonical_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # cluster id
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resource_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    event_metadata: Mapped[str | None] = mapped_column("metadata", Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, nullable=False)
 
 
-class KgRelation(Base):
-    """Knowledge graph edge between entities."""
-
-    __tablename__ = "kg_relations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    source_entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
-    target_entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
-    relation_type: Mapped[str] = mapped_column(String(128))
-    source_chunk_id: Mapped[str] = mapped_column(String(64), index=True)  # Qdrant point id
-    source_name: Mapped[str] = mapped_column(String(255), index=True)  # for delete-by-source
-    source_type: Mapped[str] = mapped_column(String(32), index=True)
-    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
-    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+@event.listens_for(AuditLog, "before_update")
+def _reject_audit_log_update(_mapper, _connection, _target) -> None:
+    raise PermissionError("audit_log is append-only")
 
 
-class KgEntityChunk(Base):
-    """Entity-to-chunk link for graph-to-chunk lookup."""
-
-    __tablename__ = "kg_entity_chunks"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    entity_id: Mapped[int] = mapped_column(ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
-    chunk_id: Mapped[str] = mapped_column(String(64), index=True)  # Qdrant point id
-    source_name: Mapped[str] = mapped_column(String(255), index=True)  # for delete-by-source
-    source_type: Mapped[str] = mapped_column(String(32), index=True)
-    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
-    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+@event.listens_for(AuditLog, "before_delete")
+def _reject_audit_log_delete(_mapper, _connection, _target) -> None:
+    raise PermissionError("audit_log is append-only")
 
 
 def init_db() -> None:
@@ -634,7 +629,7 @@ def init_db() -> None:
     _ensure_automation_tables()
     _ensure_incident_resolution_table()
     _ensure_briefing_tables()
-    _ensure_kg_tables()
+    _ensure_project_acl_tables()
     _ensure_reindex_jobs_table()
     _ensure_user_tenant_role_column()
 
@@ -904,29 +899,48 @@ def _ensure_reindex_jobs_table() -> None:
         Base.metadata.create_all(bind=engine, tables=[ReindexJob.__table__])
 
 
-def _ensure_kg_tables() -> None:
-    """Ensure knowledge graph tables exist with all columns."""
-    inspector = inspect(engine)
-    existing = inspector.get_table_names()
-    kg_tables = [KgEntity.__table__, KgRelation.__table__, KgEntityChunk.__table__]
-    for table in kg_tables:
-        if table.name not in existing:
-            Base.metadata.create_all(bind=engine, tables=[table])
+def _ensure_audit_log_triggers(bind=None) -> None:
+    """Reject UPDATE and DELETE in the database, not only through the ORM."""
+    bind = bind or engine
+    dialect = bind.dialect.name
+    if dialect == "sqlite":
+        statements = (
+            "CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log "
+            "BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log "
+            "BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END",
+        )
+    elif dialect == "postgresql":
+        statements = (
+            "CREATE OR REPLACE FUNCTION audit_log_reject_mutation() RETURNS trigger AS $$ "
+            "BEGIN RAISE EXCEPTION 'audit_log is append-only'; END; $$ LANGUAGE plpgsql",
+            "DROP TRIGGER IF EXISTS audit_log_no_update ON audit_log",
+            "CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log "
+            "FOR EACH ROW EXECUTE FUNCTION audit_log_reject_mutation()",
+            "DROP TRIGGER IF EXISTS audit_log_no_delete ON audit_log",
+            "CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log "
+            "FOR EACH ROW EXECUTE FUNCTION audit_log_reject_mutation()",
+        )
+    else:
+        return
+    with bind.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
 
-    # Backfill source_name, source_type for delete-by-source
-    for tbl_name, cols in [("kg_relations", ["source_name", "source_type"]), ("kg_entity_chunks", ["source_name", "source_type"])]:
-        if tbl_name not in existing:
-            continue
-        columns = {c["name"] for c in inspector.get_columns(tbl_name)}
-        stmts: list[str] = []
-        if "source_name" not in columns:
-            stmts.append(f"ALTER TABLE {tbl_name} ADD COLUMN source_name VARCHAR(255)")
-        if "source_type" not in columns:
-            stmts.append(f"ALTER TABLE {tbl_name} ADD COLUMN source_type VARCHAR(32)")
-        if stmts:
-            with engine.begin() as conn:
-                for s in stmts:
-                    conn.execute(text(s))
+
+def _ensure_project_acl_tables() -> None:
+    """Create project_members and audit_log when a local DB skips Alembic."""
+    inspector = inspect(engine)
+    existing = set(inspector.get_table_names())
+    tables = []
+    if "project_members" not in existing:
+        tables.append(ProjectMember.__table__)
+    if "audit_log" not in existing:
+        tables.append(AuditLog.__table__)
+    if tables:
+        Base.metadata.create_all(bind=engine, tables=tables)
+    if "audit_log" in set(inspect(engine).get_table_names()):
+        _ensure_audit_log_triggers()
 
 
 def _ensure_chat_message_columns() -> None:

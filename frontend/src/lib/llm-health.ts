@@ -12,7 +12,6 @@ export type LlmStatusResponse = {
   rag_profile: string;
   rag_hybrid_search_enabled: boolean;
   rag_reranker_enabled: boolean;
-  rag_kg_enabled: boolean;
   chat: HealthProbe;
   embedding: HealthProbe;
 };

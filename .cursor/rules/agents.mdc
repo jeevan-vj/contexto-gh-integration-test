@@ -71,7 +71,7 @@ def compile_graph():
 - Use semantic search with embedding model
 - Return top-k relevant chunks (default k=5)
 - Include source metadata in results
-- **`RAG_KG_ENABLED=true`** runs KG extraction during retrieve — slow with local LLM; default off for dev
+- The Postgres LLM knowledge graph was removed. Incident recall uses the Neo4j context graph (`RAG_CONTEXT_GRAPH_ENABLED`), which stays off in dev loops.
 
 ## Response Format
 ```python

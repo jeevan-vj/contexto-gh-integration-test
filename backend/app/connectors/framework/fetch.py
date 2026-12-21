@@ -26,6 +26,7 @@ from app.connectors.framework.runner import DEFAULT_BATCH_SIZE, ConnectorRunner
 from app.connectors.sync_lock import PermanentSyncError, SyncConflictError, classify_sync_exception
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal, SyncLog
+from app.security.audit import INITIATOR_AUTOMATION, INITIATOR_PERSON, audit_connector_sync
 
 logger = get_logger(__name__)
 
@@ -139,6 +140,15 @@ def run_connector_sync(
         inst = db.get(ConnectorInstance, instance_id)
         if inst is None:
             return {"status": "skipped", "reason": "instance not found", "instance_id": instance_id}
+        audit_connector_sync(
+            db,
+            actor_id=inst.id,
+            tenant_id=inst.tenant_id,
+            project_id=inst.project_id,
+            resource_id=str(inst.id),
+            initiator_kind=INITIATOR_PERSON if sync_type == "manual" else INITIATOR_AUTOMATION,
+            metadata={"sync_type": sync_type},
+        )
         if inst.status not in attempts.SYNCABLE_INSTANCE_STATUSES:
             return {"status": "skipped", "reason": f"instance is {inst.status}", "instance_id": instance_id}
         try:

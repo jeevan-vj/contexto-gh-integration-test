@@ -18,8 +18,8 @@ logger = get_logger(__name__)
 POLICY_SOURCE_KEYWORDS = ("policy", "compliance", "handbook", "sop", "standard")
 
 
-def _resolve_search_scope(state: AgentState) -> tuple[list[int], int | None, bool]:
-    """Return (tenant_ids, project_id, is_multi_tenant)."""
+def _resolve_search_scope(state: AgentState) -> tuple[list[int], int | None, bool, list[int] | None]:
+    """Return (tenant_ids, project_id, is_multi_tenant, allowed_project_ids)."""
     searchable = state.get("searchable_tenant_ids") or state.get("authorized_tenant_ids")
     if searchable:
         tenant_ids = [int(t) for t in searchable]
@@ -32,7 +32,9 @@ def _resolve_search_scope(state: AgentState) -> tuple[list[int], int | None, boo
     # Multi-scope searches are tenant-wide within each authorized tenant.
     if is_multi:
         project_id = None
-    return tenant_ids, project_id, is_multi
+    raw_allowed = state.get("allowed_project_ids")
+    allowed = [int(project) for project in raw_allowed] if raw_allowed is not None else None
+    return tenant_ids, project_id, is_multi, allowed
 
 
 def _search_for_query(
@@ -42,6 +44,7 @@ def _search_for_query(
     sparse_vector,
     tenant_ids: list[int],
     project_id: int | None,
+    project_ids: list[int] | None,
     limit: int,
     is_multi: bool,
 ) -> list[dict]:
@@ -56,6 +59,7 @@ def _search_for_query(
             query_vector=query_vector,
             tenant_id=tenant_ids[0],
             project_id=project_id,
+            project_ids=project_ids,
             sparse_vector=sparse_vector,
             limit=fetch_limit,
             exclude_source_types=exclude,
@@ -65,6 +69,7 @@ def _search_for_query(
             query_vector=query_vector,
             tenant_ids=tenant_ids,
             project_id=None,
+            project_ids=project_ids,
             sparse_vector=sparse_vector,
             limit=fetch_limit,
             exclude_source_types=exclude,
@@ -321,7 +326,7 @@ def retrieval_node(state: AgentState) -> AgentState:
     retrieve_pass = state.get("retrieve_pass", 0) + 1
     state["retrieve_pass"] = retrieve_pass
     force_expansion = bool(state.get("force_query_expansion"))
-    tenant_ids, project_id, is_multi = _resolve_search_scope(state)
+    tenant_ids, project_id, is_multi, allowed_project_ids = _resolve_search_scope(state)
 
     logger.info(
         "retrieval_started",
@@ -369,6 +374,7 @@ def retrieval_node(state: AgentState) -> AgentState:
                 sparse_vector=sparse_vector,
                 tenant_ids=tenant_ids,
                 project_id=project_id,
+                project_ids=allowed_project_ids,
                 limit=retrieval_limit,
                 is_multi=is_multi,
             )
@@ -383,6 +389,7 @@ def retrieval_node(state: AgentState) -> AgentState:
             sparse_vector=original_sparse,
             tenant_ids=tenant_ids,
             project_id=project_id,
+            project_ids=allowed_project_ids,
             limit=retrieval_limit,
             is_multi=is_multi,
         )
@@ -416,46 +423,12 @@ def retrieval_node(state: AgentState) -> AgentState:
                 sparse_vector=expanded_sparse,
                 tenant_ids=tenant_ids,
                 project_id=project_id,
+                project_ids=allowed_project_ids,
                 limit=retrieval_limit,
                 is_multi=is_multi,
             )
             all_chunk_lists.append(expanded_chunks)
             expansion_used = True
-
-    if settings.rag_kg_enabled:
-        try:
-            from app.kg.search import search_chunks_via_graph  # noqa: PLC0415
-
-            if is_multi:
-                kg_lists: list[list[dict]] = []
-                for tid in tenant_ids:
-                    kg_lists.append(
-                        search_chunks_via_graph(
-                            query=retrieval_query,
-                            tenant_id=tid,
-                            project_id=None,
-                            limit=retrieval_limit,
-                            settings=settings,
-                        )
-                    )
-                kg_chunks = filter_chunks_to_authorized(
-                    _merge_and_dedupe_chunks(kg_lists),
-                    tenant_ids,
-                )
-                if kg_chunks:
-                    all_chunk_lists.append(balance_chunks_by_tenant(kg_chunks, limit=retrieval_limit))
-            else:
-                kg_chunks = search_chunks_via_graph(
-                    query=retrieval_query,
-                    tenant_id=tenant_ids[0],
-                    project_id=project_id,
-                    limit=retrieval_limit,
-                    settings=settings,
-                )
-                if kg_chunks:
-                    all_chunk_lists.append(filter_chunks_to_authorized(kg_chunks, tenant_ids))
-        except Exception as e:
-            logger.warning("kg_search_failed", error=str(e))
 
     context_graph_used = False
     context_graph_result_count = 0
@@ -472,6 +445,7 @@ def retrieval_node(state: AgentState) -> AgentState:
                     query=retrieval_query,
                     tenant_id=tid,
                     project_id=scoped_project,
+                    allowed_project_ids=allowed_project_ids,
                     seed_chunk_ids=seed_chunk_ids,
                     seed_issue_keys=seed_issue_keys,
                     limit=retrieval_limit,

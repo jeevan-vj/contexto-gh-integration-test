@@ -51,6 +51,7 @@ from app.logging import get_logger
 from app.models.db import ChatMessageDB, ChatSession, Tenant
 from app.models.schemas import ChatAttachmentOut, ChatRequest
 from app.rag.persona import load_persona_for_scope
+from app.security.audit import audit_chat_query
 from app.security.guardrails import redact_pii, redact_tenant_leaks
 from app.security.query_scope import QueryScope, resolve_query_scope
 from app.security.stream_redactor import StreamRedactor
@@ -610,6 +611,8 @@ def _build_invoke_input(
         ]
         invoke["tenant_names"] = dict(scope.tenant_names)
         invoke["project_names"] = dict(scope.project_names)
+        if scope.allowed_project_ids is not None:
+            invoke["allowed_project_ids"] = list(scope.allowed_project_ids)
     return invoke
 
 
@@ -690,6 +693,14 @@ async def chat(
         session_id=payload.session_id,
         scope_mode=payload.scope_mode,
         searchable_tenants=list(query_scope.searchable_tenant_ids),
+    )
+    audit_chat_query(
+        db,
+        actor_id=int(current_user["id"]),
+        tenant_id=query_scope.tenant_id,
+        project_id=query_scope.project_id,
+        resource_id=str(payload.session_id) if payload.session_id else None,
+        metadata={"scope_mode": query_scope.scope_mode},
     )
 
     from app.security.rate_limit import check_tenant_rate_limit, check_user_rate_limit  # noqa: PLC0415

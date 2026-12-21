@@ -223,19 +223,6 @@ def upsert_chunks_versioned(
     if target_collection == settings.qdrant_collection:
         update_tenant_index_metadata(tenant_id, settings)
 
-    if settings.rag_kg_enabled and settings.use_celery and target_collection == settings.qdrant_collection:
-        try:
-            from app.background.tasks.kg import process_kg_extraction  # noqa: PLC0415
-
-            process_kg_extraction.delay(
-                tenant_id=tenant_id,
-                project_id=project_id,
-                source_name=source_name,
-                source_type=source_type,
-            )
-        except Exception as e:
-            logger.warning("kg_enqueue_failed", error=str(e))
-
     if (
         settings.rag_context_graph_enabled
         and target_collection == settings.qdrant_collection

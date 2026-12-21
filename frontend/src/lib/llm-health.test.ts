@@ -55,7 +55,6 @@ describe("getLlmHealthAlerts", () => {
       rag_profile: "staging",
       rag_hybrid_search_enabled: true,
       rag_reranker_enabled: true,
-      rag_kg_enabled: true,
       chat: { provider: "openai", ok: false, model: "gpt-4o-mini", error: "timeout" },
       embedding: {
         provider: "openai",
@@ -75,7 +74,6 @@ describe("getLlmHealthAlerts", () => {
       rag_profile: "production",
       rag_hybrid_search_enabled: true,
       rag_reranker_enabled: true,
-      rag_kg_enabled: false,
       chat: { provider: "openai", ok: true, model: "gpt-4o-mini" },
       embedding: { provider: "openai", ok: true, model: "text-embedding-3-small", dimension: 1536 },
     };

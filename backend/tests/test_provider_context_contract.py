@@ -99,7 +99,6 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[Recorder]:
                 "rag_max_prompt_chars": 16000,
                 "rag_top_k": 5,
                 "rag_hybrid_search_enabled": False,
-                "rag_kg_enabled": False,
                 "rag_context_graph_enabled": False,
                 "rag_verify_enabled": False,
                 "rag_verify_faithfulness_threshold": 0.8,
