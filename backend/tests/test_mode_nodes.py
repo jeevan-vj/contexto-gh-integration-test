@@ -157,7 +157,6 @@ class TestPolicyRetrieval:
             rag_top_k=8,
             rag_expansion_min_chunks=2,
             rag_expansion_score_threshold=0.6,
-            rag_kg_enabled=False,
             rag_grade_evidence_enabled=False,
             rag_llm_grade_enabled=False,
             rag_agent_tools_enabled=False,

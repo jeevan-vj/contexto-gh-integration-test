@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api import (
     api_keys,
+    audit,
     auth,
     automations,
     briefings,
@@ -135,6 +136,7 @@ def health_ready() -> JSONResponse:
 
 app.include_router(auth.router)
 app.include_router(tenants.router)
+app.include_router(audit.router)
 app.include_router(api_keys.router)
 app.include_router(chat.router)
 app.include_router(chat_runs.router)

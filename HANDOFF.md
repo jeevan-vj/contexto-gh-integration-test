@@ -1,6 +1,18 @@
 # Project Status
 
-Current branch: `main`. The checkout contains unrelated staged and unstaged work. No harness commit or deployment.
+Current branch: `cursor/phase-0-trust-isolation-54e0` (Phase 0 PR). Base `39e0521`.
+
+## Phase 0 trust, isolation, and sync hygiene (2026-12-21)
+
+- `project_members` limits a non-admin who has any row to those projects. Admins and members with zero rows still see the whole tenant. Qdrant `project_ids` and Neo4j `_visible()` `$allowed_project_ids` enforce the same set. Decision: [ADR-0009](docs/architecture/ADR-0009-project-acl-audit-and-kg-retirement.md). Alembic `0011_project_acl_audit`.
+- Append-only `audit_log` plus admin `GET /api/audit`. PUT and DELETE return 405. Chat, sync, webhook, automation, incident approval, and Jira comment writes record a row.
+- `JiraSyncer.sync_incremental` indexes `jira:issue_created` / `jira:issue_updated` immediately and does not move the poll cursor.
+- Postgres LLM KG (`backend/app/kg/`, `rag_kg_enabled`, `kg_*` tables) is removed. Neo4j `context_graph` and `rag_context_graph_enabled` stay.
+- Next prompt: “Review the Phase 0 PR. Apply Alembic 0011 on the dev database before using project ACLs or the audit log there. Do not start Phase 1 retrieval work until this PR is merged.”
+
+## Previous status
+
+Current branch at the previous handoff: `main`. The checkout contained unrelated staged and unstaged work. No harness commit or deployment.
 
 ## OpenBot adaptation (2026-12-22, uncommitted)
 

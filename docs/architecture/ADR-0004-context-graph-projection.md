@@ -10,7 +10,7 @@ Date
 
 ## Context
 
-Vector search answers “what is similar?” It does not reliably answer “what is connected, current, approved, and previously successful?” for repeated customer/project incidents. Contexto already has a Postgres LLM knowledge graph (`RAG_KG_ENABLED`) that extracts generic entities from chunks. That path is optional, slow with local models, and is not a temporal incident memory.
+Vector search answers “what is similar?” It does not reliably answer “what is connected, current, approved, and previously successful?” for repeated customer/project incidents. Contexto previously had a Postgres LLM knowledge graph (`RAG_KG_ENABLED`) that extracted generic entities from chunks. That path was optional, slow with local models, and was not a temporal incident memory. Phase 0 removed it on 2026-12-21 ([ADR-0009](ADR-0009-project-acl-audit-and-kg-retirement.md)). This projection is unchanged.
 
 The product spine remains: ingest/sync → remember → retrieve similar evidence → synthesize cited guidance. A context graph must improve recall of prior resolutions without becoming a second system of record or a citation source.
 

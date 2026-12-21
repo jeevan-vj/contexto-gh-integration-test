@@ -21,7 +21,6 @@ def _patch_upsert():
         settings = Settings(
             rag_contextual_retrieval_enabled=True,
             rag_hybrid_search_enabled=False,
-            rag_kg_enabled=False,
             rag_context_graph_enabled=False,
             rag_parent_child_chunks_enabled=False,
             use_celery=False,

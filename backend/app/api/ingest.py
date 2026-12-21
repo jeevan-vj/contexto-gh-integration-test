@@ -26,9 +26,7 @@ from app.models.schemas import (
     GitIngestRequest,
     IngestionJobOut,
     IngestionStatusOut,
-    KgExtractionOut,
     ReindexStatusOut,
-    TriggerKgExtractionRequest,
 )
 from app.security.rbac import INGEST_MINIMUM_ROLE, enforce_tenant_role
 from app.security.tenant import enforce_tenant_access
@@ -379,36 +377,6 @@ def ingest_source_code_git(
 
     db.commit()
     return IngestionStatusOut(job_id=job.id, status=job.status, source_name=job.source_name, source_type=job.source_type)
-
-
-@router.post("/trigger-kg-extraction", response_model=KgExtractionOut)
-def trigger_kg_extraction(
-    payload: TriggerKgExtractionRequest,
-    current_user: dict = Depends(get_current_user),
-) -> KgExtractionOut:
-    """Trigger synchronous KG extraction for a source. For E2E testing when Celery is not used.
-
-    Requires KG_TEST_ENDPOINT_ENABLED=true in config.
-    """
-    settings = get_settings()
-    if not settings.kg_test_endpoint_enabled:
-        raise HTTPException(status_code=404, detail="Endpoint not enabled")
-    enforce_tenant_access(payload.tenant_id, current_user["tenant_ids"])
-
-    from app.background.tasks.kg import process_kg_extraction_sync  # noqa: PLC0415
-
-    result = process_kg_extraction_sync(
-        tenant_id=payload.tenant_id,
-        project_id=payload.project_id,
-        source_name=payload.source_name,
-        source_type=payload.source_type,
-    )
-    return KgExtractionOut(
-        status=result["status"],
-        chunks_processed=result.get("chunks_processed", 0),
-        entities_created=result.get("entities_created", 0),
-        relations_created=result.get("relations_created", 0),
-    )
 
 
 @router.get("/jobs", response_model=list[IngestionJobOut])

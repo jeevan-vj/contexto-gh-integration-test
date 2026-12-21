@@ -23,6 +23,7 @@ from app.context_graph.schema import (
     MERGE_NODE_NO_APOC,
     SCHEMA_STATEMENTS,
     SET_LABEL_STATEMENTS,
+    project_visible,
     traverse_evidence_cypher,
 )
 from app.logging import get_logger
@@ -128,6 +129,7 @@ class ContextGraphStore(Protocol):
         as_of: datetime | None = None,
         max_hops: int = 3,
         limit: int = 8,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[GraphHit]: ...
     def match_issue_keys(
         self,
@@ -138,6 +140,7 @@ class ContextGraphStore(Protocol):
         as_of: datetime | None = None,
         min_hits: int = 2,
         limit: int = 3,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[str]: ...
     def clear_contexto_nodes(self, *, tenant_id: int | None = None) -> int: ...
 
@@ -188,6 +191,7 @@ class NullContextGraphStore:
         as_of: datetime | None = None,
         max_hops: int = 3,
         limit: int = 8,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[GraphHit]:
         return []
 
@@ -200,6 +204,7 @@ class NullContextGraphStore:
         as_of: datetime | None = None,
         min_hits: int = 2,
         limit: int = 3,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[str]:
         return []
 
@@ -334,6 +339,7 @@ class InMemoryContextGraphStore:
         as_of: datetime | None = None,
         max_hops: int = 3,
         limit: int = 8,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[GraphHit]:
         as_of = as_of or _now()
         hop_cap = max(1, min(int(max_hops), 5))
@@ -354,14 +360,22 @@ class InMemoryContextGraphStore:
             props = node.properties
             if int(props.get("tenant_id", -1)) != tenant_id:
                 return False
-            if project_id is not None and int(props.get("project_id", -1)) != project_id:
+            if not project_visible(
+                props.get("project_id"),
+                project_id=project_id,
+                allowed_project_ids=allowed_project_ids,
+            ):
                 return False
             return _in_window(props, as_of)
 
         def edge_open(edge: GraphEdge) -> bool:
             if int(edge.properties.get("tenant_id", -1)) != tenant_id:
                 return False
-            if project_id is not None and int(edge.properties.get("project_id", -1)) != project_id:
+            if not project_visible(
+                edge.properties.get("project_id"),
+                project_id=project_id,
+                allowed_project_ids=allowed_project_ids,
+            ):
                 return False
             return _in_window(edge.properties, as_of)
 
@@ -504,6 +518,7 @@ class InMemoryContextGraphStore:
         as_of: datetime | None = None,
         min_hits: int = 2,
         limit: int = 3,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[str]:
         if len(tokens) < min_hits:
             return []
@@ -515,7 +530,11 @@ class InMemoryContextGraphStore:
             props = node.properties
             if int(props.get("tenant_id", -1)) != tenant_id:
                 continue
-            if project_id is not None and int(props.get("project_id", -1)) != project_id:
+            if not project_visible(
+                props.get("project_id"),
+                project_id=project_id,
+                allowed_project_ids=allowed_project_ids,
+            ):
                 continue
             if not _in_window(props, as_of):
                 continue
@@ -665,6 +684,7 @@ class Neo4jContextGraphStore:
         as_of: datetime | None = None,
         max_hops: int = 3,
         limit: int = 8,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[GraphHit]:
         as_of = as_of or _now()
         hop_cap = max(1, min(int(max_hops), 5))
@@ -672,6 +692,7 @@ class Neo4jContextGraphStore:
             traverse_evidence_cypher(hop_cap),
             tenant_id=tenant_id,
             project_id=project_id,
+            allowed_project_ids=allowed_project_ids,
             seed_node_ids=seed_node_ids or [],
             issue_keys=seed_issue_keys or [],
             chunk_ids=seed_chunk_ids or [],
@@ -708,6 +729,7 @@ class Neo4jContextGraphStore:
         as_of: datetime | None = None,
         min_hits: int = 2,
         limit: int = 3,
+        allowed_project_ids: list[int] | None = None,
     ) -> list[str]:
         if len(tokens) < min_hits:
             return []
@@ -716,6 +738,7 @@ class Neo4jContextGraphStore:
             MATCH_ISSUE_KEYS,
             tenant_id=tenant_id,
             project_id=project_id,
+            allowed_project_ids=allowed_project_ids,
             tokens=tokens,
             as_of=_iso(as_of),
             min_hits=min_hits,

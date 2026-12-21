@@ -16,7 +16,9 @@ Routes that do not use the JWT: `/health`, `/health/live`, `/health/ready`, `POS
 
 ## Tenants, projects and API keys
 
-- `GET /api/tenants`, `POST /api/tenants/{id}/projects`, `GET /api/tenants/{id}/projects`.
+- `GET /api/tenants`, `POST /api/tenants/{id}/projects`, `GET /api/tenants/{id}/projects`, `GET /api/tenants/{id}/projects/{project_id}`.
+- Project lists and direct project reads are limited to `project_members` for a non-admin who has any membership in that tenant. Tenant admins, and members with no membership rows, still see every project in the tenant. A direct read of a project outside the allow-list is 403.
+- `GET /api/audit?tenant_id=`: tenant admin only. Returns `{items: [...]}` with `actor_id`, `initiator_kind` (`person` or `automation`), `action`, `tenant_id`, `project_id`, `resource_type`, `resource_id`, `metadata`, and `created_at`. PUT, PATCH and DELETE are not implemented and return 405. Rows are append-only.
 - `POST /api/tenants/{id}/api-keys`: curator or admin. Optional `project_id` must belong to the tenant.
 - `GET /api/tenants/{id}/api-keys`, `DELETE /api/tenants/{id}/api-keys/{key_id}`: curator or admin. Chat auth rejects a revoked key.
 

@@ -41,19 +41,6 @@ def delete_chunks_by_source(
         points_selector=selector,
     )
 
-    if source_type is not None:
-        try:
-            from app.kg.store import delete_kg_by_source  # noqa: PLC0415
-
-            delete_kg_by_source(
-                tenant_id=tenant_id,
-                project_id=project_id,
-                source_name=source_name,
-                source_type=source_type,
-            )
-        except Exception as e:
-            logger.warning("kg_delete_by_source_failed", error=str(e))
-
     try:
         close_or_detach_context_graph_source(
             tenant_id=tenant_id,

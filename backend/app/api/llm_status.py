@@ -22,7 +22,6 @@ def llm_status(current_user: dict = Depends(get_current_user)) -> dict:
         "rag_profile": settings.rag_profile,
         "rag_hybrid_search_enabled": settings.rag_hybrid_search_enabled,
         "rag_reranker_enabled": settings.rag_reranker_enabled,
-        "rag_kg_enabled": settings.rag_kg_enabled,
         "chat": probe_chat_health(settings),
         "embedding": probe_embedding_health(settings),
     }

@@ -55,7 +55,6 @@ def qdrant():
         rag_hybrid_search_enabled=False,
         rag_contextual_retrieval_enabled=False,
         rag_parent_child_chunks_enabled=False,
-        rag_kg_enabled=False,
         rag_context_graph_enabled=False,
         indexing_use_legacy_delete_before=False,
     )

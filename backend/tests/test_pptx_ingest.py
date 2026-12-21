@@ -35,7 +35,6 @@ class TestPptxFormat:
             mock_settings.return_value = MagicMock(
                 rag_contextual_retrieval_enabled=False,
                 rag_hybrid_search_enabled=False,
-                rag_kg_enabled=False,
                 use_celery=False,
                 rag_chunk_size=900,
                 rag_chunk_overlap=150,

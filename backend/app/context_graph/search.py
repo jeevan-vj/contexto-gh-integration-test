@@ -20,6 +20,7 @@ def search_incident_context(
     query: str,
     tenant_id: int,
     project_id: int | None = None,
+    allowed_project_ids: list[int] | None = None,
     seed_chunk_ids: list[str] | None = None,
     seed_issue_keys: list[str] | None = None,
     as_of: datetime | None = None,
@@ -57,6 +58,7 @@ def search_incident_context(
                         project_id=project_id,
                         tokens=tokens,
                         as_of=as_of,
+                        allowed_project_ids=allowed_project_ids,
                     )
                 except Exception as exc:
                     logger.warning("context_graph_text_seed_failed", error=str(exc))
@@ -75,11 +77,13 @@ def search_incident_context(
             as_of=as_of,
             max_hops=settings.context_graph_max_hops,
             limit=max(limit, 1),
+            allowed_project_ids=allowed_project_ids,
         )
         resolved = _fetch_chunks_by_ids(
             [hit.chunk_id for hit in hits],
             tenant_id=tenant_id,
             project_id=project_id,
+            allowed_project_ids=allowed_project_ids,
             settings=settings,
             hits=hits,
         )
@@ -104,6 +108,7 @@ def _fetch_chunks_by_ids(
     *,
     tenant_id: int,
     project_id: int | None,
+    allowed_project_ids: list[int] | None,
     settings: Settings,
     hits: list[Any],
 ) -> list[dict[str, Any]]:
@@ -124,12 +129,15 @@ def _fetch_chunks_by_ids(
 
     must_tenant = str(tenant_id)
     must_project = str(project_id) if project_id is not None else None
+    allowed_projects = {str(project) for project in allowed_project_ids} if allowed_project_ids is not None else None
     result: list[dict[str, Any]] = []
     for rec in records:
         payload = rec.payload or {}
         if str(payload.get("tenant_id")) != must_tenant:
             continue
         if must_project is not None and str(payload.get("project_id")) != must_project:
+            continue
+        if allowed_projects is not None and str(payload.get("project_id")) not in allowed_projects:
             continue
         hit = hop_by_id.get(str(rec.id))
         hops = hit.hops if hit else 1

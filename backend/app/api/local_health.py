@@ -76,9 +76,6 @@ def local_health(
     checks.append(_latest_ingestion_check(db=db, tenant_id=tenant_id, project_id=project_id))
     checks.append(_latest_reindex_check(db=db, tenant_id=tenant_id, project_id=project_id))
 
-    maybe_local_warning = _local_kg_warning(settings)
-    if maybe_local_warning:
-        checks.append(maybe_local_warning)
     checks.append(_context_graph_check(settings))
 
     return {
@@ -349,18 +346,6 @@ def _context_graph_check(settings: Settings) -> dict:
             fix="Start Neo4j or disable RAG_CONTEXT_GRAPH_ENABLED.",
             details=str(exc)[:200],
         )
-
-
-def _local_kg_warning(settings: Settings) -> dict | None:
-    if settings.llm_provider.lower() != "ollama" or not settings.rag_kg_enabled:
-        return None
-    return _check(
-        check_id="kg_local_latency",
-        status="warn",
-        title="KG local latency",
-        message="RAG_KG_ENABLED is on with Ollama; local responses may be significantly slower.",
-        fix="Disable RAG_KG_ENABLED for faster local dev unless KG is required.",
-    )
 
 
 def _current_embedding_model(settings: Settings) -> str:

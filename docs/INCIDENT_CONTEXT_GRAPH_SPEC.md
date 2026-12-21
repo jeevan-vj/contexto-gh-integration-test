@@ -11,7 +11,7 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 ## Acceptance criteria
 
 - Neo4j Community is pinned in Compose; production Bolt binds `127.0.0.1:7687`; data lives on external volume `contexto_neo4j_data`; browser UI is development-only.
-- `RAG_CONTEXT_GRAPH_ENABLED` defaults false and is fail-soft. `RAG_KG_ENABLED` is unchanged.
+- `RAG_CONTEXT_GRAPH_ENABLED` defaults false and is fail-soft. The Postgres `RAG_KG_ENABLED` path was removed in ADR-0009.
 - Projecting the same `jira_issue` or approved `resolved_incident` twice creates no duplicate identity nodes.
 - A status change closes the previous temporal fact (`valid_to`) instead of deleting history.
 - Graph queries always filter `tenant_id` and project scope; foreign-tenant and out-of-project chunks are rejected.
@@ -40,7 +40,7 @@ When a production issue hits a customer/project, an engineer asks Contexto about
 
 | Env | Default | Notes |
 | --- | --- | --- |
-| `RAG_CONTEXT_GRAPH_ENABLED` | `false` | Independent of `RAG_KG_ENABLED` |
+| `RAG_CONTEXT_GRAPH_ENABLED` | `false` | The Postgres KG flag was removed (ADR-0009) |
 | `NEO4J_URI` | `bolt://localhost:7687` | |
 | `NEO4J_USERNAME` | `neo4j` | |
 | `NEO4J_PASSWORD` | `contexto` | Override in production env file |

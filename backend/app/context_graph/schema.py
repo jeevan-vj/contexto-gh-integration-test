@@ -99,9 +99,34 @@ def _visible(alias: str) -> str:
     return (
         f"{alias}.tenant_id = $tenant_id "
         f"AND ($project_id IS NULL OR {alias}.project_id = $project_id) "
+        f"AND ($allowed_project_ids IS NULL OR {alias}.project_id IN $allowed_project_ids) "
         f"AND {alias}.valid_from <= $as_of "
         f"AND ({alias}.valid_to IS NULL OR {alias}.valid_to > $as_of)"
     )
+
+
+def project_visible(
+    node_project_id: object,
+    *,
+    project_id: int | None,
+    allowed_project_ids: list[int] | set[int] | tuple[int, ...] | None,
+) -> bool:
+    """Same project predicate as ``_visible`` for the in-memory store."""
+    parsed: int | None
+    if node_project_id is None or node_project_id == "":
+        parsed = None
+    else:
+        try:
+            parsed = int(node_project_id)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return False
+    if project_id is not None and parsed != int(project_id):
+        return False
+    if allowed_project_ids is not None:
+        allowed = {int(item) for item in allowed_project_ids}
+        if parsed is None or parsed not in allowed:
+            return False
+    return True
 
 
 def traverse_evidence_cypher(max_hops: int) -> str:
@@ -201,6 +226,7 @@ MATCH_ISSUE_KEYS = """
 MATCH (n:Incident)
 WHERE n.tenant_id = $tenant_id
   AND ($project_id IS NULL OR n.project_id = $project_id)
+  AND ($allowed_project_ids IS NULL OR n.project_id IN $allowed_project_ids)
   AND n.valid_from <= $as_of
   AND (n.valid_to IS NULL OR n.valid_to > $as_of)
 WITH n,

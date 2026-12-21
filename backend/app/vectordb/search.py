@@ -31,6 +31,7 @@ def _build_tenant_filter(
     tenant_id: int | None = None,
     tenant_ids: list[int] | None = None,
     project_id: int | None = None,
+    project_ids: list[int] | None = None,
     updated_after: datetime | int | float | None = None,
     updated_before: datetime | int | float | None = None,
     actor_ids: list[str] | None = None,
@@ -64,7 +65,23 @@ def _build_tenant_filter(
             )
         )
 
-    if project_id is not None:
+    if project_ids is not None:
+        if len(project_ids) == 1:
+            must_conditions.append(
+                qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_ids[0])))
+            )
+        elif project_ids:
+            must_conditions.append(
+                qm.FieldCondition(
+                    key="project_id",
+                    match=qm.MatchAny(any=[str(project_id) for project_id in project_ids]),
+                )
+            )
+        else:
+            must_conditions.append(
+                qm.FieldCondition(key="project_id", match=qm.MatchValue(value="__no_project_access__"))
+            )
+    elif project_id is not None:
         must_conditions.append(
             qm.FieldCondition(key="project_id", match=qm.MatchValue(value=str(project_id)))
         )
@@ -138,6 +155,7 @@ def search_chunks(
     tenant_id: int | None = None,
     tenant_ids: list[int] | None = None,
     project_id: int | None = None,
+    project_ids: list[int] | None = None,
     limit: int | None = None,
     score_threshold: float | None = None,
     sparse_vector: qm.SparseVector | None = None,
@@ -163,6 +181,7 @@ def search_chunks(
         tenant_id=tenant_id,
         tenant_ids=tenant_ids,
         project_id=project_id,
+        project_ids=project_ids,
         updated_after=updated_after,
         updated_before=updated_before,
         actor_ids=actor_ids,
@@ -215,6 +234,13 @@ def search_chunks(
     # Defense-in-depth: never return chunks outside the requested allow-list.
     allowed = {str(t) for t in (tenant_ids if tenant_ids is not None else [tenant_id])}
     items = [item for item in items if str((item.get("payload") or {}).get("tenant_id")) in allowed]
+    if project_ids is not None:
+        allowed_projects = {str(project) for project in project_ids}
+        items = [
+            item
+            for item in items
+            if str((item.get("payload") or {}).get("project_id")) in allowed_projects
+        ]
 
     logger.info(
         "vector_search",

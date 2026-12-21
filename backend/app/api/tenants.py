@@ -13,7 +13,14 @@ from app.models.schemas import (
     UpdateProjectRequest,
 )
 from app.security.membership import set_user_tenant_role
-from app.security.rbac import ADMIN_MINIMUM_ROLE, ROLE_MEMBER, enforce_tenant_role
+from app.security.rbac import (
+    ADMIN_MINIMUM_ROLE,
+    ROLE_MEMBER,
+    allowed_project_ids,
+    enforce_project_access,
+    enforce_tenant_role,
+    load_tenant_roles_for_principal,
+)
 from app.security.tenant import enforce_tenant_access
 
 router = APIRouter(prefix="/api/tenants", tags=["tenants"])
@@ -53,15 +60,56 @@ def create_tenant(
     return TenantOut(id=tenant.id, name=tenant.name, role=ADMIN_MINIMUM_ROLE)
 
 
+def _projects_for_user(db: Session, tenant_id: int, current_user: dict) -> list[Project]:
+    projects = list(db.scalars(select(Project).where(Project.tenant_id == tenant_id).order_by(Project.id)).all())
+    roles = load_tenant_roles_for_principal(db, current_user)
+    allowed = allowed_project_ids(
+        db,
+        user_id=int(current_user["id"]),
+        tenant_id=tenant_id,
+        tenant_roles=roles,
+    )
+    if allowed is None:
+        return projects
+    allowed_set = set(allowed)
+    return [project for project in projects if project.id in allowed_set]
+
+
+def _project_out(project: Project) -> ProjectOut:
+    return ProjectOut(
+        id=project.id,
+        tenant_id=project.tenant_id,
+        name=project.name,
+        persona_prompt=project.persona_prompt,
+    )
+
+
 @router.get("/{tenant_id}/projects", response_model=list[ProjectOut])
 def list_projects(tenant_id: int, current_user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> list[ProjectOut]:
     if tenant_id not in current_user["tenant_ids"]:
         return []
-    projects = db.scalars(select(Project).where(Project.tenant_id == tenant_id)).all()
-    return [
-        ProjectOut(id=p.id, tenant_id=p.tenant_id, name=p.name, persona_prompt=p.persona_prompt)
-        for p in projects
-    ]
+    return [_project_out(project) for project in _projects_for_user(db, tenant_id, current_user)]
+
+
+@router.get("/{tenant_id}/projects/{project_id}", response_model=ProjectOut)
+def get_project(
+    tenant_id: int,
+    project_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectOut:
+    enforce_tenant_access(tenant_id, current_user["tenant_ids"])
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id))
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    enforce_project_access(
+        db,
+        user_id=int(current_user["id"]),
+        tenant_id=tenant_id,
+        project_id=project_id,
+        principal=current_user,
+    )
+    return _project_out(project)
 
 
 @router.post("/{tenant_id}/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)

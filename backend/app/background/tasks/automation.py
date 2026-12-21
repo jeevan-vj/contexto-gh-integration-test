@@ -12,6 +12,7 @@ from app.agents.graph import get_graph
 from app.automations.runner import build_automation_query
 from app.logging import get_logger
 from app.models.db import Automation, AutomationRun, ConnectorInstance, SessionLocal
+from app.security.audit import audit_automation_trigger
 
 logger = get_logger(__name__)
 
@@ -29,6 +30,14 @@ def _run_automation_core(automation_id: int, event_type: str, payload: dict[str,
         )
         if not connector_instance:
             return
+        audit_automation_trigger(
+            db,
+            actor_id=automation.id,
+            tenant_id=automation.tenant_id,
+            project_id=automation.project_id,
+            resource_id=str(automation.id),
+            metadata={"event_type": event_type},
+        )
         if connector_instance.tenant_id != automation.tenant_id:
             logger.warning(
                 "automation_tenant_mismatch",

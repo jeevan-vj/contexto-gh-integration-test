@@ -107,7 +107,6 @@ class TestRetrievalNode:
         mock_settings.rag_reranker_enabled = False
         mock_settings.rag_expansion_min_chunks = 1
         mock_settings.rag_expansion_score_threshold = 0.0
-        mock_settings.rag_kg_enabled = False
         mock_settings.rag_dense_prefetch_limit = 20
         mock_settings.rag_sparse_prefetch_limit = 20
         mock_settings.rag_verify_enabled = False

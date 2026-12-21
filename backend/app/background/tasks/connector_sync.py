@@ -23,6 +23,7 @@ from app.connectors.sync_lock import (
 from app.connectors.syncers import get_syncer
 from app.logging import get_logger
 from app.models.db import ConnectorInstance, SessionLocal
+from app.security.audit import audit_webhook
 from app.timeutil import utc_now_naive
 
 logger = get_logger(__name__)
@@ -136,6 +137,14 @@ def sync_connector_incremental(self, instance_id: int, event_type: str, payload:
             items_synced=result.items_synced,
             errors=result.errors,
             instance_id=instance_id,
+        )
+        audit_webhook(
+            db,
+            actor_id=inst.id,
+            tenant_id=inst.tenant_id,
+            project_id=inst.project_id,
+            resource_id=event_type,
+            metadata={"items_synced": result.items_synced},
         )
 
         return {"status": "completed", "instance_id": instance_id, "items": result.items_synced}

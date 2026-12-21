@@ -8,7 +8,6 @@ RAG_PROFILES: dict[str, dict[str, bool | int | float]] = {
     "staging": {
         "rag_hybrid_search_enabled": True,
         "rag_reranker_enabled": True,
-        "rag_kg_enabled": True,
         "rag_contextual_retrieval_enabled": True,
         "rag_grade_evidence_enabled": True,
         "rag_llm_grade_enabled": True,
@@ -22,7 +21,6 @@ RAG_PROFILES: dict[str, dict[str, bool | int | float]] = {
     "production": {
         "rag_hybrid_search_enabled": True,
         "rag_reranker_enabled": True,
-        "rag_kg_enabled": False,
         "rag_context_graph_enabled": False,
         "rag_contextual_retrieval_enabled": True,
         "rag_grade_evidence_enabled": False,

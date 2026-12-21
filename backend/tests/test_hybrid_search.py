@@ -302,7 +302,6 @@ class TestIngestionDualVectors:
 
         settings = MagicMock()
         settings.rag_hybrid_search_enabled = False
-        settings.rag_kg_enabled = False
         settings.qdrant_collection = "test"
         mock_settings.return_value = settings
 
@@ -334,7 +333,6 @@ class TestIngestionDualVectors:
 
         settings = MagicMock()
         settings.rag_hybrid_search_enabled = True
-        settings.rag_kg_enabled = False
         settings.qdrant_collection = "test"
         mock_settings.return_value = settings
 

@@ -109,7 +109,7 @@ blocks completion. Stop after two failed fix loops. CI alone does not approve a 
 ## Local model quirks
 
 - Small Ollama models return the non-streaming JSON object or echo `Evidence:` arrays. Fix new leak shapes in `backend/app/agents/synthesis.py` and `frontend/src/lib/assistant-answer.ts`, with a test in `backend/tests/test_synthesis_streaming.py`.
-- `RAG_KG_ENABLED=true` adds about 60s per query on local Ollama. Keep it off for dev loops.
+- The Postgres LLM knowledge graph (`RAG_KG_ENABLED`) was removed in Phase 0. The Neo4j context graph (`RAG_CONTEXT_GRAPH_ENABLED`) is separate and stays off for dev loops.
 
 Symptoms and fixes: [`docs/engineering/issues.md`](docs/engineering/issues.md#troubleshooting-quick-reference).
 

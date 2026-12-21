@@ -442,7 +442,8 @@ Decision record: [`ADR-0005`](./architecture/ADR-0005-connector-framework.md). S
 - Budget key `confluence:{base_url}` (`CONNECTOR_CONFLUENCE_REQUESTS_PER_SECOND`, default 10).
 - Jira moved to `POST /rest/api/3/search/jql` with `nextPageToken`; the checkpoint stores `page_token` instead of `start_at`. A checkpoint saved before the change restarts its project at the first page; content hashes stop unchanged issues from re-embedding.
 - `native/atlassian.py` holds what Jira and Confluence share: `AtlassianSite` (bearer token, budget, 429 retries), `configured_scopes`, `initial_scope_since`, `scope_cursor_payload`, `ceil_minute`.
-- `syncers/confluence.py` is a webhook-only stub, like `syncers/jira.py`. `BaseSyncer._run_scoped_delta_sync` had no other caller and was removed with its tests; `tests/test_native_confluence_connector.py` covers those cases.
+- `syncers/confluence.py` is a webhook-only stub. `BaseSyncer._run_scoped_delta_sync` had no other caller and was removed with its tests; `tests/test_native_confluence_connector.py` covers those cases.
+- 2026-12-21: `JiraSyncer.sync_incremental` indexes `jira:issue_created` and `jira:issue_updated` through the same `issue_to_document` shape as the poll (`source_name` `PROJECT/KEY`, `source_type` `jira_issue`) and records a `connector_sync_items` row. It does not advance the per-project poll cursor, so the next poll still covers issues the webhook did not deliver. Unrelated events, including deletes, stay no-ops.
 
 ### Problems and fixes
 

@@ -31,7 +31,7 @@ or distinguish a move away and back to the same task. That requires a membership
 
 - Empty answer: confirm the tenant/project has chunks (`curl http://localhost:6334/collections` on dev, `:6333` on prod) and read backend logs.
 - Stuck on "Searching knowledge base…" or "Generating answer": large Ollama models (for example `qwen3.5`, 9.7B) take 60s+ with RAG context. Use `llama3.2:1b` for dev. This is not a frontend hang.
-- `RAG_KG_ENABLED=true` adds KG extraction to retrieve (about 60s+ on local Ollama). Keep it off for dev loops.
+- The Postgres LLM knowledge graph was removed (ADR-0009). Slow local answers are the chat model, not `RAG_KG_ENABLED`.
 - `synthesis_started` followed by `insufficient_quota`: the UI picked a provider whose key has no quota.
 - Model picker shows OpenAI models while `LLM_PROVIDER=ollama`: the picker lists every provider with a key. Default selection uses `_configured_model_matches()` in `backend/app/llm/factory.py` (`qwen3.5` matches `qwen3.5:latest`).
 
@@ -54,7 +54,7 @@ or distinguish a move away and back to the same task. That requires a membership
 - `index_embedding_match`: re-index after changing embedding provider or model.
 - `latest_reindex` is **ok** with no `ReindexJob`; ingest already wrote the index.
 - `chat_provider` / `embedding_provider`: fix credentials or model config in `.env`.
-- `kg_local_latency`: disable `RAG_KG_ENABLED` unless KG is required.
+- `context_graph`: the Neo4j projection is enabled but unreachable. The old `kg_local_latency` check was removed with the Postgres KG.
 
 ### Connector sync
 
@@ -1148,7 +1148,7 @@ Connector activity timestamps/actors never reached Qdrant filters (blocked perso
 
 ## Issue
 
-Postgres LLM KG is not an incident context graph
+Postgres LLM KG is not an incident context graph (removed 2026-12-21, ADR-0009)
 
 ### Symptoms
 
@@ -1161,7 +1161,7 @@ The `kg_*` tables were built as an optional extractive overlay, not a rebuildabl
 
 ### Solution
 
-- Keep `RAG_KG_ENABLED` unchanged.
+- Keep `RAG_KG_ENABLED` unchanged. (Superseded 2026-12-21: ADR-0009 removed the Postgres KG and the flag.)
 - Add `RAG_CONTEXT_GRAPH_ENABLED` + Neo4j Community projection for `jira_issue` and approved `resolved_incident` only.
 - Follow-on (2026-08-16): also project `github_issue` / `github_pr` / issue-keyed documents; attach `source_code` evidence; close facts on delete; chat draft/approve writes `IncidentResolution`. Live Neo4j image pull remains Zscaler-blocked.
 - Citations remain Qdrant chunk IDs; graph unavailability degrades to vector retrieval.

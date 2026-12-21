@@ -134,7 +134,6 @@ source_modules = [
   "app.health",
   "app.indexing",
   "app.ingestion",
-  "app.kg",
   "app.llm",
   "app.mcp",
   "app.models",
